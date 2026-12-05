@@ -88,6 +88,19 @@ test('the discipline section reaches team sessions only: the PMO host and member
 	assert.equal(sections.length, 0, 'dispose removes the section');
 });
 
+test('completed work and explicit refusals to wait do not hide another clock deferral', () => {
+	for (const report of [
+		'锚校已跑完交成品（不候明晨）。',
+		'不许挂『等明早』，机器已通过。',
+		'今夜不再有任何一席被环空烧。',
+		'主理侧今夜再无可执行增量，唯事件候。',
+		'无需等到 03:17，自验已完成。',
+	]) assert.equal(detectDeferral(report), null, report);
+	for (const plan of ['不候明晨，但下一张等明天再验。', '今夜再无增量，明早看结果。', '不得不等到明早。']) {
+		assert.ok(detectDeferral(plan), plan);
+	}
+});
+
 test('a team turn that ends on a clock deferral is steered once, in the same turn', async () => {
 	const { listeners, diag, agent, say } = harness();
 	const stopping = listeners.get('agent/turn-stopping');
