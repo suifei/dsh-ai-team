@@ -260,6 +260,28 @@ window.__ModuleLoader__.load({
 			workspaceHint: '先选择代码目录再开工；每个 Project 使用独立目录。',
 			workspaceChoose: '选择目录',
 			workspaceChange: '更换目录',
+			backgroundWork: '常驻任务',
+			followups: '定时跟进',
+			projectMemory: '长期记忆',
+			notificationOutbox: '通知发件箱',
+			followupMember: '执行成员',
+			firstDue: '首次跟进时间',
+			repeatMinutes: '间隔分钟（留空为单次）',
+			recordId: '记录名称',
+			recordBody: '内容',
+			memoryInstruction: '常驻指令',
+			memoryPreference: '偏好',
+			memoryProgress: '任务进展',
+			memoryReference: '资料引用',
+			noRecords: '暂无记录',
+			deliveryPending: '等待送达',
+			deliveryDone: '已送达',
+			recordCancelled: '已取消',
+			timerScheduled: '已排期',
+			timerDone: '已唤醒',
+			nextDue: '下次跟进',
+			removeRecord: '移除',
+			editRecord: '编辑',
 			pmoOn: 'PMO 自动 · 开',
 			pmoOff: 'PMO 自动 · 关',
 			pmoHint: 'PMO 自动处理 Human 决策并续派下一批 Task；默认开启',
@@ -783,6 +805,28 @@ window.__ModuleLoader__.load({
 			workspaceHint: 'Choose a code directory before starting; each Project uses its own directory.',
 			workspaceChoose: 'Choose directory',
 			workspaceChange: 'Change directory',
+			backgroundWork: 'Background work',
+			followups: 'Follow-ups',
+			projectMemory: 'Project memory',
+			notificationOutbox: 'Notification outbox',
+			followupMember: 'Member',
+			firstDue: 'First follow-up',
+			repeatMinutes: 'Interval in minutes (blank for once)',
+			recordId: 'Record ID',
+			recordBody: 'Content',
+			memoryInstruction: 'Instruction',
+			memoryPreference: 'Preference',
+			memoryProgress: 'Progress',
+			memoryReference: 'Reference',
+			noRecords: 'No records',
+			deliveryPending: 'Pending delivery',
+			deliveryDone: 'Delivered',
+			recordCancelled: 'Cancelled',
+			timerScheduled: 'Scheduled',
+			timerDone: 'Wake delivered',
+			nextDue: 'Next due',
+			removeRecord: 'Remove',
+			editRecord: 'Edit',
 			pmoOn: 'PMO auto · on',
 			pmoOff: 'PMO auto · off',
 			pmoHint: 'PMO answers Human decisions and dispatches the next Tasks; on by default',
@@ -2257,6 +2301,62 @@ window.__ModuleLoader__.load({
 				intake.opportunities.length < useCases.length ? h('button', {
 					className: 'at-btn', type: 'button', onClick: () => set('opportunities', [...intake.opportunities, emptyBlueprintOpportunity()]),
 				}, t('blueprintAddOption')) : null);
+		}
+
+		function BackgroundWorkDialog({ t, data, onCommand, onClose }) {
+			const [tab, setTab] = React.useState('timers');
+			const [busy, setBusy] = React.useState(false);
+			const [error, setError] = React.useState('');
+			const rows = data.alwaysOn?.[tab] ?? [];
+			const [editing, setEditing] = React.useState(null);
+			const tabs = { timers: 'followups', memory: 'projectMemory', outbox: 'notificationOutbox' };
+			const categories = { instruction: 'memoryInstruction', preference: 'memoryPreference', progress: 'memoryProgress', reference: 'memoryReference' };
+			const labels = { scheduled: 'timerScheduled', pending: 'deliveryPending', delivered: 'deliveryDone', cancelled: 'recordCancelled', done: 'timerDone' };
+			async function execute(action) {
+				if (busy) return;
+				setBusy(true);
+				setError('');
+				try { await action(); } catch (err) { setError(err.message); } finally { setBusy(false); }
+			}
+			const field = (label, input) => h('label', { className: 'at-field' }, h('span', null, t(label)), input);
+			const writers = (data.members ?? []).filter(m => m.kind === 'agent' && !['retired', 'failed'].includes(m.status));
+			const submit = (event) => {
+				event.preventDefault();
+				const form = event.currentTarget;
+				const fields = Object.fromEntries(new FormData(form));
+				void execute(async () => {
+					const { id, body } = fields;
+					if (tab === 'timers') {
+						await onCommand('timer.schedule', { id, body, memberId: fields.memberId, dueAt: new Date(fields.dueAt).toISOString(), intervalMinutes: fields.interval ? Number(fields.interval) : null });
+					} else if (tab === 'memory') {
+						await onCommand('memory.save', { id, body, category: fields.category, expectedRevision: editing?.revision ?? 0 });
+					} else {
+						await onCommand('notification.queue', { id, body });
+					}
+					setEditing(null);
+					form.reset();
+				});
+			};
+			return h(ModalBack, { onClose }, h('section', { className: 'at-modal', role: 'dialog', 'aria-modal': true, 'aria-label': t('backgroundWork'), style: { overflowY: 'auto', maxHeight: '85vh' } },
+				h('h2', { className: 'at-modaltitle' }, t('backgroundWork')),
+				h('div', { className: 'at-actions' }, Object.entries(tabs).map(([key, label]) => h('button', { key, type: 'button', className: 'at-btn', disabled: busy, 'aria-pressed': key === tab, onClick: () => { setTab(key); setEditing(null); setError(''); } }, t(label)))),
+				h('form', { key: tab + (editing?.id ?? ''), onSubmit: submit },
+					field('recordId', h('input', { name: 'id', defaultValue: editing?.id ?? '', readOnly: !!editing, required: true, pattern: '[a-zA-Z0-9][a-zA-Z0-9_.\\-]{0,79}', placeholder: 'release-review' })),
+					tab === 'timers' ? h(React.Fragment, null,
+						field('followupMember', h('select', { name: 'memberId', required: true }, writers.map(m => h('option', { key: m.id, value: m.id }, m.name)))),
+						field('firstDue', h('input', { name: 'dueAt', type: 'datetime-local', required: true })),
+						field('repeatMinutes', h('input', { name: 'interval', type: 'number', min: 1, max: 525600 }))) : null,
+					tab === 'memory' ? field('projectMemory', h('select', { name: 'category', defaultValue: editing?.category ?? 'instruction' }, Object.entries(categories).map(([key, label]) => h('option', { key, value: key }, t(label))))) : null,
+					field('recordBody', h('textarea', { name: 'body', defaultValue: editing?.body ?? '', rows: 2, required: true, maxLength: 2000 })),
+					h('button', { className: 'at-btn', disabled: busy, type: 'submit' }, t('save'))),
+				error ? h('p', { role: 'alert' }, error) : null,
+				h('ul', null, rows.length ? rows.map(row => h('li', { key: row.id },
+					h('strong', null, row.id), ' · ', t(categories[row.category] ?? (row.pendingKey ? 'deliveryPending' : labels[row.status])), ' · ', row.body,
+					tab === 'memory' ? h('button', { type: 'button', className: 'at-btn', disabled: busy, onClick: () => { setEditing(row); setError(''); } }, t('editRecord')) : null,
+					row.nextDueAt != null ? h('div', null, t('nextDue') + ' ' + new Date(row.nextDueAt).toLocaleString()) : null,
+					row.memberId ? h('small', null, (data.members ?? []).find(m => m.id === row.memberId)?.name ?? row.memberId) : null,
+					tab === 'memory' || ['pending', 'scheduled'].includes(row.status) ? h('button', { type: 'button', className: 'at-btn', disabled: busy, onClick: () => void execute(() => onCommand({ timers: 'timer.cancel', memory: 'memory.forget', outbox: 'notification.cancel' }[tab], { id: row.id, expectedRevision: row.revision })) }, t(tab === 'memory' ? 'removeRecord' : 'cancel')) : null)) : h('li', null, t('noRecords'))),
+				h('button', { type: 'button', className: 'at-btn', onClick: onClose }, t('close'))));
 		}
 
 		function BlueprintRunDialog({ t, progress, pmoAuto, stopped, decisionPending, onClose, onCommand, onTask, onInbox }) {
@@ -4489,6 +4589,7 @@ window.__ModuleLoader__.load({
 			const [nIntake, setNIntake] = React.useState(emptyBlueprintIntake);
 			const [blueprintOptions, setBlueprintOptions] = React.useState([]);
 			const [blueprintPreview, setBlueprintPreview] = React.useState(null);
+			const [backgroundProject, setBackgroundProject] = React.useState('');
 			const [blueprintOpen, setBlueprintOpen] = React.useState('');
 			const newProjectBusy = React.useRef(false);
 			const [nError, setNError] = React.useState('');
@@ -6355,6 +6456,7 @@ window.__ModuleLoader__.load({
 									'aria-pressed': project.pmoAuto !== false,
 									onClick: togglePmo,
 								}, project.pmoAuto !== false ? t('pmoOn') : t('pmoOff')),
+								h('button', { type: 'button', className: 'at-workspacebtn', onClick: () => setBackgroundProject(project.id) }, t('backgroundWork')),
 								h('button', {
 									className: cx('at-pmobtn', !runStopped && 'at-pmo-on'),
 									type: 'button',
@@ -6715,6 +6817,9 @@ window.__ModuleLoader__.load({
 									selectedTeam && selectedTeam.description ? h('div', { className: 'at-modalmeta' }, selectedTeam.description) : null,
 									selectedTeam ? h('div', { className: 'at-marketgrid', role: 'list' }, selectedTeam.members.map((member) => h('div', { key: member.id, className: 'at-talent', role: 'listitem' },
 										h(TalentInfo, { t, talent: member, lead: member.id === selectedTeam.lead })))) : null)))) : null,
+					project && backgroundProject === project.id ? h(BackgroundWorkDialog, {
+						t, data, onClose: () => setBackgroundProject(''), onCommand: async (type, payload) => { await runCommand(type, payload, project.id); await reloadData(); },
+					}) : null,
 					blueprintProgress && blueprintOpen === project?.id ? h(BlueprintRunDialog, {
 						key: project.id, t, progress: blueprintProgress, stopped: runStopped, pmoAuto: project.pmoAuto !== false,
 						decisionPending: Boolean(blueprintDecision),

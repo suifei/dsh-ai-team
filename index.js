@@ -67,6 +67,7 @@ import { canDeliverWake, describeTaskContext, describeWake, planWakes } from './
 import { describeCauseChain } from './lib/runtime/error-chain.js';
 import { classifyWakeFailure, deferredWakeKind, isCapacityError, isMalformedTurnError, observeTreeCapacity } from './lib/runtime/wake-failure.js';
 import { createDeferredWakes, isMessageWake } from './lib/runtime/deferred-wakes.js';
+import { collectDueWork, memoryContext } from './lib/host/always-on.js';
 import { deferredWakeStore } from './lib/runtime/deferred-wake-store.js';
 import { registerShellGuard } from './lib/runtime/shell-guard.js';
 import { registerOneShotToolGuard, registerStopGuard } from './lib/runtime/stop-guard.js';
@@ -652,6 +653,7 @@ export function apply(ctx, config = {}) {
 						// Attach the broadcast/wake hook before the first tick: events
 						// produced by the tick must reach SSE clients immediately.
 						attachRuntime(runtime);
+						tickBackgroundWork(runtime);
 						if (!pmoBusy.has(runtime.id)) {
 							pmoBusy.add(runtime.id);
 							void pmoTick(runtime).catch((error) => {
@@ -675,6 +677,7 @@ export function apply(ctx, config = {}) {
 					if (pmoTimer === null) {
 						pmoTimer = setInterval(() => {
 							for (const runtime of booted?.runtimes?.values() ?? []) {
+								tickBackgroundWork(runtime);
 								if (pmoBusy.has(runtime.id)) {
 									diag.append({ ev: 'pmo.tick.skip', projectId: runtime.id, reason: 'in-flight' });
 									continue;
@@ -985,6 +988,18 @@ export function apply(ctx, config = {}) {
 			let lastProviderState = '';
 		// PMO tick 是 fire-and-forget：慢 tick（模型/IO）会被下一分钟的定时器再入，
 		// 造成 autoAnswerDecisions/reconcileJobs 并发执行同一条账本。按 Project 去重。
+		const backgroundBusy = new Set();
+		function tickBackgroundWork(runtime) {
+			const { state } = runtime.service;
+			if (disposed || backgroundBusy.has(runtime.id) || (!state.timers && !state.outbox)) return;
+			if (state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) return;
+			backgroundBusy.add(runtime.id);
+			void collectDueWork(runtime.service, runtime.id).then((plans) => {
+				for (const plan of plans) deferredWakes.defer({ kind: 'inbox', projectId: runtime.id, memberId: plan.memberId, plan });
+			}).catch(error => {
+				diag.append({ ev: 'background.tick.fail', projectId: runtime.id, message: error.message });
+			}).finally(() => backgroundBusy.delete(runtime.id));
+		}
 		const pmoBusy = new Set();
 		// 同一项目目录的 reconcile 互斥：PMO tick 与 skillopt_jobs 工具会同时收割同一批
 		// job，两边都在「读 job 状态 → 写回」，并发时后到的一次判断会覆盖前一次的结果。
@@ -1200,7 +1215,7 @@ export function apply(ctx, config = {}) {
 								payload: {
 									memberId: member.id,
 									...(routeStale ? { force: true } : {}),
-									prompt: await wakePrompt(plan, member, { includeThread: true }),
+									prompt: await wakePrompt(plan, member, { includeThread: true, activation: true }),
 									...(Array.isArray(plan.attachments) ? { attachments: plan.attachments } : {}),
 								},
 							}, projectRuntime))();
@@ -1245,6 +1260,7 @@ export function apply(ctx, config = {}) {
 						diag.append({ ev: 'wake.receipt.fail', projectId: projectRuntime.id, memberId: plan.memberId, message: error.message });
 						return false;
 					}
+					if (plan.reason === 'scheduled_followup') wakeKeys.delete(plan.key); // The ledger receipt now guards against replay.
 					deferredWakes.delivered(projectRuntime.id, plan.memberId, { planKey: plan.key, sessionId: member.sessionId ?? null, reason: plan.reason, messageId });
 					diag.append({
 						ev: 'wake.delivered',
@@ -2417,7 +2433,7 @@ export function apply(ctx, config = {}) {
 				}
 				const result = await runtime.activate(activationMember, {
 					// #65：激活时若带着 Human 消息的图片/文件，一并放进首条消息。
-					prompt: messageContent(`${memberIdentity(promptMember)}\n\n${typeof body.payload?.prompt === 'string'
+					prompt: messageContent(`${memberIdentity(promptMember)}\n\n${memoryContext(projectRuntime.service.state)}${typeof body.payload?.prompt === 'string'
 						? body.payload.prompt
 						: '你被加入 AI Team。先读取项目简报与收件箱，再处理分配给你的任务。'}${skillContext}`, body.payload?.attachments),
 				});
