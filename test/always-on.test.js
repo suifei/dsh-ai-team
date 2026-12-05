@@ -36,6 +36,36 @@ async function fixture(t, checkpoint) {
 	};
 }
 
+test('project-level answers return only to the requester, resume after restart and clear only for that recipient', async t => {
+	const f = await fixture(t);
+	const request = await f.member('worker', { action:'askHuman', title:'Choose target', questions:['Which target?'] });
+	const itemId = request.item.id;
+	await f.command('decision.answer', { itemId, answers:[{ id:'q1', value:'beta' }] });
+	const [plan] = await f.tick();
+	assert.equal(plan.memberId,'worker'); assert.equal(plan.taskId,null);
+	assert.match(describeWake(plan, f.service.state), /Which target\?[：:] beta/);
+	assert.ok(!JSON.stringify(plan).includes('beta'));
+	await f.command('project.runState', {runState:'stopped'});
+	f.restart(); assert.deepEqual(await f.tick(),[]);
+	await f.command('project.runState', {runState:'running'});
+	assert.deepEqual(await f.tick(),[plan]);
+	const info = {ok:true, reason:plan.reason, planKey:plan.key, decisionId:itemId};
+	await f.service.recordWake('owner',info); assert.ok(canDeliverWake(f.service.state,plan));
+	await f.service.recordWake('worker',info); f.restart();
+	assert.deepEqual(await f.tick(),[]); assert.equal(canDeliverWake(f.service.state,plan),false);
+});
+
+test('auto answer returns through the same route, existing thread recipients get no extra wake', async t => {
+	const f = await fixture(t);
+	const task = (await f.command('task.create',{ title:'Owned card', resultDefinition:'check', ownerId:'owner', assigneeId:'worker' })).task;
+	for (const [i,taskId] of [task.id,null].entries()) {
+		await f.member('worker',{ action:'askHuman',taskId,title:'Question '+i,questions:[{text:'Proceed?',options:['yes','no'],recommendation:'yes'}] });
+	}
+	await f.service.autoAnswerDecisions('project-a');
+	const plans = await f.tick(); assert.equal(plans.length,1);
+	assert.equal(plans[0].taskId,null); assert.match(describeWake(plans[0],f.service.state),/PMO已答复/);
+});
+
 test('one-shot admission, durable pending occurrence, cancellation and matching receipt', async t => {
 	const f = await fixture(t);
 	const request = { id: 'review', body: 'check QA', dueAt: new Date(f.now() + 60000).toISOString() };

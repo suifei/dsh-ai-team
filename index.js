@@ -1000,7 +1000,7 @@ export function apply(ctx, config = {}) {
 		const backgroundBusy = new Set();
 		function tickBackgroundWork(runtime) {
 			const { state } = runtime.service;
-			if (disposed || backgroundBusy.has(runtime.id) || (!state.timers && !state.outbox)) return;
+			if (disposed || backgroundBusy.has(runtime.id) || (!state.timers && !state.outbox && !Object.keys(state.pendingDecisionReplies ?? {}).length)) return;
 			if (state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) return;
 			backgroundBusy.add(runtime.id);
 			void collectDueWork(runtime.service, runtime.id).then((plans) => {
@@ -1274,6 +1274,7 @@ export function apply(ctx, config = {}) {
 						await projectRuntime.service.recordWake(plan.memberId, {
 							ok: true, planKey: plan.key, taskId: plan.taskId, reason: plan.reason, nudgeRevision: plan.nudgeRevision, messageId,
 							...(plan.notice ? { notice: { ...plan.notice, sessionId: member.sessionId ?? null } } : {}),
+							...(plan.decisionId ? { decisionId: plan.decisionId } : {}),
 						}, projectRuntime.id);
 					} catch (error) {
 						if (!retry) throw error;
@@ -1281,7 +1282,7 @@ export function apply(ctx, config = {}) {
 						diag.append({ ev: 'wake.receipt.fail', projectId: projectRuntime.id, memberId: plan.memberId, message: error.message });
 						return false;
 					}
-					if (plan.reason === 'scheduled_followup') wakeKeys.delete(plan.key); // The ledger receipt now guards against replay.
+					if (plan.reason === 'scheduled_followup' || plan.reason === 'decision_answer') wakeKeys.delete(plan.key); // The ledger receipt now guards against replay.
 					deferredWakes.delivered(projectRuntime.id, plan.memberId, { planKey: plan.key, taskId: plan.taskId, sessionId: member.sessionId ?? null, reason: plan.reason, messageId });
 					diag.append({
 						ev: 'wake.delivered',
