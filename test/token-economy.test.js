@@ -65,6 +65,29 @@ test('a successful profile write renders a receipt while reads and failures reta
 	assert.deepEqual(JSON.parse(render({ action: 'evolve' }, error)[0].text), error);
 });
 
+test('a worker waits for every prerequisite while owners, reviewers and direct discussion remain reachable', () => {
+	const task = { id: 't', ownerId: 'lead', assigneeId: 'dev', status: 'pending', revision: 2, blockedBy: ['a', 'b'] };
+	const state = { members: { lead: { id: 'lead', kind: 'agent' }, dev: { id: 'dev', kind: 'agent' } },
+		tasks: { t: task, a: { status: 'done' }, b: { status: 'pending_acceptance' } } };
+	const allowed = (reason, memberId = 'dev') => canDeliverWake(state, { reason, memberId, taskId: 't' });
+	for (const reason of ['pmo_dispatch', 'pmo_stall', 'pmo_heartbeat']) assert.equal(allowed(reason), false);
+	for (const reason of ['thread_reply', 'member_message', 'pmo_escalate']) assert.ok(allowed(reason));
+	assert.ok(allowed('pmo_stall', 'lead'));
+	for (const dependency of [{ status: 'cancelled' }, { status: 'pending', tombstone: true }, undefined]) {
+		state.tasks.b = dependency;
+		assert.ok(allowed('pmo_heartbeat'));
+		assert.ok(allowed('pmo_stall'));
+	}
+	state.tasks.b = { status: 'done' };
+	for (const reason of ['pmo_dispatch', 'pmo_stall', 'pmo_heartbeat']) assert.ok(allowed(reason));
+	task.assigneeId = null;
+	assert.equal(allowed('pmo_dispatch'), false);
+	assert.ok(allowed('pmo_dispatch', 'lead'));
+	for (const project of [{ pmoAuto: false }, { runState: 'stopped' }, { status: 'archived' }]) {
+		assert.equal(canDeliverWake({ ...state, projects: { p: project } }, { reason: 'pmo_dispatch', taskId: 't', memberId: 'lead' }), false);
+	}
+});
+
 test('reminders back off on delivered receipts per task revision and recipient; handoff paths stay live', () => {
 	const minute = 60_000;
 	const at = Date.now() - 7 * 3600000;

@@ -8,7 +8,7 @@
  * The member runtime (real Agent sessions) lands in M2. Until then the
  * ledger/domain service is the only writer and the Host never fakes work.
  */
-import { HOST_SUBAGENT_LIMIT, planDispatch, planIdleRetry, planIdleStaffing, planStaffingAdvice, planTaskNudges, staffingReview } from './lib/host/pmo.js';
+import { ACCEPTANCE_ACTIVITY, HOST_SUBAGENT_LIMIT, planDispatch, planIdleRetry, planIdleStaffing, planStaffingAdvice, planTaskNudges, staffingReview } from './lib/host/pmo.js';
 import { pmoHasNews } from './lib/ledger/fold.js';
 import { homedir, tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -1476,6 +1476,28 @@ export function apply(ctx, config = {}) {
 			}
 			return pmoAuto ? adviceList : [];
 		};
+		// The periodic sweep and acceptance handoff share retry limits and deduplication.
+		const dispatchPending = async (projectRuntime, tasks, now, completedId = null) => {
+			const notified = new Set();
+			for (const { id } of tasks) {
+				const state = projectRuntime.service.state;
+				const project = state.projects?.[projectRuntime.id];
+				if (!project || project.runState === 'stopped' || project.status === 'archived' || project.pmoAuto === false) return;
+				const task = state.tasks?.[id];
+				if (task?.status !== 'pending') continue;
+				if (completedId !== null && (!task.blockedBy?.includes(completedId) || notified.has(task.assigneeId ?? task.ownerId))) continue;
+				if (project.blueprint && (!blueprintGuardReady || blocksBlueprintTask(state, id))) continue;
+				const last = pmoLastDispatch.get(id);
+				const memberId = planDispatch(task, state, { inTurn: (sessionId) => turnsInFlight.has(sessionId), last, now });
+				if (memberId === null) continue;
+				if (completedId !== null) notified.add(memberId);
+				const count = last?.memberId === memberId ? last.count + 1 : 1;
+				pmoLastDispatch.set(id, { at: now, count, memberId });
+				await wakeFromResult(projectRuntime, {
+					event: { type: 'pmo/dispatch', payload: { taskId: id, bucket: Math.floor(now / 60_000) } },
+				}, {});
+			}
+		};
 		const pmoTick = async (projectRuntime) => {
 			if (projectRuntime === null || projectRuntime === undefined) return;
 			// 归档修复重试点：boot 时 workspaceRegistry 往往还没 active，等 tick
@@ -1549,19 +1571,7 @@ export function apply(ctx, config = {}) {
 				task.tombstone !== true && ['pending', 'in_progress', 'pending_acceptance'].includes(task.status)
 				&& (!project.blueprint || !blocksBlueprintTask(state, task.id)));
 			const now = Date.now();
-			// R-14 pending 快速补派：task/created 的事件唤醒可能在责任位正忙时被投递语义
-			// 吞掉，60s tick 兜底。判定（实时回合、每卡上限）在 planDispatch（lib/host/pmo.js）。
-			for (const task of active) {
-				const last = pmoLastDispatch.get(task.id);
-				const current = projectRuntime.service.state;
-				const memberId = planDispatch(current.tasks?.[task.id], current, { inTurn: (id) => turnsInFlight.has(id), last, now });
-				if (memberId === null) continue;
-				const count = last?.memberId === memberId ? last.count + 1 : 1;
-				pmoLastDispatch.set(task.id, { at: now, count, memberId });
-				await wakeFromResult(projectRuntime, {
-					event: { type: 'pmo/dispatch', payload: { taskId: task.id, bucket: Math.floor(now / 60_000) } },
-				}, {});
-			}
+			await dispatchPending(projectRuntime, active, now);
 			// 巡检提醒：两个时钟（Thread 闲 / 状态停滞）的判定在 planTaskNudges（lib/host/pmo.js）。
 			const nudgeClocks = { review: pmoLastReview, heartbeat: pmoLastHeartbeat, escalate: pmoLastEscalate, stall: pmoLastStall };
 			const nudgeEvent = {
@@ -2509,6 +2519,11 @@ export function apply(ctx, config = {}) {
 					|| (event?.type === 'project/pmo-updated' && event.payload.pmoAuto === true && runtime.service.state.projects?.[runtime.id]?.blueprint)) {
 					void runtime.service.autoAnswerDecisions(runtime.id).catch((error) => {
 						diag.append({ ev: 'blueprint.decision.fail', projectId: runtime.id, message: error?.message ?? String(error) });
+					});
+				}
+				if (ACCEPTANCE_ACTIVITY.get(event.type) === 'accepted' && typeof event.payload?.taskId === 'string') {
+					void dispatchPending(runtime, Object.values(runtime.service.state.tasks), Date.now(), event.payload.taskId).catch(error => {
+						diag.append({ ev: 'pmo.dispatch.fail', projectId: runtime.id, message: error.message });
 					});
 				}
 				const actorId = event?.actor?.kind === 'agent' ? event.actor.memberId : undefined;
