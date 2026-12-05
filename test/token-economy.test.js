@@ -28,6 +28,21 @@ test('large task lists page the active index; lookup and history retain full acc
 	assert.equal((await run({ offset: -1 })).ok, false);
 });
 
+test('reply rendering omits only a confirmed echo and keeps concurrent feedback and the stored entry intact', () => {
+	const render = createTeamTool({}).output.render;
+	const args = { action: 'reply', body: '  复跑通过。  ' };
+	const entry = { seq: 4, baseSeq: 2, authorId: 'worker', body: '复跑通过。', refs: [] };
+	const receipt = { ok: true, taskId: 'task', headSeq: 4, entry, missed: [{ seq: 3, authorId: 'qa', body: '请附结果' }], note: 'posted' };
+	const read = (a, v) => JSON.parse(render(a, v)[0].text);
+	const compact = read(args, receipt);
+	assert.deepEqual(compact, { ...receipt, entry: { seq: 4, baseSeq: 2, authorId: 'worker', refs: [] } });
+	assert.equal(receipt.entry.body, '复跑通过。');
+	assert.deepEqual(read({ ...args, body: 'changed' }, receipt), receipt);
+	assert.deepEqual(read({ action: 'thread' }, receipt), receipt);
+	const error = { ok: false, error: { code: 'E_TEST' }, entry };
+	assert.deepEqual(read(args, error), error);
+});
+
 test('a successful profile write renders a receipt while reads and failures retain their content', () => {
 	const render = createTeamTool({}).output.render;
 	const member = { id: 'a', name: 'Worker', profileVersion: 8, notes: ['long history'] };
