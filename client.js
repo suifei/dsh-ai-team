@@ -540,7 +540,9 @@ window.__ModuleLoader__.load({
 			qualityCoverage: '按有用量的通过任务取均值，覆盖 {n}/{total} 张',
 			qualityWaitSample: '首次提交到首次结论的中位数，已评 {n}/{total} 张',
 			qualityAttempts: '退回 {n} / 提交 {total} 轮，待评 {pending} 轮',
-			qualitySources: '已读 {read} 个会话（含子会话），缺失绑定 {missing} 个，读取失败 {failed} 个。本期 {all} 个有用量的步骤中，{unknown} 个未归到单张任务。',
+			qualitySources: '已读 {read} 个会话（含子会话），缺失绑定 {missing} 个，读取失败 {failed} 个。本期另有 {missingSteps} 个步骤缺少用量。',
+			usageTitle: '本期项目用量', usageScope: '统计范围', usageSteps: '计量步骤', usageProject: '项目已记录', usageUnassigned: '其中未归属单卡',
+			usageNoRef: '未识别到任务编号', usageMulti: '回合涉及多张任务', usageUnknown: '任务编号不在本项目', usageEmpty: '本期没有可计量的已结束回合。',
 			qualityOffline: '会话存储暂不可用，任务用量未知。', qualityDetails: '逐卡明细 · {n} 张通过',
 			qualityRule: '用量累计至该卡通过时，仅计能归到该卡的已结束回合。破折号表示缺少记录。',
 			qualityPartial: '另有 {n} 步缺用量', qualityRange: '截至 {date}',
@@ -1095,7 +1097,9 @@ window.__ModuleLoader__.load({
 			qualityCoverage: 'Mean across {n}/{total} accepted tasks with usage',
 			qualityWaitSample: 'Median from first submission to verdict, {n}/{total} reviewed',
 			qualityAttempts: '{n} returned / {total} submitted attempts, {pending} pending',
-			qualitySources: 'Read {read} sessions including descendants, {missing} bindings missing, {failed} read failures. Of {all} metered steps in this period, {unknown} could not be assigned to one task.',
+			qualitySources: 'Read {read} sessions including descendants, {missing} bindings missing, {failed} read failures. An additional {missingSteps} steps had no usage figures this period.',
+			usageTitle: 'Project usage this period', usageScope: 'Scope', usageSteps: 'Metered steps', usageProject: 'Recorded project total', usageUnassigned: 'Of which unattributed',
+			usageNoRef: 'No task reference found', usageMulti: 'Multiple tasks in the turn', usageUnknown: 'Task reference outside the project', usageEmpty: 'No completed turn with metered usage in this period.',
 			qualityOffline: 'Session storage unavailable. Task usage is unknown.', qualityDetails: 'Accepted task details · {n}',
 			qualityRule: 'Usage through acceptance includes completed turns attributable to one task. A dash means no record.',
 			qualityPartial: '{n} more steps without usage', qualityRange: 'Through {date}',
@@ -1546,6 +1550,9 @@ window.__ModuleLoader__.load({
 			.at-quality-scroll td, .at-quality-scroll th { text-align: end; padding: 6px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
 			.at-quality-scroll th:first-child { text-align: start; }
 			.at-quality-scroll small { display: block; color: var(--dsw-alias-label-caption); }
+			.at-project-usage { margin-bottom: 12px; }
+			.at-project-usage caption { text-align: start; font-weight: 600; padding: 4px 6px; }
+			.at-project-usage .at-usage-reason th { padding-inline-start: 1.5em; font-weight: normal; }
 			.at-overview-heading { margin: 0 0 6px; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; font-weight: 600; }
 			.at-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); gap: 8px; min-width: 0; }
 			.at-overview-collaboration, .at-overview-evidence { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
@@ -3481,6 +3488,27 @@ window.__ModuleLoader__.load({
 					h('button', { className: 'at-qmore', type: 'button', disabled: count === 0, onClick: () => onViewAll(quadrant.key) }, t('viewAll'))));
 		}
 
+		function ProjectUsage({ t, usage, numeric }) {
+			if (!usage) return h('p', { className: 'at-overview-caption' }, t('usageEmpty'));
+			const reasonLabels = { noTaskReference: 'usageNoRef', multipleTasks: 'usageMulti', unknownTask: 'usageUnknown' };
+			const rows = [
+				['usageProject', usage.project],
+				['usageUnassigned', usage.unassigned],
+				...Object.entries(reasonLabels).filter(([reason]) => usage.reasons[reason]).map(([reason, label]) => [label, usage.reasons[reason]]),
+			];
+			const value = (label, group, unit) => {
+				const count = numeric(group[unit]);
+				if (label !== 'usageUnassigned' || !usage.project[unit]) return count;
+				return count + ' (' + (100 * group[unit] / usage.project[unit]).toFixed(1) + '%)';
+			};
+			return h('div', { className: 'at-quality-scroll at-project-usage' }, h('table', null,
+				h('caption', null, t('usageTitle')),
+				h('thead', null, h('tr', null, ['usageScope', 'usageSteps', 'qualityInput', 'qualityOutput'].map(key => h('th', { key, scope: 'col' }, t(key))))),
+				h('tbody', null, rows.map(([label, group], i) => h('tr', { key: label, className: i > 1 ? 'at-usage-reason' : undefined },
+					h('th', { scope: 'row' }, t(label)), h('td', null, numeric(group.steps)),
+					h('td', null, value(label, group, 'input')), h('td', null, value(label, group, 'output')))))));
+		}
+
 		function DeliveryQuality({ t, projectId }) {
 			const [data, setData] = React.useState(null);
 			const [revision, setRevision] = React.useState(0);
@@ -3519,7 +3547,8 @@ window.__ModuleLoader__.load({
 						h('div', { className: 'at-overview-tile', key }, h('span', { className: 'at-overview-label' }, t(key)),
 							h('strong', { className: 'at-overview-value' }, value), h('span', { className: 'at-overview-caption' }, caption)))),
 					h('p', { className: 'at-overview-caption' }, tf(t, 'qualityRange', { date: new Date(stats.end).toLocaleString() }), ' · ',
-						data.sessions.available ? tf(t, 'qualitySources', { ...data.sessions, all: stats.observedSteps, unknown: stats.unassignedSteps }) : t('qualityOffline')),
+						data.sessions.available ? tf(t, 'qualitySources', { ...data.sessions, missingSteps: numeric(stats.missingUsageSteps) }) : t('qualityOffline')),
+					data.sessions.available && stats.usage !== undefined ? h(ProjectUsage, { t, usage: stats.usage, numeric }) : null,
 					h('details', { key: period, className: 'at-quality-details' },
 						h('summary', null, tf(t, 'qualityDetails', { n: stats.accepted })), h('p', { className: 'at-overview-caption' }, t('qualityRule')),
 						stats.rows.length ? h('div', { className: 'at-quality-scroll' }, h('table', null,

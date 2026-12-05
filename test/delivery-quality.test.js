@@ -21,8 +21,8 @@ test('usage excludes inherited work, display replacements and unfinished turns; 
 		select('tsk_a'), finish, start, boundary, input('m2', {inputTokens: 0, outputTokens: 0}), input('m3'), finish,
 		start, input('unfinished', cost)]) reader.observe(record);
 	assert.deepEqual(reader.turns, [
-		{ taskId: null, at: 36, steps: [{ at: 33, input: 10, output: 4 }] },
-		{ taskId: 'tsk_b', at: 36, steps: [{ at: 33, input: 0, output: 0 }, { at: 33, input: null, output: null }] },
+		{ taskId: null, at: 36, taskRefCount: 2, steps: [{ at: 33, input: 10, output: 4 }] },
+		{ taskId: 'tsk_b', at: 36, taskRefCount: 1, steps: [{ at: 33, input: 0, output: 0 }, { at: 33, input: null, output: null }] },
 	]);
 });
 
@@ -48,6 +48,34 @@ test('project and fork ancestry scope storage; revision cache shares reads, skip
 	assert.equal(calls.filter(id=>id==='grandchild').length,1); assert.equal(calls.filter(id=>id==='a').length,2);
 	assert.equal(calls.length,closed);
 	assert.equal((await read(null,events)).available,false);
+});
+
+test('period usage includes all recorded work and reconciles task coverage independently of acceptance', () => {
+	const end = 15 * 86400_000, start = end - 7 * 86400_000;
+	const turn = (id, taskRefCount, input, output, at = end) => ({
+		taskId: id, taskRefCount, at, steps: [{ at, input, output }],
+	});
+	const turns = [
+		turn('open', 1, 3, 2), turn(null, 0, 5, 0), turn(null, 2, 7, 3), turn('other', 1, 0, 0),
+		turn(null, 0, null, null), turn(null, 0, 11, 4, start), turn(null, 0, 17, 5, end + 1),
+	];
+	const q = deliveryQuality({ open: {} }, [], { turns }, end);
+	assert.equal(q.week.accepted, 0);
+	assert.equal(q.week.inputPerTask, null);
+	assert.equal(q.week.missingUsageSteps, 1);
+	assert.deepEqual(q.week.usage, {
+		project: { steps: 4, input: 15, output: 5 },
+		unassigned: { steps: 3, input: 12, output: 3 },
+		reasons: { noTaskReference: { steps: 1, input: 5, output: 0 }, multipleTasks: { steps: 1, input: 7, output: 3 }, unknownTask: { steps: 1, input: 0, output: 0 } },
+	});
+	assert.deepEqual(q.previous.usage.project, { steps: 1, input: 11, output: 4 });
+	assert.equal(q.lifetime.usage.unassigned.input, 23);
+	const empty = deliveryQuality({}, [], { turns: [turn(null, 0, null, null)] }, end).week;
+	assert.equal(empty.usage, null);
+	assert.equal(empty.missingUsageSteps, 1);
+	const zero = deliveryQuality({ open: {} }, [], { turns: [turn('open', 1, 0, 0)] }, end).week;
+	assert.equal(zero.usage.project.input, 0);
+	assert.equal(zero.usage.unassigned.steps, 0);
 });
 
 test('acceptance cohorts, first verdict medians and attempt rates respect the historical cutoff', () => {
