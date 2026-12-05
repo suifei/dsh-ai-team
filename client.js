@@ -534,6 +534,16 @@ window.__ModuleLoader__.load({
 			viewAll: '查看全部',
 			quadrantMeta: 'Host 投影 · 事件流已连接（{time}）',
 			overviewAccepted: '近 7 天验收', overviewFirstPass: '一次验收通过率', overviewCycle: '认领至验收中位耗时', overviewAttention: '待你处理',
+			qualityTitle: '交付成本与验收质量', qualityWeek: '近 7 天', qualityPrevious: '前 7 天', qualityLifetime: '全部历史', qualityPeriod: '统计范围',
+			qualityInput: '未缓存输入 token', qualityOutput: '输出 token', qualityWait: '首次验收等待', qualityRework: '返工率',
+			qualityTask: '验收通过的任务', qualityMore: '显示更多任务', qualityFail: '无法读取交付统计',
+			qualityCoverage: '按有用量的通过任务取均值，覆盖 {n}/{total} 张',
+			qualityWaitSample: '首次提交到首次结论的中位数，已评 {n}/{total} 张',
+			qualityAttempts: '退回 {n} / 提交 {total} 轮，待评 {pending} 轮',
+			qualitySources: '已读 {read} 个会话（含子会话），缺失绑定 {missing} 个，读取失败 {failed} 个。本期 {all} 个有用量的步骤中，{unknown} 个未归到单张任务。',
+			qualityOffline: '会话存储暂不可用，任务用量未知。', qualityDetails: '逐卡明细 · {n} 张通过',
+			qualityRule: '用量累计至该卡通过时，仅计能归到该卡的已结束回合。破折号表示缺少记录。',
+			qualityPartial: '另有 {n} 步缺用量', qualityRange: '截至 {date}',
 			overviewSample: '近 7 天 {n} 个有记录的验收', overviewMinutes: '{minutes} 分钟', overviewDelivery: '交付流程', overviewAsOf: '统计截至 {time}',
 			overviewCollaboration: 'AI 协作', overviewDelivered: '交付 {n}', overviewReviewed: '验收 {n}', overviewActive: '在手 {n}',
 			overviewDaily: '近 7 天验收交付', overviewDailyValue: '{date} 前 24 小时内验收 {n} 项', overviewSkills: '已配置技能 {skills}',
@@ -1079,6 +1089,16 @@ window.__ModuleLoader__.load({
 			viewAll: 'View all',
 			quadrantMeta: 'Host projection · event stream connected ({time})',
 			overviewAccepted: 'Accepted in 7 days', overviewFirstPass: 'First-pass acceptance', overviewCycle: 'Median claim-to-accept time', overviewAttention: 'Needs your attention',
+			qualityTitle: 'Delivery cost and review quality', qualityWeek: 'Last 7 days', qualityPrevious: 'Previous 7 days', qualityLifetime: 'All time', qualityPeriod: 'Reporting period',
+			qualityInput: 'Uncached input tokens', qualityOutput: 'Output tokens', qualityWait: 'First review wait', qualityRework: 'Rework rate',
+			qualityTask: 'Accepted task', qualityMore: 'Show more tasks', qualityFail: 'Could not load delivery metrics',
+			qualityCoverage: 'Mean across {n}/{total} accepted tasks with usage',
+			qualityWaitSample: 'Median from first submission to verdict, {n}/{total} reviewed',
+			qualityAttempts: '{n} returned / {total} submitted attempts, {pending} pending',
+			qualitySources: 'Read {read} sessions including descendants, {missing} bindings missing, {failed} read failures. Of {all} metered steps in this period, {unknown} could not be assigned to one task.',
+			qualityOffline: 'Session storage unavailable. Task usage is unknown.', qualityDetails: 'Accepted task details · {n}',
+			qualityRule: 'Usage through acceptance includes completed turns attributable to one task. A dash means no record.',
+			qualityPartial: '{n} more steps without usage', qualityRange: 'Through {date}',
 			overviewSample: '{n} recorded acceptances in 7 days', overviewMinutes: '{minutes} min', overviewDelivery: 'Delivery flow', overviewAsOf: 'Stats as of {time}',
 			overviewCollaboration: 'AI collaboration', overviewDelivered: '{n} delivered', overviewReviewed: '{n} reviewed', overviewActive: '{n} assigned',
 			overviewDaily: 'Accepted deliveries in the last 7 days', overviewDailyValue: '{n} accepted in the 24 hours before {date}', overviewSkills: 'Configured skills {skills}',
@@ -1519,6 +1539,13 @@ window.__ModuleLoader__.load({
 			.at-situation { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-anchor: none; padding: 12px 18px 16px; scrollbar-width: thin; scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent; }
 			.at-situationinner { min-width: 0; }
 			.at-overview-section { min-width: 0; margin: 0 0 18px; }
+			.at-quality-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+			.at-quality-details summary { cursor: pointer; }
+			.at-quality-scroll { overflow-x: auto; max-width: 100%; }
+			.at-quality-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+			.at-quality-scroll td, .at-quality-scroll th { text-align: end; padding: 6px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+			.at-quality-scroll th:first-child { text-align: start; }
+			.at-quality-scroll small { display: block; color: var(--dsw-alias-label-caption); }
 			.at-overview-heading { margin: 0 0 6px; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; font-weight: 600; }
 			.at-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); gap: 8px; min-width: 0; }
 			.at-overview-collaboration, .at-overview-evidence { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
@@ -3454,6 +3481,57 @@ window.__ModuleLoader__.load({
 					h('button', { className: 'at-qmore', type: 'button', disabled: count === 0, onClick: () => onViewAll(quadrant.key) }, t('viewAll'))));
 		}
 
+		function DeliveryQuality({ t, projectId }) {
+			const [data, setData] = React.useState(null);
+			const [revision, setRevision] = React.useState(0);
+			const [period, setPeriod] = React.useState('week');
+			const [limit, setLimit] = React.useState(20);
+			React.useEffect(() => {
+				const controller = new AbortController();
+				setData(null);
+				fetch('/ai-team/api/projects/' + encodeURIComponent(projectId) + '/delivery-quality', {
+					signal: controller.signal, headers: { accept: 'application/json' }, cache: 'no-store',
+				}).then(response => {
+					if (!response.ok) throw Error(String(response.status));
+					return response.json();
+				}).then(body => { if (!controller.signal.aborted) setData(body); })
+					.catch(() => { if (!controller.signal.aborted) setData(false); });
+				return () => controller.abort();
+			}, [projectId, revision]);
+			const stats = data?.[period];
+			const numeric = value => value == null ? '—' : Math.round(value).toLocaleString();
+			const minutes = ms => ms == null ? '—' : tf(t, 'overviewMinutes', { minutes: Number((ms / 60000).toFixed(1)) });
+			const coverage = stats && tf(t, 'qualityCoverage', { n: stats.covered, total: stats.accepted });
+			const metrics = stats && [
+				['qualityInput', numeric(stats.inputPerTask), coverage],
+				['qualityOutput', numeric(stats.outputPerTask), coverage],
+				['qualityWait', minutes(stats.firstWaitMs), tf(t, 'qualityWaitSample', { n: stats.firstReviewed, total: stats.firstSubmitted })],
+				['qualityRework', stats.reworkRate == null ? '—' : (100 * stats.reworkRate).toFixed(1) + '%', tf(t, 'qualityAttempts', { n: stats.returned, total: stats.submitted, pending: stats.pending })],
+			];
+			return h('section', { className: 'at-overview-section', 'aria-labelledby': 'at-quality-title' },
+				h('div', { className: 'at-quality-head' },
+					h('h2', { className: 'at-overview-heading', id: 'at-quality-title' }, t('qualityTitle')),
+					h('select', { value: period, 'aria-label': t('qualityPeriod'), onChange: event => { setPeriod(event.target.value); setLimit(20); } },
+						[['week','qualityWeek'], ['previous','qualityPrevious'], ['lifetime','qualityLifetime']].map(([value, label]) => h('option', { key: value, value }, t(label)))),
+					h('button', { className: 'at-qmore', type: 'button', disabled: data === null, onClick: () => setRevision(n => n + 1) }, t(data === false ? 'retry' : 'refresh'))),
+				stats ? h(React.Fragment, null,
+					h('div', { className: 'at-overview-grid' }, metrics.map(([key, value, caption]) =>
+						h('div', { className: 'at-overview-tile', key }, h('span', { className: 'at-overview-label' }, t(key)),
+							h('strong', { className: 'at-overview-value' }, value), h('span', { className: 'at-overview-caption' }, caption)))),
+					h('p', { className: 'at-overview-caption' }, tf(t, 'qualityRange', { date: new Date(stats.end).toLocaleString() }), ' · ',
+						data.sessions.available ? tf(t, 'qualitySources', { ...data.sessions, all: stats.observedSteps, unknown: stats.unassignedSteps }) : t('qualityOffline')),
+					h('details', { key: period, className: 'at-quality-details' },
+						h('summary', null, tf(t, 'qualityDetails', { n: stats.accepted })), h('p', { className: 'at-overview-caption' }, t('qualityRule')),
+						stats.rows.length ? h('div', { className: 'at-quality-scroll' }, h('table', null,
+							h('thead', null, h('tr', null, ['qualityTask','qualityInput','qualityOutput','qualityWait','qualityRework'].map(k => h('th', { key: k, scope: 'col' }, t(k))))),
+							h('tbody', null, stats.rows.slice(0, limit).map(row => h('tr', { key: row.id },
+								h('th', { scope: 'row' }, (row.number == null ? '' : '#' + row.number + ' ') + row.title,
+									row.missingSteps ? h('small', null, tf(t, 'qualityPartial', { n: row.missingSteps })) : null),
+								h('td', null, numeric(row.input)), h('td', null, numeric(row.output)), h('td', null, minutes(row.firstWaitMs)), h('td', null, row.submissions ? Math.round(100 * row.returns / row.submissions) + '% (' + row.returns + '/' + row.submissions + ')' : '—')))))) : null,
+						stats.rows.length > limit ? h('button', { className: 'at-qmore', type: 'button', onClick: () => setLimit(n => n + 20) }, t('qualityMore')) : null))
+					: h('p', { role: 'status', className: 'at-overview-caption' }, t(data === false ? 'qualityFail' : 'loading')));
+		}
+
 		function ProjectOverview({ t, overview, counts, quadrants, tasks, agents, onViewAll, onTask, onAgent }) {
 			const metrics = [
 				{ key: 'accepted', label: 'overviewAccepted', value: overview.accepted },
@@ -3509,7 +3587,7 @@ window.__ModuleLoader__.load({
 					})) : h('div', { className: 'at-overview-caption' }, t('overviewEmptyEvidence'))));
 		}
 
-		function Situation({ t, quadrants, tasks, overview, counts, agents, onItem, onViewAll, onTask, onAgent }) {
+		function Situation({ t, projectId, quadrants, tasks, overview, counts, agents, onItem, onViewAll, onTask, onAgent }) {
 			if (!quadrants) {
 				return h('div', { className: 'at-situation', role: 'tabpanel', id: 'at-panel-situation', 'aria-labelledby': 'at-tab-situation' },
 					h('div', { className: 'at-situationinner' },
@@ -3529,6 +3607,7 @@ window.__ModuleLoader__.load({
 						h('span', null, mood),
 						h('span', null, tf(t, 'overviewAsOf', { time: fmtTime(quadrants.generatedAt) }))),
 					overview && counts ? h(ProjectOverview, { t, overview, counts, quadrants, tasks, agents, onViewAll, onTask, onAgent }) : null,
+					projectId ? h(DeliveryQuality, { key: projectId, t, projectId }) : null,
 					h('h2', { className: 'at-overview-heading' }, t('overviewAttentionTitle')),
 					h('div', { className: 'at-quadrants' }, QUADRANTS.map((quadrant) => {
 						const block = quadrants[quadrant.key] ?? { count: 0, items: [] };
@@ -6400,7 +6479,7 @@ window.__ModuleLoader__.load({
 						humanId,
 					})
 					: tab === 'situation'
-						? h(Situation, { t, quadrants, tasks, overview: data.overview, counts: data.board?.counts, agents: data.agents,
+						? h(Situation, { t, projectId: project?.id, quadrants, tasks, overview: data.overview, counts: data.board?.counts, agents: data.agents,
 							onItem: openQuadrantItem, onViewAll: viewQuadrant, onTask: openTask, onAgent: openProfile })
 						: h(React.Fragment, null, h('div', { className: 'at-stream', role: 'tabpanel', id: 'at-panel-main', 'aria-labelledby': 'at-tab-main', ref: streamRef, onScroll: onStreamScroll },
 							h('div', { className: 'at-streaminner', role: 'log', 'aria-live': 'polite', 'aria-label': t('streamAria') },

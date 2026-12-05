@@ -18,6 +18,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { realpath, stat } from 'node:fs/promises';
 import z from '@deepseek-ai/schemastery';
 import { ProjectRuntime } from './lib/host/project-runtime.js';
+import { createDeliveryUsageCache } from './lib/host/delivery-usage.js';
+import { deliveryQuality } from './lib/host/delivery-quality.js';
 import { ProjectRegistry } from './lib/host/project-registry.js';
 import { resolveDefaultWorkspace } from './lib/host/default-workspace.js';
 import { hostPlatform, requireWorkspaceDirectory, workspaceExample } from './lib/host/workspace-path.js';
@@ -448,6 +450,7 @@ export function apply(ctx, config = {}) {
 		// 卸载闸门：teardown 之后仍在飞的异步链（boot 续体、ensureParent、归档修复重试）
 		// 不能继续写状态，否则会把句柄塞进已清空的表里、或在清理之后重建定时器。
 		let disposed = false;
+		const readDeliveryUsage = createDeliveryUsageCache();
 		const projectRuntime = (projectId) => booted?.runtimes?.get(projectId) ?? null;
 		const runtimeForAgent = (sessionId) => {
 			if (sessionId === undefined || sessionId === null) return null;
@@ -3203,6 +3206,17 @@ export function apply(ctx, config = {}) {
 							staleHours: Number.isFinite(staleHours) && staleHours > 0 ? staleHours : 24,
 						});
 						return send(res, { ok: true, projectId: runtime.id, risks });
+					}
+					// 按需读取会话计量，常规 bootstrap 不加载历史。
+					const quality = url.pathname.match(/^\/ai-team\/api\/projects\/([^/]+)\/delivery-quality$/);
+					if (req.method === 'GET' && quality) {
+						const runtime = projectRuntime(decodeURIComponent(quality[1]));
+						if (!runtime) return send(res, { error: { code: 'NOT_FOUND', message: 'project not found' } }, 404);
+						const now = Date.now();
+						const events = runtime.ledger.events.slice();
+						const tasks = runtime.service.state.tasks;
+						const usage = await readDeliveryUsage(serviceOf(ctx, 'sessionPersistence'), events);
+						return send(res, deliveryQuality(tasks, events, usage, now));
 					}
 					// 项目周报（R-11）：同一投影的正向/负向双解读数据面。
 					const weekly = url.pathname.match(/^\/ai-team\/api\/projects\/([^/]+)\/weekly$/);
