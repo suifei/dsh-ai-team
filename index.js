@@ -1264,7 +1264,7 @@ export function apply(ctx, config = {}) {
 						return false;
 					}
 					if (plan.reason === 'scheduled_followup') wakeKeys.delete(plan.key); // The ledger receipt now guards against replay.
-					deferredWakes.delivered(projectRuntime.id, plan.memberId, { planKey: plan.key, sessionId: member.sessionId ?? null, reason: plan.reason, messageId });
+					deferredWakes.delivered(projectRuntime.id, plan.memberId, { planKey: plan.key, taskId: plan.taskId, sessionId: member.sessionId ?? null, reason: plan.reason, messageId });
 					diag.append({
 						ev: 'wake.delivered',
 						projectId: projectRuntime.id,

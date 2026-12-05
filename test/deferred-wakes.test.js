@@ -69,6 +69,38 @@ test('message inbox keeps different source events, deduplicates a repeated event
 	await h.flush();
 });
 
+test('deferred thread notices keep each card and the review handoff across restart', async t => {
+	const dir = mkdtempSync(join(tmpdir(), 'ai-team-threads-'));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const store = deferredWakeStore(dir);
+	const project = 'prj_1';
+	const member = 'mem_9';
+	const h = harness();
+	h.wakes.attach(project, store);
+	const push = (reason, taskId, key) => h.wakes.defer(queued(member, { plan: { memberId: member, reason, taskId, key } }));
+	push('review_requested', 'task-review', 'review');
+	push('thread_reply', 'task-a', 'a1');
+	h.tick(8);
+	push('thread_reply', 'task-b', 'b1');
+	push('thread_reply', 'task-a', 'a2');
+	const schedule = () => store.read().map(({ plan, dueAt }) => [plan.key, dueAt]);
+	assert.deepEqual(schedule(), [['review', 1030], ['a2', 1030], ['b1', 1038]]);
+	h.wakes.dispose();
+
+	const restored = harness({ redeliver: ({ plan }) => {
+		restored.wakes.delivered(project, member, { reason: plan.reason, taskId: plan.taskId, planKey: plan.key });
+	} });
+	restored.wakes.attach(project, store);
+	restored.wakes.delivered(project, member, { reason: 'thread_reply', taskId: 'task-a', planKey: 'a1' });
+	assert.equal(schedule().length, 3);
+	await restored.fire(restored.live()[1]);
+	assert.deepEqual(schedule(), [['review', 1030], ['b1', 1038]]);
+	for (const timer of restored.live()) await restored.fire(timer);
+	assert.deepEqual(restored.delivered.map(entry => entry.plan.key), ['a2', 'review', 'b1']);
+	assert.deepEqual(store.read(), []);
+	restored.wakes.dispose();
+});
+
 test('restart retains the latest deferred plan, retry deadline and in-flight entry until acknowledgement', async t => {
 	const dir = mkdtempSync(join(tmpdir(), 'ai-team-wake-'));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
