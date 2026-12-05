@@ -997,17 +997,26 @@ export function apply(ctx, config = {}) {
 			let lastProviderState = '';
 		// PMO tick 是 fire-and-forget：慢 tick（模型/IO）会被下一分钟的定时器再入，
 		// 造成 autoAnswerDecisions/reconcileJobs 并发执行同一条账本。按 Project 去重。
-		const backgroundBusy = new Set();
-		function tickBackgroundWork(runtime) {
+		const backgroundBusy = new Map();
+		function tickBackgroundWork(runtime, resumed = false) {
 			const { state } = runtime.service;
-			if (disposed || backgroundBusy.has(runtime.id) || (!state.timers && !state.outbox && !Object.keys(state.pendingDecisionReplies ?? {}).length)) return;
+			if (disposed || (!state.timers && !state.outbox && !Object.keys(state.pendingDecisionReplies ?? {}).length)) return;
 			if (state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) return;
-			backgroundBusy.add(runtime.id);
+			if (backgroundBusy.has(runtime.id)) {
+				// An interrupted sweep may already have seen the project stopped.
+				if (resumed) backgroundBusy.set(runtime.id, true);
+				return;
+			}
+			backgroundBusy.set(runtime.id, false);
 			void collectDueWork(runtime.service, runtime.id).then((plans) => {
 				for (const plan of plans) deferredWakes.defer({ kind: 'inbox', projectId: runtime.id, memberId: plan.memberId, plan });
 			}).catch(error => {
 				diag.append({ ev: 'background.tick.fail', projectId: runtime.id, message: error.message });
-			}).finally(() => backgroundBusy.delete(runtime.id));
+			}).finally(() => {
+				const sweepAfterResume = backgroundBusy.get(runtime.id);
+				backgroundBusy.delete(runtime.id);
+				if (sweepAfterResume) tickBackgroundWork(runtime);
+			});
 		}
 		const pmoBusy = new Set();
 		// 同一项目目录的 reconcile 互斥：PMO tick 与 skillopt_jobs 工具会同时收割同一批
@@ -2533,10 +2542,16 @@ export function apply(ctx, config = {}) {
 		});
 		attachRuntime = (runtime) => {
 			deferredWakes.attach(runtime.id, deferredWakeStore(runtime.dir), () => runtime.ledger.events);
+			let lastRunState = runtime.service.state.projects?.[runtime.id]?.runState;
 			runtime.ledger.onEvent = (event) => {
 				broadcast(event, runtime);
 				if (BLUEPRINT_ADVANCE_EVENTS.has(event?.type)) void advanceBlueprint(runtime);
-				if (event?.type === 'project/run-state' && event.payload?.runState === 'stopped') interruptTeam(runtime);
+				if (event?.type === 'project/run-state') {
+					const previous = lastRunState;
+					lastRunState = event.payload?.runState;
+					if (lastRunState === 'stopped') interruptTeam(runtime);
+					if (previous === 'stopped' && lastRunState === 'running') tickBackgroundWork(runtime, true);
+				}
 				const decision = event?.type === 'inbox/item-created' ? event.payload?.ref : null;
 				if ((decision?.blueprintDecision === true && decision.humanOnly === false)
 					|| (event?.type === 'project/pmo-updated' && event.payload.pmoAuto === true && runtime.service.state.projects?.[runtime.id]?.blueprint)) {

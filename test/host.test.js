@@ -320,12 +320,31 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		assert.match(guardSays('send_message', hostSession) ?? '', /已被 Human 停止/, 'the PMO cannot re-wake members while stopped');
 		assert.equal(guardSays('read', leadSession), undefined, 'other tools are untouched');
 		assert.equal(guardSays('send_message', 'session-not-in-team'), undefined, 'sessions outside the team are untouched');
+		for (let i = 0; i < 4; i++) {
+			const queued = await fetch(`${base}/ai-team/api/projects/prj_main/commands`, {
+				method: 'POST', headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ type: 'notification.queue', payload: { id: 'resume-' + i, body: 'Resume notice ' + i } }),
+			});
+			assert.equal(queued.status, 200);
+		}
+		const deliveredNotices = async () => {
+			const data = await (await fetch(`${base}/ai-team/api/bootstrap`)).json();
+			return data.alwaysOn.outbox.filter(item => item.status === 'delivered').length;
+		};
+		assert.equal(await deliveredNotices(), 0);
 		const resume = await fetch(`${base}/ai-team/api/projects/prj_main/commands`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ type: 'project.runState', payload: { runState: 'running' } }),
 		});
 		assert.equal(resume.status, 200);
+		for (let i = 0; i < 60 && await deliveredNotices() < 3; i++) await new Promise(resolve => setTimeout(resolve, 25));
+		assert.equal(await deliveredNotices(), 3);
+		await fetch(`${base}/ai-team/api/projects/prj_main/commands`, {
+			method: 'POST', headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ type: 'project.runState', payload: { runState: 'running' } }),
+		});
+		assert.equal(await deliveredNotices(), 3, 'repeating the running state does not drain another outbox batch');
 		assert.equal(interrupts.filter((call) => call.targetId === leadSession).length, 1, 'running again interrupts nothing');
 		assert.equal(guardSays('send_message', leadSession), undefined, 'running again: members may message each other');
 
