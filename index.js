@@ -2213,7 +2213,11 @@ export function apply(ctx, config = {}) {
 			const toolService = tools ?? serviceOf(ctx, 'tools');
 			disposeStopGuard = registerStopGuard({ tools: toolService, projectOf: teamProjectOf, diag });
 			blueprintGuardReady = teamToolReady && typeof toolService?.guard === 'function';
-			disposeOneShotToolGuard = registerOneShotToolGuard({ tools: tools ?? serviceOf(ctx, 'tools'), isOneShot: (sessionId) => teamDiscipline.isOneShot?.(sessionId) === true, diag });
+			disposeOneShotToolGuard = registerOneShotToolGuard({
+				tools: tools ?? serviceOf(ctx, 'tools'), agents: serviceOf(ctx, 'agents'),
+				on: typeof ctx.on === 'function' ? (name, listener) => ctx.on(name, listener) : undefined,
+				isOneShot: teamDiscipline.isOneShot, exempt: teamDiscipline.exempt, diag,
+			});
 		} catch (error) {
 			diag.append({ ev: 'stop.guard.fail', message: error?.message ?? String(error) });
 		}

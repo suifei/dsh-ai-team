@@ -66,6 +66,39 @@ test('SkillOpt one-shot children may not call any tool; other sessions are untou
 	dispose();
 });
 
+test('hide inherited tools only for a child with its own SkillOpt identity, including on cold resume', () => {
+	const listeners = new Map(), masks = new Set(), known = new Set(), tools = { guard: () => () => {} };
+	const makeChild = (id, labels, inheritedEventCount = 0) => ({
+		id,
+		session: { header: { parentSession: 'p' }, inheritedEventCount, eventAt: seq => labels[seq] },
+		ctx: { tools: { restrict(filter) {
+			assert.deepEqual(filter, { allow: [] });
+			assert.equal(masks.has(id), false);
+			masks.add(id);
+			return () => masks.delete(id);
+		} } },
+	});
+	const descriptor = label => ({ type: 'subagent/descriptor', data: { label } });
+	const inherited = descriptor('skillopt-judge-old');
+	const member = makeChild('member', [inherited, descriptor('QA')], 1);
+	const child = makeChild('child', [descriptor('team-member'), { type: 'session/end-seed' }, descriptor('skillopt-judge-new')], 1);
+	const late = makeChild('late', [{ type: 'turn/start' }, inherited]);
+	const dispose = registerOneShotToolGuard({
+		tools, isOneShot: id => known.has(id), exempt: id => known.add(id),
+		agents: { list: () => [member, child, late] },
+		on: (name, listener) => { listeners.set(name, listener); return () => listeners.delete(name); },
+	});
+	const fresh = makeChild('fresh', []);
+	known.add(fresh.id);
+	listeners.get('agent/created')({ agent: fresh });
+	listeners.get('agent/created')({ agent: child });
+	assert.deepEqual([...masks], ['child', 'fresh']);
+	assert.ok(known.has('child'));
+	dispose();
+	assert.equal(masks.size, 0);
+	assert.equal(listeners.size, 0);
+});
+
 test('SkillOpt one-shot children return their result to the caller only, so the PMO is not woken per child', async () => {
 	// il2c 11-16：作答/判官子代理用 parent 投递，PMO 宿主 16:30 起收到 104 条「子智能体已完成」，开了 51 个回合。
 	const { readFileSync } = await import('node:fs');
