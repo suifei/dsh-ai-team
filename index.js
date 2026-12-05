@@ -18,7 +18,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { realpath, stat } from 'node:fs/promises';
 import z from '@deepseek-ai/schemastery';
 import { ProjectRuntime } from './lib/host/project-runtime.js';
-import { createDeliveryUsageCache } from './lib/host/delivery-usage.js';
+import { createDeliveryUsageCache, teamCallArguments } from './lib/host/delivery-usage.js';
+import { dependenciesDone, memberHasInProgress } from './lib/domain/policy.js';
+import { isTaskNotice } from './lib/host/task-notices.js';
 import { deliveryQuality } from './lib/host/delivery-quality.js';
 import { ProjectRegistry } from './lib/host/project-registry.js';
 import { resolveDefaultWorkspace } from './lib/host/default-workspace.js';
@@ -791,7 +793,7 @@ export function apply(ctx, config = {}) {
 		// 正在跑回合的会话（宿主 turn/start → turn/end）。账本没有「回合结束」事件，
 		// 成员投影一旦 session-bound 就永远是 running；补派若拿它判忙，就永远不派（#18：
 		// il2c 2997 次唤醒里 pmo_dispatch 为 0）。进程内状态，重启即清空——重启时本就没有回合在跑。
-		const turnsInFlight = new Set();
+		const turnsInFlight = new Map();
 		// 团队推进纪律：系统提示词段 + 回合收尾时纠偏「把行动挂在钟点上」（il2c：「今夜 03:17 自然相裁决点」）。
 		let teamDiscipline = { observe: () => {}, exempt: () => {}, isOneShot: () => false, dispose: () => {} };
 		try {
@@ -851,8 +853,12 @@ export function apply(ctx, config = {}) {
 				try { teamDiscipline.observe(session, event); } catch { /* 观察失败不影响事件流 */ }
 				try { deferredWakes.observe(session, event); } catch { /* 观察失败不影响事件流 */ }
 				if (typeof session?.id === 'string') {
-					if (event?.type === 'turn/start') turnsInFlight.add(session.id);
+					if (event?.type === 'turn/start') turnsInFlight.set(session.id, null);
 					else if (event?.type === 'turn/end') turnsInFlight.delete(session.id);
+					else if (event?.type === 'tool/call' && turnsInFlight.has(session.id)) {
+						const args = teamCallArguments(event);
+						if (typeof args?.taskId === 'string') turnsInFlight.set(session.id, args.taskId);
+					}
 				}
 				// 成员输出探针：直接观察成员回合产出了什么（判定「成员是否真的在
 				// 工作 / 是否调用工具」的唯一插件侧可见通道）。
@@ -1137,6 +1143,17 @@ export function apply(ctx, config = {}) {
 			}
 			const immediate = [];
 			for (const plan of plans) {
+				if (isTaskNotice(plan)) {
+					const state = projectRuntime.service.state;
+					const sessionId = state.members[plan.memberId]?.sessionId;
+					const task = state.tasks[plan.taskId];
+					plan.notice = {
+						at: Date.now(), inTurn: turnsInFlight.has(sessionId), lastTaskId: turnsInFlight.get(sessionId) ?? null,
+						assignedTaskId: memberHasInProgress(state.tasks, plan.memberId)?.id ?? null,
+						dependenciesDone: task ? dependenciesDone(task, state.tasks) : null,
+						unblockedBy: plan.reason === 'pmo_dispatch' ? result?.event?.payload?.completedId ?? null : null,
+					};
+				}
 				if (isMessageWake(plan) && gateProject?.runState !== 'stopped') {
 					if (!wakeKeys.has(plan.key)) deferredWakes.defer({ kind: 'inbox', projectId: projectRuntime.id, memberId: plan.memberId, plan });
 				} else immediate.push(plan);
@@ -1256,6 +1273,7 @@ export function apply(ctx, config = {}) {
 					try {
 						await projectRuntime.service.recordWake(plan.memberId, {
 							ok: true, planKey: plan.key, taskId: plan.taskId, reason: plan.reason, nudgeRevision: plan.nudgeRevision, messageId,
+							...(plan.notice ? { notice: { ...plan.notice, sessionId: member.sessionId ?? null } } : {}),
 						}, projectRuntime.id);
 					} catch (error) {
 						if (!retry) throw error;
@@ -1494,7 +1512,7 @@ export function apply(ctx, config = {}) {
 				const count = last?.memberId === memberId ? last.count + 1 : 1;
 				pmoLastDispatch.set(id, { at: now, count, memberId });
 				await wakeFromResult(projectRuntime, {
-					event: { type: 'pmo/dispatch', payload: { taskId: id, bucket: Math.floor(now / 60_000) } },
+					event: { type: 'pmo/dispatch', payload: { taskId: id, bucket: Math.floor(now / 60_000), completedId } },
 				}, {});
 			}
 		};
