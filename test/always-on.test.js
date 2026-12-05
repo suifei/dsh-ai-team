@@ -55,6 +55,22 @@ test('project-level answers return only to the requester, resume after restart a
 	assert.deepEqual(await f.tick(),[]); assert.equal(canDeliverWake(f.service.state,plan),false);
 });
 
+test('open decisions distinguish requesters and complete questionnaires while identical retries share an item', async t => {
+	const f = await fixture(t);
+	const ask = (member, questions) => f.member(member, { action:'askHuman', questions });
+	const [first, retry] = await Promise.all([ask('worker',['A?']), ask('worker',[{id:'q1',text:'A?'}])]);
+	assert.equal(first.item.id,retry.item.id);
+	const sameTitle = await ask('worker',['B?']);
+	const otherMember = await ask('owner',['A?']);
+	const differentOptions = await ask('worker',[{text:'A?',options:['x','y']}]);
+	assert.equal(new Set([first,sameTitle,otherMember,differentOptions].map(r=>r.item.id)).size,4);
+	await f.command('inbox.ack',{itemId:first.item.id,disposition:'read'});
+	f.restart();
+	assert.equal((await ask('worker',['A?'])).item.id,first.item.id);
+	await f.command('decision.answer',{itemId:first.item.id,answers:[{id:'q1',value:'yes'}]});
+	assert.notEqual((await ask('worker',['A?'])).item.id,first.item.id);
+});
+
 test('auto answer returns through the same route, existing thread recipients get no extra wake', async t => {
 	const f = await fixture(t);
 	const task = (await f.command('task.create',{ title:'Owned card', resultDefinition:'check', ownerId:'owner', assigneeId:'worker' })).task;
