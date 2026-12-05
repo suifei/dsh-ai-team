@@ -55,8 +55,10 @@ test('message inbox keeps different source events, deduplicates a repeated event
 	await h.fire(first);
 	await h.fire(second);
 	assert.equal(h.delivered.length, 1);
+	assert.deepEqual(h.live().map(timer => timer.ms), [5]);
 	finish();
 	await h.flush();
+	assert.deepEqual(h.live().map(timer => timer.ms), [0]);
 	await h.fire(h.live()[0]);
 	assert.deepEqual(h.delivered.map(e=>e.plan.key), ['event1','event2']);
 	// Crash after writing the ledger receipt but before consuming the snapshot.
@@ -67,6 +69,22 @@ test('message inbox keeps different source events, deduplicates a repeated event
 	assert.equal(recovered.live().length, 0);
 	finish();
 	await h.flush();
+});
+
+test('a failed transport keeps the inbox wait and retry backoff for its member', async () => {
+	let finish;
+	const h = harness({ redeliver: () => new Promise(resolve => { finish = resolve; }) });
+	for (const key of ['event1', 'event2']) {
+		h.wakes.defer(queued('mem_9', { kind: 'inbox', plan: { ...plan('member_message', 'mem_9'), key } }));
+	}
+	const [first, second] = h.live();
+	await h.fire(first);
+	await h.fire(second);
+	finish(false);
+	await h.flush();
+	assert.deepEqual(h.live().map(timer => timer.ms), [5, 120]);
+	assert.deepEqual(h.delivered.map(entry => entry.plan.key), ['event1']);
+	h.wakes.dispose();
 });
 
 test('deferred thread notices keep each card and the review handoff across restart', async t => {
