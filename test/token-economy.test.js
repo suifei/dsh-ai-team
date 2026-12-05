@@ -28,6 +28,17 @@ test('large task lists page the active index; lookup and history retain full acc
 	assert.equal((await run({ offset: -1 })).ok, false);
 });
 
+test('model output preserves evidence whitespace and the cursor in compact thread results', () => {
+	const result = {
+		ok: true, taskId: 'task', headSeq: 44,
+		entries: [{ seq: 44, body: '验收命令\n  expected: "绿"\n  actual:   "绿"\n', refs: ['proof.txt'] }],
+		nextPage: { action: 'thread', taskId: 'task', baseSeq: 44, offset: 20 },
+	};
+	const [{ text }] = createTeamTool({}).output.render({ action: 'thread' }, result);
+	assert.equal(text.includes('\n'), false);
+	assert.deepEqual(JSON.parse(text), result);
+});
+
 test('reply rendering omits only a confirmed echo and keeps concurrent feedback and the stored entry intact', () => {
 	const render = createTeamTool({}).output.render;
 	const args = { action: 'reply', body: '  复跑通过。  ' };
