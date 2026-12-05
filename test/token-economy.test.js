@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createTeamTool } from '../lib/host/member-tools.js';
+import { canDeliverWake, planWakes } from '../lib/host/waker.js';
+import { applyEvent, initialState } from '../lib/ledger/fold.js';
+
+test('large task lists page the active index; lookup and history retain full acceptance evidence', async () => {
+	const tasks = Object.fromEntries(Array.from({ length: 50 }, (_, n) => {
+		const id = 't' + n;
+		return [id, { id, number: n, revision: 4, title: id, blockedBy: [], resultDefinition: 'verify the artifact', evidence: ['report.txt'], summary: 'result', status: n < 23 ? 'pending' : 'done', ownerId: 'a' }];
+	}));
+	const state = { members: { a: { id: 'a', kind: 'agent', sessionId: 's' } }, projects: { p: {} }, tasks, threads: {} };
+	const tool = createTeamTool({ getState: () => state });
+	const run = args => tool.execute({ action: 'tasks', ...args }, { agent: { id: 's' } });
+	const page = await run({});
+	assert.equal(page.scope, 'active');
+	assert.equal(page.total, 23);
+	assert.equal(page.tasks.length, 20);
+	assert.equal(page.tasks[0].resultDefinition, undefined);
+	const rest = await run({ offset: page.nextOffset });
+	assert.equal(rest.nextOffset, null);
+	assert.equal(new Set([...page.tasks, ...rest.tasks].map(t => t.id)).size, 23);
+	assert.equal((await run({ scope: 'all', query: 't49' })).tasks[0].id, 't49');
+	const detail = (await run({ taskId: 't49' })).tasks[0];
+	assert.equal(detail.resultDefinition, 'verify the artifact');
+	assert.equal(detail.submission.evidence[0].label, 'report.txt');
+	assert.equal((await run({ taskId: 'toString' })).ok, false);
+	assert.equal((await run({ offset: -1 })).ok, false);
+});
+
+test('a successful profile write renders a receipt while reads and failures retain their content', () => {
+	const render = createTeamTool({}).output.render;
+	const member = { id: 'a', name: 'Worker', profileVersion: 8, notes: ['long history'] };
+	for (const action of ['evolve', 'distill', 'note', 'skill']) {
+		assert.deepEqual(JSON.parse(render({ action }, { ok: true, member })[0].text).member, { id: 'a', name: 'Worker', profileVersion: 8 });
+	}
+	assert.deepEqual(JSON.parse(render({ action: 'member' }, { ok: true, member })[0].text).member, member);
+	const error = { ok: false, error: { code: 'E_UNAUTHORIZED' } };
+	assert.deepEqual(JSON.parse(render({ action: 'evolve' }, error)[0].text), error);
+});
+
+test('reminders back off on delivered receipts per task revision and recipient; handoff paths stay live', () => {
+	const minute = 60_000;
+	const at = Date.now() - 7 * 3600000;
+	let state = { ...initialState(), members: { a: { kind: 'agent', id: 'a' }, b: { kind: 'agent', id: 'b' } },
+		tasks: { t: { id: 't', status: 'in_progress', revision: 4, ownerId: 'a', assigneeId: 'b', claimHistory: ['b'] } } };
+	const send = (type, payload, time) => { state = applyEvent(state, { seq: state.lastSeq + 1, type, payload, at: time }); };
+	const plans = planWakes(state, { event: { type: 'pmo/stall', payload: { taskId: 't', bucket: 1 } } });
+	const plan = plans.find(p => p.memberId === 'a');
+	assert.equal(plan.nudgeRevision, 4);
+	const receipt = { ...plan };
+	send('wake/failed', receipt, at);
+	assert.ok(canDeliverWake(state, plan, at));
+	send('wake/delivered', receipt, at);
+	assert.equal(canDeliverWake(state, plan, at + 29 * minute), false);
+	assert.ok(canDeliverWake(state, plan, at + 30 * minute));
+	send('wake/delivered', receipt, at + 30 * minute);
+	assert.equal(canDeliverWake(state, plan, at + 60 * minute), false);
+	assert.ok(canDeliverWake(state, plan, at + 90 * minute));
+	send('wake/delivered', { ...receipt, reason: 'pmo_escalate' }, at + 90 * minute);
+	assert.equal(canDeliverWake(state, plan, at + 90 * minute), false);
+	assert.ok(canDeliverWake(state, { ...plan, memberId: 'b' }, at + 90 * minute));
+	for (const reason of ['human_message', 'review_requested', 'thread_reply']) assert.ok(canDeliverWake(state, { ...plan, reason }, at + 90 * minute));
+	send('task/submitted', { taskId: 't', revision: 5, summary: 'ready', evidence: ['test'] }, at + 91 * minute);
+	assert.equal(state.nudgeReceipts.t, undefined);
+	send('wake/delivered', receipt, at + 92 * minute);
+	assert.equal(state.nudgeReceipts.t, undefined);
+	assert.equal(canDeliverWake(state, plan, at + 92 * minute), false);
+	const closed = { ...state, tasks: { t: { ...state.tasks.t, status: 'done' } } };
+	assert.equal(canDeliverWake(closed, { ...plan, reason: 'thread_reply' }), false);
+	assert.ok(canDeliverWake(closed, { ...plan, reason: 'human_message' }));
+});

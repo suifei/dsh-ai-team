@@ -1252,7 +1252,7 @@ export function apply(ctx, config = {}) {
 					}
 					try {
 						await projectRuntime.service.recordWake(plan.memberId, {
-							ok: true, planKey: plan.key, taskId: plan.taskId, reason: plan.reason, messageId,
+							ok: true, planKey: plan.key, taskId: plan.taskId, reason: plan.reason, nudgeRevision: plan.nudgeRevision, messageId,
 						}, projectRuntime.id);
 					} catch (error) {
 						if (!retry) throw error;
