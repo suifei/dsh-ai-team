@@ -2148,6 +2148,7 @@ export function apply(ctx, config = {}) {
 		try {
 			disposeTool = tools?.register
 				? tools.register(createTeamTool({
+					getEvents: (exec) => (runtimeForAgent(exec?.agent?.id) ?? booted?.runtime)?.ledger.events ?? [],
 					getState: (exec) => runtimeForAgent(exec?.agent?.id)?.service.state
 						?? booted?.service.state
 						?? { projects: {}, members: {}, tasks: {}, threads: {}, inbox: {} },
