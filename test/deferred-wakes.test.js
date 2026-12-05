@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { deferredWakeStore } from '../lib/runtime/deferred-wake-store.js';
 import { createDeferredWakes, DEFERRED_BACKOFF_MS, DEFERRED_SETTLE_MS } from '../lib/runtime/deferred-wakes.js';
 import { deferredWakeKind, isCapacityError, isStaleTreeError } from '../lib/runtime/wake-failure.js';
 import { isErrorEvent } from '../lib/diaglog.js';
@@ -10,13 +13,13 @@ const staleTree = () => Object.assign(new Error('target belongs to another subag
 // dsh-subagent activation.ts reserve()：同时运行的子智能体达到上限时的原样错误。
 const capacity = () => Object.assign(new Error('subagent limit reached (active child limit: 8); wait for an existing child to finish or complete this work with the current agents'), { code: 'ACTIVATION_LIMIT_REACHED' });
 
-function harness({ backoffMs = [30, 60, 120], settleDelayMs = 5 } = {}) {
+function harness({ backoffMs = [30, 60, 120], settleDelayMs = 5, redeliver } = {}) {
 	const rows = [];
 	const timers = [];
 	const delivered = [];
 	let clock = 1_000;
 	const wakes = createDeferredWakes({
-		redeliver: async (entry) => { delivered.push(entry); },
+		redeliver: async (entry) => { delivered.push(entry); return redeliver?.(entry); },
 		diag: { append: (row) => rows.push(row) },
 		backoffMs,
 		settleDelayMs,
@@ -36,6 +39,93 @@ const stale = (sessionId, extra = {}) => ({ kind: 'stale-tree', sessionId, proje
 const queued = (memberId, extra = {}) => ({ kind: 'capacity', sessionId: null, projectId: 'prj_1', memberId, plan: plan('task_assigned', memberId), ...extra });
 const turnEnd = { type: 'turn/end', data: { reason: { kind: 'completed' } } };
 
+test('message inbox keeps different source events, deduplicates a repeated event and serializes member deliveries', async t => {
+	const dir = mkdtempSync(join(tmpdir(), 'ai-team-inbox-'));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const store = deferredWakeStore(dir);
+	let finish;
+	const h = harness({ redeliver: () => new Promise(resolve => { finish = resolve; }) });
+	h.wakes.attach('prj_1', store);
+	const enqueue = key => h.wakes.defer(queued('mem_9', { kind: 'inbox', plan: { ...plan('member_message','mem_9'), key } }));
+	enqueue('event1');
+	enqueue('event2');
+	enqueue('event1');
+	assert.deepEqual(store.read().map(row=>row.plan.key), ['event1','event2']);
+	const [first,second] = h.live();
+	await h.fire(first);
+	await h.fire(second);
+	assert.equal(h.delivered.length, 1);
+	finish();
+	await h.flush();
+	await h.fire(h.live()[0]);
+	assert.deepEqual(h.delivered.map(e=>e.plan.key), ['event1','event2']);
+	// Crash after writing the ledger receipt but before consuming the snapshot.
+	h.wakes.dispose();
+	const recovered = harness();
+	recovered.wakes.attach('prj_1',store,()=>[{type:'wake/delivered',payload:{planKey:'event2'}}]);
+	assert.deepEqual(store.read(), []);
+	assert.equal(recovered.live().length, 0);
+	finish();
+	await h.flush();
+});
+
+test('restart retains the latest deferred plan, retry deadline and in-flight entry until acknowledgement', async t => {
+	const dir = mkdtempSync(join(tmpdir(), 'ai-team-wake-'));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const store = deferredWakeStore(dir);
+	const project = 'prj_1';
+	const a = harness();
+	a.wakes.attach(project, store);
+	a.wakes.defer(queued('mem_9'));
+	const latest = queued('mem_9', { plan: plan('startup_resume', 'mem_9') });
+	a.wakes.defer(latest);
+	assert.equal(store.read().length, 1);
+	a.wakes.dispose();
+	let release;
+	const b = harness({ redeliver: () => new Promise(resolve => { release = resolve; }) });
+	b.tick(20);
+	b.wakes.attach(project, deferredWakeStore(dir));
+	assert.equal(b.live()[0].ms, 10);
+	await b.fire(b.live()[0]);
+	assert.equal(store.read()[0].plan.key, latest.plan.key);
+	b.wakes.dispose();
+	const c = harness();
+	c.tick(200);
+	c.wakes.attach(project, deferredWakeStore(dir));
+	assert.equal(c.live()[0].ms, 0);
+	await c.fire(c.live()[0]);
+	assert.deepEqual(c.delivered[0].plan, latest.plan);
+	release(false);
+	await b.flush();
+	assert.deepEqual(store.read(), []);
+	c.wakes.dispose();
+});
+
+test('failed recovery keeps work on disk and repeated attach cannot arm a second timer', async t => {
+	const dir = mkdtempSync(join(tmpdir(), 'ai-team-retry-'));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const store = deferredWakeStore(dir);
+	const h = harness({ redeliver: () => false });
+	h.wakes.attach('prj_1', store);
+	h.wakes.defer(queued('mem_9'));
+	await h.fire(h.live()[0]);
+	h.wakes.attach('prj_1', store);
+	assert.equal(h.live().length, 1);
+	assert.equal(store.read()[0].dueAt, 1120);
+	h.wakes.delivered('prj_1','mem_9',{ planKey: 'unrelated' });
+	assert.equal(store.read().length, 1);
+	h.wakes.delivered('prj_1','mem_9',{ planKey: plan('task_assigned','mem_9').key });
+	assert.deepEqual(store.read(), []);
+	assert.equal(h.live().length, 0);
+	const file = join(dir,'deferred-wakes.json');
+	writeFileSync(file, '{"version":99}');
+	const after = harness();
+	after.wakes.attach('prj_1', store);
+	assert.equal(after.rows[0].ev,'wake.queue.restore.fail');
+	assert.equal(after.live().length, 0);
+	assert.equal(readFileSync(file,'utf8'), '{"version":99}');
+});
+
 test('error kinds: stale tree (il2c 11-19) and host capacity (ACTIVATION_LIMIT_REACHED), raw or wrapped by member activation', () => {
 	assert.equal(isStaleTreeError(staleTree()), true);
 	assert.equal(isStaleTreeError({ code: 'unauthorized', message: 'Target belongs to another subagent tree' }), true);
@@ -52,7 +142,7 @@ test('error kinds: stale tree (il2c 11-19) and host capacity (ACTIVATION_LIMIT_R
 test('stale-tree: redelivered settle-ms after that member turn ends, once, with the latest plan', async () => {
 	const { wakes, rows, live, fire, delivered, flush } = harness();
 	assert.equal(wakes.defer({ ...stale('sess-coder'), plan: plan('startup_resume') }), true);
-	assert.equal(wakes.defer({ ...stale('sess-coder'), plan: plan('member_message') }), true, '没投出去又来新计划：换成最新的');
+	assert.equal(wakes.defer({ ...stale('sess-coder'), plan: plan('pmo_dispatch') }), true, '没投出去又来新调度计划：换成最新的');
 	assert.deepEqual(wakes.pending(), [{ kind: 'stale-tree', projectId: 'prj_1', memberId: 'mem_coder' }]);
 	assert.equal(live().length, 1, '同一成员只挂一个定时器');
 	wakes.observe({ id: 'other' }, turnEnd);
@@ -63,7 +153,7 @@ test('stale-tree: redelivered settle-ms after that member turn ends, once, with 
 	await flush();
 	assert.equal(delivered.length, 0, 'turn/end 当下不投');
 	await fire(live()[0]);
-	assert.deepEqual(delivered.map((entry) => [entry.kind, entry.sessionId, entry.plan.reason]), [['stale-tree', 'sess-coder', 'member_message']]);
+	assert.deepEqual(delivered.map((entry) => [entry.kind, entry.sessionId, entry.plan.reason]), [['stale-tree', 'sess-coder', 'pmo_dispatch']]);
 	wakes.delivered('prj_1', 'mem_coder', { messageId: 'm1' });
 	assert.deepEqual(rows.map((row) => [row.ev, row.trigger ?? null]), [
 		['wake.tree-stale', null], ['wake.tree-stale.redeliver', 'turn-end'], ['wake.tree-stale.recovered', null],
@@ -170,7 +260,7 @@ test('index.js defers both kinds instead of recording a failure, redelivers thro
 	assert.match(catchBlock, /continue;/, '暂存后跳过失败记录');
 	assert.ok(catchAt < index.indexOf('const causeChain = describeCauseChain(error);'), '判定在失败记录之前');
 	assert.match(index, /await deliverWakePlans\(runtime, \[plan\], \{ retry: true \}\);/, '补投与规划同一份投递实现');
-	assert.match(index, /runState === 'stopped'\) return;\s*await deliverWakePlans\(runtime/, '停止的项目不补投');
+	assert.match(index, /project\.runState === 'stopped'[^\n]*return 'discard';[\s\S]{1,200}await deliverWakePlans\(runtime/, '停止的项目不补投');
 	assert.match(index, /deferredWakes\.delivered\(projectRuntime\.id, plan\.memberId, /);
 	assert.match(index, /try \{ deferredWakes\.observe\(session, event\); \}/);
 	assert.match(index, /ctx\.on\('subagent\/end'/);

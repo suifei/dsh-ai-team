@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LedgerWriter, openLedger } from '../lib/ledger/writer.js';
@@ -307,7 +307,13 @@ test('a junction inside the workspace cannot smuggle an outside report file', as
 	mkdirSync(outside, { recursive: true });
 	mkdirSync(workspace, { recursive: true });
 	writeFileSync(join(outside, 'report.md'), ['## 6. 决策', '| # | 问题 | 建议 | 阻塞点 |', '|---|---|---|---|', '| 1 | 选 A 还是 B？ | A | 无 |'].join('\n'), 'utf8');
-	try { symlinkSync(outside, join(workspace, 'link'), 'junction'); } catch { t.skip('junction not permitted'); return; }
+	try {
+		symlinkSync(outside, join(workspace, 'link'), 'junction');
+	} catch (error) {
+		if (!['EPERM', 'EACCES'].includes(error.code)) throw error;
+		t.skip('junction not permitted');
+		return;
+	}
 
 	const { service } = await makeService(t, workspace);
 	await service.dispatch({ type: 'member.add', actor: human, payload: { id: 'mem_a', name: '甲', kind: 'agent', role: '执行' } });

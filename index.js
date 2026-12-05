@@ -66,7 +66,8 @@ import { createTeamTool } from './lib/host/member-tools.js';
 import { canDeliverWake, describeTaskContext, describeWake, planWakes } from './lib/host/waker.js';
 import { describeCauseChain } from './lib/runtime/error-chain.js';
 import { classifyWakeFailure, deferredWakeKind, isCapacityError, isMalformedTurnError, observeTreeCapacity } from './lib/runtime/wake-failure.js';
-import { createDeferredWakes } from './lib/runtime/deferred-wakes.js';
+import { createDeferredWakes, isMessageWake } from './lib/runtime/deferred-wakes.js';
+import { deferredWakeStore } from './lib/runtime/deferred-wake-store.js';
 import { registerShellGuard } from './lib/runtime/shell-guard.js';
 import { registerOneShotToolGuard, registerStopGuard } from './lib/runtime/stop-guard.js';
 import { registerTeamDiscipline } from './lib/runtime/deferral-guard.js';
@@ -962,8 +963,12 @@ export function apply(ctx, config = {}) {
 				if (disposed) return;
 				const runtime = projectRuntime(projectId);
 				if (runtime === null) return;
-				if (runtime.service.state.projects?.[projectId]?.runState === 'stopped') return;
-				await deliverWakePlans(runtime, [plan], { retry: true });
+				const project = runtime.service.state.projects?.[projectId];
+				if (!project || project.status === 'archived' || project.runState === 'stopped' || (project.blueprint && !blueprintGuardReady)) return 'discard';
+				if (!canDeliverWake(runtime.service.state, plan)) return 'discard';
+				if (plan.reason.startsWith('pmo_') && project.pmoAuto === false) return 'discard';
+				const outcome = await deliverWakePlans(runtime, [plan], { retry: true });
+				return outcome === false ? false : 'discard';
 			},
 		});
 		const offSubagentEnd = typeof ctx.on === 'function'
@@ -1112,7 +1117,13 @@ export function apply(ctx, config = {}) {
 				if (!key.endsWith(projectSuffix)) continue;
 				if (Number.isSafeInteger(seq) && head - seq > 500) wakeKeys.delete(key);
 			}
-			await deliverWakePlans(projectRuntime, plans, { seq: result?.event?.seq ?? head });
+			const immediate = [];
+			for (const plan of plans) {
+				if (isMessageWake(plan) && gateProject?.runState !== 'stopped') {
+					if (!wakeKeys.has(plan.key)) deferredWakes.defer({ kind: 'inbox', projectId: projectRuntime.id, memberId: plan.memberId, plan });
+				} else immediate.push(plan);
+			}
+			if (immediate.length) await deliverWakePlans(projectRuntime, immediate, { seq: result?.event?.seq ?? head });
 		};
 		/**
 		 * 投递一批唤醒计划（事件规划与「旧树未散」补投共用这一份实现）。
@@ -1125,14 +1136,14 @@ export function apply(ctx, config = {}) {
 			const sessions = serviceOf(ctx, 'sessions');
 			const permissionPresets = serviceOf(ctx, 'permissionPresets');
 			const sandboxPolicy = serviceOf(ctx, 'sandboxPolicy');
-			if (subagents === undefined || sessions === undefined || permissionPresets === undefined || sandboxPolicy === undefined) return;
+			if (subagents === undefined || sessions === undefined || permissionPresets === undefined || sandboxPolicy === undefined) return false;
 			const providers = probeProviderRegistration(subagents);
 			if (blocksActivation(providers)) {
 				if (lastProviderState !== 'empty') {
 					lastProviderState = 'empty';
 					diag.append({ ev: 'wake.no-provider', projectId: projectRuntime.id });
 				}
-				return;
+				return false;
 			}
 			if (providers === 'unknown' && lastProviderState !== 'unknown') {
 				// 宿主（rc.2+）没有 list() 自省：能力缺失 ≠ 没有 provider，放行并留一条痕。
@@ -1176,10 +1187,12 @@ export function apply(ctx, config = {}) {
 					if (routeStale) {
 						diag?.append({ ev: 'wake.route-stale', projectId: projectRuntime.id, memberId: plan.memberId, reason: plan.reason });
 					}
+					let sendToSession = true;
 					if (member.sessionId === undefined || member.sessionId === null || routeStale) {
 						const activationKey = `${projectRuntime.id}:${member.id}`;
 						let activation = activationTasks.get(activationKey);
 						if (activation === undefined) {
+							sendToSession = false; // This activation already carries this plan's content.
 							// 占位必须在**同步**段完成：此前 `prompt: await wakePrompt(...)` 写在
 							// 调用里，await 先让出执行权、单飞表还没登记，并发的两个计划会各自
 							// 启动一次激活（两个子会话）。
@@ -1201,7 +1214,8 @@ export function apply(ctx, config = {}) {
 						messageId = activated.messageId ?? null;
 						member = projectRuntime.service.state.members?.[member.id] ?? member;
 						await titleMemberSession(projectRuntime, member);
-					} else {
+					}
+					if (sendToSession) {
 						await titleMemberSession(projectRuntime, member);
 						const runtime = new MemberRuntime({
 							subagents, sessions, permissionPresets, sandboxPolicy,
@@ -1221,10 +1235,17 @@ export function apply(ctx, config = {}) {
 						await titleMemberSession(projectRuntime, member);
 						persistModelSelection(member.sessionId, member.config, member.name);
 					}
-					deferredWakes.delivered(projectRuntime.id, plan.memberId, { sessionId: member.sessionId ?? null, reason: plan.reason, messageId });
-					await projectRuntime.service.recordWake(plan.memberId, {
-						ok: true, taskId: plan.taskId, reason: plan.reason, messageId,
-					}, projectRuntime.id);
+					try {
+						await projectRuntime.service.recordWake(plan.memberId, {
+							ok: true, planKey: plan.key, taskId: plan.taskId, reason: plan.reason, messageId,
+						}, projectRuntime.id);
+					} catch (error) {
+						if (!retry) throw error;
+						wakeKeys.delete(plan.key);
+						diag.append({ ev: 'wake.receipt.fail', projectId: projectRuntime.id, memberId: plan.memberId, message: error.message });
+						return false;
+					}
+					deferredWakes.delivered(projectRuntime.id, plan.memberId, { planKey: plan.key, sessionId: member.sessionId ?? null, reason: plan.reason, messageId });
 					diag.append({
 						ev: 'wake.delivered',
 						projectId: projectRuntime.id,
@@ -2458,6 +2479,7 @@ export function apply(ctx, config = {}) {
 			quadrants: runtime?.service?.quadrants(runtime.id),
 		});
 		attachRuntime = (runtime) => {
+			deferredWakes.attach(runtime.id, deferredWakeStore(runtime.dir), () => runtime.ledger.events);
 			runtime.ledger.onEvent = (event) => {
 				broadcast(event, runtime);
 				if (BLUEPRINT_ADVANCE_EVENTS.has(event?.type)) void advanceBlueprint(runtime);
