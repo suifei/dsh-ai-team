@@ -54,6 +54,28 @@ test('reply rendering omits only a confirmed echo and keeps concurrent feedback 
 	assert.deepEqual(read(args, error), error);
 });
 
+test('submit receipts omit the caller’s exact handoff while preserving the independent review copy', () => {
+	const render = (args, result) => JSON.parse(createTeamTool({}).output.render(args, result)[0].text);
+	const proof = 'build.log\n  2 passed';
+	const submission = { summary: 'ok', evidence: [{ label: proof, ref: '' }] };
+	const task = { id: 't', revision: 3, status: 'pending_acceptance', evidenceCount: 1 };
+	const stored = { ok: true, task: { ...task, submission }, event: 'task/submitted' };
+	const submit = { action: 'submit', summary: '  ok  ', evidence: [proof] };
+	for (const args of [submit, { action: 'submit', body: 'ok', evidence: proof }]) {
+		assert.deepEqual(render(args, stored), { ...stored, task });
+	}
+	for (const args of [{ ...submit, evidence: [proof, 'extra'] }, { ...submit, summary: 'changed' }, { action: 'tasks' }]) {
+		assert.deepEqual(render(args, stored), stored);
+	}
+	for (const variant of [{ ...submission, evidence: [{ label: proof, ref: 'artifact-1' }] }, { ...submission, verifiedAt: 123 }]) {
+		const result = { ...stored, task: { ...task, submission: variant } };
+		assert.deepEqual(render(submit, result), result);
+	}
+	const error = { ok: false, error: { code: 'E_REVISION' } };
+	assert.deepEqual(render(submit, error), error);
+	assert.deepEqual(stored.task.submission, submission);
+});
+
 test('a successful profile write renders a receipt while reads and failures retain their content', () => {
 	const render = createTeamTool({}).output.render;
 	const member = { id: 'a', name: 'Worker', profileVersion: 8, notes: ['long history'] };
