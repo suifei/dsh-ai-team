@@ -37,20 +37,11 @@
 
 ## 致谢
 
-<p>
-  <a href="https://github.com/idontlikefruit"><img src="https://avatar.onrpc.com/v1/idontlikefruit.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@idontlikefruit</a>、
-  <a href="https://github.com/buger-gif"><img src="https://avatar.onrpc.com/v1/buger-gif.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@buger-gif</a>、
-  <a href="https://github.com/Estelle00"><img src="https://avatar.onrpc.com/v1/Estelle00.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@Estelle00</a>、
-  <a href="https://github.com/phm101299-ui"><img src="https://avatar.onrpc.com/v1/phm101299-ui.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@phm101299-ui</a>、
-  <a href="https://github.com/godfay-g"><img src="https://avatar.onrpc.com/v1/godfay-g.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@godfay-g</a>、
-  <a href="https://github.com/qq958691165"><img src="https://avatar.onrpc.com/v1/qq958691165.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@qq958691165</a>、
-  <a href="https://github.com/Arnoldnuo"><img src="https://avatar.onrpc.com/v1/Arnoldnuo.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@Arnoldnuo</a>、
-  <a href="https://github.com/Lamooner"><img src="https://avatar.onrpc.com/v1/Lamooner.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@Lamooner</a>、
-  <a href="https://github.com/ljyzww"><img src="https://avatar.onrpc.com/v1/ljyzww.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@ljyzww</a>、
-  <a href="https://github.com/xiuchuan666"><img src="https://avatar.onrpc.com/v1/xiuchuan666.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@xiuchuan666</a>、
-  <a href="https://github.com/TardisBooo"><img src="https://avatar.onrpc.com/v1/TardisBooo.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@TardisBooo</a>、
-  <a href="https://github.com/yuwanbushiwanzi"><img src="https://avatar.onrpc.com/v1/yuwanbushiwanzi.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@yuwanbushiwanzi</a>
-</p>
+<!-- readme: contributors -start -->
+<a href="https://github.com/suifei/dsh-ai-team/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=suifei/dsh-ai-team&max=200" alt="Contributors" />
+</a>
+<!-- readme: contributors -end -->
 
 ## 最近更新
 
