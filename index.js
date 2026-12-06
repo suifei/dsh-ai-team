@@ -293,7 +293,7 @@ function profileName() {
  * A torn tail is repaired by the writer; the repair is recorded as a system
  * event so the append-only history explains the gap.
  */
-async function boot(diag, config = {}) {
+async function boot(diag, config = {}, persistence) {
 	const dataDir = join(dshHome(), 'ai-team', profileName());
 	// 旧版本把 desktop profile 的数据写进了 `ai-team/default/`（profile 名只认
 	// `--profile`，而桌面启动器按位置参数传）。这里做一次性、数据驱动、可回退的
@@ -324,6 +324,7 @@ async function boot(diag, config = {}) {
 	const runtimes = new Map();
 	for (const project of registry.list()) {
 		const runtime = await ProjectRuntime.open({
+			persistence,
 			rootDir: dataDir,
 			projectId: project.id,
 			projectName: project.name,
@@ -580,7 +581,7 @@ export function apply(ctx, config = {}) {
 			sandboxPolicy: serviceOf(ctx, 'sandboxPolicy'),
 		});
 		const ready = access.ok
-			? Promise.resolve().then(() => boot(diag, config))
+			? Promise.resolve().then(() => boot(diag, config, () => serviceOf(ctx, 'sessionPersistence')))
 				.then(async (value) => {
 					// 卸载先于 boot 落定：teardown 当时看不到 booted，账本没人关；同进程下一次
 					// 组合会读到 pid=本进程的锁而永久 E_LOCKED。这里补关，且不再接线。
@@ -597,56 +598,7 @@ export function apply(ctx, config = {}) {
 					await probePersistence(value.sessionIds);
 					// 探针期间被卸载：teardown 已按 booted 关了账本，后面的对账/唤醒/巡检不得再跑。
 					if (disposed) return null;
-					// 路由过期对账：账本重新折叠时，凡是「上次失败的路由 ≠ 当前配置」的成员
-					// 都会带上 routeStale（老数据无需迁移脚本），但那条标记只有**新配置事件**
-					// 才会触发唤醒计划，失败成员又被排除在自动唤醒之外。所以 boot 后补一次
-					// 强制重建，让升级本身就把卡住的成员救回来。
-					for (const runtime of value.runtimes.values()) {
-						for (const member of Object.values(runtime.service.state.members ?? {})) {
-							if (member.kind !== 'agent') continue;
-							// 两种「该重建」：路由过期（配置换了 provider/model），或上次失败是运行时/提供方
-							// 不可用（rc.2 没有 list() 时激活全挂在 E_RUNTIME_UNAVAILABLE，成员进了 failed，
-							// 而 waker 不再唤醒 failed —— 不在这里救就永远醒不过来）。
-							const runtimeUnavailable = isRuntimeUnavailableFailure(member);
-							if (member.routeStale !== true && runtimeUnavailable !== true) continue;
-							if (member.status === 'retired') continue;
-							// 一个成员一个会话：只有「路由过期」（Human 换了 provider/model，会话的路由在
-							// 创建时钉死）才新建会话。运行时不可用恢复后，已有会话原样复用——重新绑定同一
-							// 会话把成员拉回 running，之后照常经 subagents.sendMessage 投递（冷恢复归宿主）；
-							// 还没有会话的才首次创建。
-							const reuse = member.routeStale !== true && typeof member.sessionId === 'string' && member.sessionId !== '';
-							if (reuse) {
-								void runtime.service.bindMemberSession(
-									{ actor: { kind: 'human', memberId: HUMAN_ID }, projectId: runtime.id },
-									{ memberId: member.id, sessionId: member.sessionId },
-								).then(() => {
-									diag.append({ ev: 'member.session.reused', projectId: runtime.id, memberId: member.id, sessionId: member.sessionId });
-								}).catch((error) => {
-									diag.append({ ev: 'member.route-reconcile.fail', projectId: runtime.id, memberId: member.id, message: error?.message ?? String(error) });
-								});
-								continue;
-							}
-							void activateMember({
-								payload: {
-									memberId: member.id,
-									...(member.routeStale === true ? { force: true } : {}),
-									prompt: runtimeUnavailable && member.routeStale !== true
-										? '运行时已恢复（此前因 subagent provider 不可用而中断）。先读 tasks 与 thread 的当前状态，继续未完成的工作，不要重复已完成的事。'
-										: '模型/提供方已切换，会话按新路由重建。先读 tasks 与 thread 的当前状态，继续未完成的工作，不要重复已完成的事。',
-								},
-							}, runtime).then((result) => {
-								diag.append({
-									ev: result?.error === undefined ? 'member.route-reconciled' : 'member.route-reconcile.fail',
-									projectId: runtime.id,
-									memberId: member.id,
-									sessionId: result?.member?.sessionId ?? null,
-									error: result?.error ?? null,
-								});
-							}).catch((error) => {
-								diag.append({ ev: 'member.route-reconcile.fail', projectId: runtime.id, memberId: member.id, message: error?.message ?? String(error) });
-							});
-						}
-					}
+					for (const runtime of value.runtimes.values()) reconcileRoutes(runtime);
 					for (const runtime of value.runtimes.values()) {
 						for (const member of Object.values(runtime.service.state.members ?? {})) {
 							if (member.kind === 'agent' && typeof member.sessionId === 'string') {
@@ -939,33 +891,68 @@ export function apply(ctx, config = {}) {
 		// 每个项目一个 PMO 会话（核心模型）：projectId → 已就绪的 host / 进行中的创建。
 		const hosts = new Map();
 		const hostPromises = new Map();
-		/**
-		 * Human 停止项目：中断每个成员**正在进行的回合**。停止门只拦新的自动派发，已在跑
-		 * 的回合会一直干下去（实机 il2c：点停止后两名成员仍执行命令、写会话）。
-		 * `subagents.interrupt` 以 user 权威取消当前执行；未认领的收件保留、Task 状态不动，
-		 * 重新运行后由心跳/巡检接着推进。缺此能力的宿主记一次 .fail，不影响停止本身。
-		 * user 权威必须带直接父会话：rc.1 校验 `activation.parent.id === parentSessionId`
-		 * （否则 UNAUTHORIZED「belongs to another parent session」），rc.3 不校验此字段。
-		 * 成员都是本项目 PMO 会话的直接子会话。
-		 */
-		const interruptTeam = (projectRuntime) => {
-			const subagents = serviceOf(ctx, 'subagents');
-			if (typeof subagents?.interrupt !== 'function') {
-				diag.append({ ev: 'team.interrupt.unavailable.fail', projectId: projectRuntime.id });
-				return;
-			}
-			const interrupted = [];
-			for (const member of Object.values(projectRuntime.service.state.members ?? {})) {
-				if (member.kind !== 'agent' || typeof member.sessionId !== 'string' || member.sessionId === '') continue;
-				try {
-					subagents.interrupt(member.sessionId, { kind: 'user', parentSessionId: projectRuntime.service.state.hostSessionId });
-					interrupted.push(member.id);
-				} catch (error) {
-					diag.append({ ev: 'team.interrupt.fail', projectId: projectRuntime.id, memberId: member.id, message: error?.message ?? String(error) });
+		const needsRouteRepair = new Set();
+		const paused = runtime => runtime.service.state.projects?.[runtime.id]?.runState === 'stopped';
+		function requireRunning(runtime) {
+			if (paused(runtime)) throw Object.assign(new Error('项目已暂停自动派发'), { code: 'E_PROJECT_PAUSED' });
+		}
+		// 路由过期对账：账本重新折叠时，凡是「上次失败的路由 ≠ 当前配置」的成员
+		// 都会带上 routeStale（老数据无需迁移脚本），但那条标记只有**新配置事件**
+		// 才会触发唤醒计划，失败成员又被排除在自动唤醒之外。所以 boot 后补一次
+		// 强制重建，让升级本身就把卡住的成员救回来。
+		function reconcileRoutes(runtime) {
+			if (paused(runtime)) { needsRouteRepair.add(runtime.id); return; }
+			needsRouteRepair.delete(runtime.id);
+			for (const member of Object.values(runtime.service.state.members ?? {})) {
+				if (member.kind !== 'agent') continue;
+				// 两种「该重建」：路由过期（配置换了 provider/model），或上次失败是运行时/提供方
+				// 不可用（rc.2 没有 list() 时激活全挂在 E_RUNTIME_UNAVAILABLE，成员进了 failed，
+				// 而 waker 不再唤醒 failed —— 不在这里救就永远醒不过来）。
+				const runtimeUnavailable = isRuntimeUnavailableFailure(member);
+				if (member.routeStale !== true && runtimeUnavailable !== true) continue;
+				if (member.status === 'retired') continue;
+				// 一个成员一个会话：只有「路由过期」（Human 换了 provider/model，会话的路由在
+				// 创建时钉死）才新建会话。运行时不可用恢复后，已有会话原样复用——重新绑定同一
+				// 会话把成员拉回 running，之后照常经 subagents.sendMessage 投递（冷恢复归宿主）；
+				// 还没有会话的才首次创建。
+				const reuse = member.routeStale !== true && typeof member.sessionId === 'string' && member.sessionId !== '';
+				if (reuse) {
+					void runtime.service.bindMemberSession(
+						{ actor: { kind: 'human', memberId: HUMAN_ID }, projectId: runtime.id },
+						{ memberId: member.id, sessionId: member.sessionId },
+					).then(() => {
+						diag.append({ ev: 'member.session.reused', projectId: runtime.id, memberId: member.id, sessionId: member.sessionId });
+					}).catch((error) => {
+						diag.append({ ev: 'member.route-reconcile.fail', projectId: runtime.id, memberId: member.id, message: error?.message ?? String(error) });
+					});
+					continue;
 				}
+				const activationKey = `${runtime.id}:${member.id}`;
+				if (activationTasks.has(activationKey)) continue;
+				const activation = activateMember({
+					payload: {
+						memberId: member.id,
+						...(member.routeStale === true ? { force: true } : {}),
+						prompt: runtimeUnavailable && member.routeStale !== true
+							? '运行时已恢复（此前因 subagent provider 不可用而中断）。先读 tasks 与 thread 的当前状态，继续未完成的工作，不要重复已完成的事。'
+							: '模型/提供方已切换，会话按新路由重建。先读 tasks 与 thread 的当前状态，继续未完成的工作，不要重复已完成的事。',
+					},
+				}, runtime, requireRunning);
+				activationTasks.set(activationKey, activation);
+				void activation.then((result) => {
+					if (result?.error?.code === 'E_PROJECT_PAUSED') { needsRouteRepair.add(runtime.id); return; }
+					diag.append({
+						ev: result?.error === undefined ? 'member.route-reconciled' : 'member.route-reconcile.fail',
+						projectId: runtime.id,
+						memberId: member.id,
+						sessionId: result?.member?.sessionId ?? null,
+						error: result?.error ?? null,
+					});
+				}).catch((error) => {
+					diag.append({ ev: 'member.route-reconcile.fail', projectId: runtime.id, memberId: member.id, message: error?.message ?? String(error) });
+				}).finally(() => activationTasks.delete(activationKey));
 			}
-			diag.append({ ev: 'team.interrupt', projectId: projectRuntime.id, members: interrupted });
-		};
+		}
 		const wakeKeys = new Map();
 		// 宿主暂时投不进的唤醒（热重载后旧树未散 / 超过并发上限排队）：等时机到了再投（lib/runtime/deferred-wakes.js）。
 		// 补投仍走 deliverWakePlans；停止的项目不补投（与自动派发同一停止门）。
@@ -976,7 +963,8 @@ export function apply(ctx, config = {}) {
 				const runtime = projectRuntime(projectId);
 				if (runtime === null) return;
 				const project = runtime.service.state.projects?.[projectId];
-				if (!project || project.status === 'archived' || project.runState === 'stopped' || (project.blueprint && !blueprintGuardReady)) return 'discard';
+				if (!project || project.status === 'archived' || (project.blueprint && !blueprintGuardReady)) return 'discard';
+				if (paused(runtime)) return false;
 				if (!canDeliverWake(runtime.service.state, plan)) return 'discard';
 				if (plan.reason.startsWith('pmo_') && project.pmoAuto === false) return 'discard';
 				const outcome = await deliverWakePlans(runtime, [plan], { retry: true });
@@ -1108,6 +1096,7 @@ export function apply(ctx, config = {}) {
 					cwd,
 				});
 				const delivered = await sessionRuntime.wake(member, {
+					beforeDelivery: () => requireRunning(projectRuntime),
 					prompt: [
 						'上一轮你发起的工具调用在传输中被截断（Unexpected end of JSON input），那次调用没有执行。',
 						'请重新发起同一次调用：参数写成一行紧凑 JSON，不要在参数里展开大段文本；',
@@ -1122,6 +1111,7 @@ export function apply(ctx, config = {}) {
 					messageId: delivered?.messageId ?? null,
 				});
 			} catch (error) {
+				if (error?.code === 'E_PROJECT_PAUSED') return;
 				diag.append({
 					ev: 'member.malformed.retry.fail',
 					projectId: projectRuntime?.id ?? null,
@@ -1137,7 +1127,10 @@ export function apply(ctx, config = {}) {
 			// 驱动，不断 Human 通道。
 			const gateProject = projectRuntime.service.state.projects?.[projectRuntime.id];
 			if (gateProject?.blueprint && (!blueprintGuardReady || gateProject.status === 'archived')) return;
-			if (gateProject !== undefined && gateProject.runState === 'stopped' && actor?.kind !== 'human') return;
+			const whilePaused = paused(projectRuntime);
+			const human = (result?.event?.actor?.kind ?? actor.kind) === 'human'
+				&& ['member/message', 'stream/posted'].includes(result?.event?.type);
+			if (whilePaused && (result?.event?.type === 'team/startup' || result?.event?.type?.startsWith('pmo/'))) return;
 			const plans = planWakes(projectRuntime.service.state, result, actor, { projectId: projectRuntime.id });
 			if (plans.length === 0) return;
 			// Window eviction: a key older than this horizon can no longer dedupe
@@ -1163,17 +1156,19 @@ export function apply(ctx, config = {}) {
 						unblockedBy: plan.reason === 'pmo_dispatch' ? result?.event?.payload?.completedId ?? null : null,
 					};
 				}
-				if (isMessageWake(plan) && gateProject?.runState !== 'stopped') {
+				if (whilePaused ? !human : isMessageWake(plan)) {
+					if (whilePaused && plan.taskId) plan.queueByTask = true;
 					if (!wakeKeys.has(plan.key)) deferredWakes.defer({ kind: 'inbox', projectId: projectRuntime.id, memberId: plan.memberId, plan });
 				} else immediate.push(plan);
 			}
-			if (immediate.length) await deliverWakePlans(projectRuntime, immediate, { seq: result?.event?.seq ?? head });
+			if (immediate.length) await deliverWakePlans(projectRuntime, immediate, { seq: result?.event?.seq ?? head, human });
 		};
 		/**
 		 * 投递一批唤醒计划（事件规划与「旧树未散」补投共用这一份实现）。
-		 * @param {{ seq?: number|null, retry?: boolean }} options retry：这是 deferredWakes 的补投
+		 * @param {{ seq?: number|null, retry?: boolean, human?: boolean }} options human：Human 主动发出的消息
 		 */
-		const deliverWakePlans = async (projectRuntime, plans, { seq = null, retry = false } = {}) => {
+		const deliverWakePlans = async (projectRuntime, plans, { seq = null, retry = false, human = false } = {}) => {
+			const beforeDelivery = human ? undefined : () => requireRunning(projectRuntime);
 			const readyPlans = plans.filter((plan) => canDeliverWake(projectRuntime.service.state, plan));
 			if (readyPlans.length === 0) return;
 			const subagents = serviceOf(ctx, 'subagents');
@@ -1202,6 +1197,11 @@ export function apply(ctx, config = {}) {
 			// #65：Human 消息里的图片/文件随唤醒一起交给成员会话（文字块 + 附件块）。
 			const wakeContent = async (plan, member, options = {}) => messageContent(await wakePrompt(plan, member, options), plan.attachments);
 			for (const plan of readyPlans) {
+				if (!human && paused(projectRuntime)) {
+					if (retry) return false;
+					deferredWakes.defer({ kind: 'inbox', projectId: projectRuntime.id, memberId: plan.memberId, plan: { ...plan, queueByTask: true } });
+					continue;
+				}
 				if (wakeKeys.has(plan.key) || !canDeliverWake(projectRuntime.service.state, plan)) continue;
 				let member = projectRuntime.service.state.members?.[plan.memberId];
 				if (member === undefined) continue;
@@ -1247,7 +1247,7 @@ export function apply(ctx, config = {}) {
 									prompt: await wakePrompt(plan, member, { includeThread: true, activation: true }),
 									...(Array.isArray(plan.attachments) ? { attachments: plan.attachments } : {}),
 								},
-							}, projectRuntime))();
+							}, projectRuntime, beforeDelivery))();
 							activationTasks.set(activationKey, activation);
 							activation.finally(() => activationTasks.delete(activationKey)).catch(() => {});
 						}
@@ -1270,6 +1270,7 @@ export function apply(ctx, config = {}) {
 							cwd,
 						});
 						const delivered = await runtime.wake(member, {
+							beforeDelivery,
 							// 冷路径（会话不在线）才附 Thread 尾巴：成员靠它续跑，不必从零回忆；
 							// 热路径上下文已在会话里，附上去只是白烧 token。
 							prompt: await wakeContent(plan, member, { includeThread: sessions?.get?.(member.sessionId) === undefined }),
@@ -1292,7 +1293,7 @@ export function apply(ctx, config = {}) {
 						return false;
 					}
 					if (plan.reason === 'scheduled_followup' || plan.reason === 'decision_answer') wakeKeys.delete(plan.key); // The ledger receipt now guards against replay.
-					deferredWakes.delivered(projectRuntime.id, plan.memberId, { planKey: plan.key, taskId: plan.taskId, sessionId: member.sessionId ?? null, reason: plan.reason, messageId });
+					deferredWakes.delivered(projectRuntime.id, plan.memberId, { planKey: plan.key, taskId: plan.taskId, queueByTask: plan.queueByTask, sessionId: member.sessionId ?? null, reason: plan.reason, messageId });
 					diag.append({
 						ev: 'wake.delivered',
 						projectId: projectRuntime.id,
@@ -1304,6 +1305,11 @@ export function apply(ctx, config = {}) {
 					});
 				} catch (error) {
 					wakeKeys.delete(plan.key);
+					if (error?.code === 'E_PROJECT_PAUSED') {
+						if (retry) return false;
+						deferredWakes.defer({ kind: 'inbox', projectId: projectRuntime.id, memberId: plan.memberId, plan: { ...plan, queueByTask: true } });
+						continue;
+					}
 					// 宿主暂时投不进，不是会话坏了：暂存，时机到了再投，不记失败。
 					// - 热重载后「旧树未散」：成员重载前开的回合仍挂在旧插件实例的宿主 Agent 下（il2c 11-19 04:47）。
 					// - 超过宿主并发上限（默认 8）：宿主不排队直接拒绝，团队多出来的人由插件排队。
@@ -2372,7 +2378,8 @@ export function apply(ctx, config = {}) {
 			}
 			return pending;
 		};
-		const activateMember = async (body, projectRuntime) => {
+		const activateMember = async (body, projectRuntime, beforeDelivery) => {
+			beforeDelivery?.(projectRuntime);
 			const project = projectRuntime.service.state.projects?.[projectRuntime.id];
 			if (project?.blueprint && !blueprintGuardReady) return { error: { code: 'E_RUNTIME_UNAVAILABLE', message: '宿主未注册首发试跑工具门禁' }, status: 503 };
 			const member = projectRuntime.service.state.members?.[body.payload?.memberId];
@@ -2478,6 +2485,7 @@ export function apply(ctx, config = {}) {
 					});
 				}
 				const result = await runtime.activate(activationMember, {
+					beforeDelivery: beforeDelivery && (() => beforeDelivery(projectRuntime)),
 					// #65：激活时若带着 Human 消息的图片/文件，一并放进首条消息。
 					prompt: messageContent(`${memberIdentity(promptMember)}\n\n${memoryContext(projectRuntime.service.state)}${typeof body.payload?.prompt === 'string'
 						? body.payload.prompt
@@ -2513,6 +2521,7 @@ export function apply(ctx, config = {}) {
 				// 并发场景：激活进行中成员被退役，bind 会以 retired 拒绝。这里若无条件
 				// failMember，会把 retired 覆写成 failed——退役是终态，之后 member.bind
 				// 还能把成员复活。所以只对仍在册的成员记失败。
+				if (error?.code === 'E_PROJECT_PAUSED') return { error: { code: error.code, message: error.message }, status: 409 };
 				const currentStatus = projectRuntime.service.state.members?.[member.id]?.status;
 				// 超过宿主并发上限：不是成员失败——记 failed 会让 waker 再也不叫它（团队超过 8 人时第 9 位
 				// 首次激活就会被永久搁置）。保持原状态，唤醒路径会把它排进 deferredWakes 的 capacity 队列。
@@ -2541,6 +2550,7 @@ export function apply(ctx, config = {}) {
 			quadrants: runtime?.service?.quadrants(runtime.id),
 		});
 		attachRuntime = (runtime) => {
+			deferredWakes.setPaused(runtime.id, paused(runtime));
 			deferredWakes.attach(runtime.id, deferredWakeStore(runtime.dir), () => runtime.ledger.events);
 			let lastRunState = runtime.service.state.projects?.[runtime.id]?.runState;
 			runtime.ledger.onEvent = (event) => {
@@ -2549,8 +2559,11 @@ export function apply(ctx, config = {}) {
 				if (event?.type === 'project/run-state') {
 					const previous = lastRunState;
 					lastRunState = event.payload?.runState;
-					if (lastRunState === 'stopped') interruptTeam(runtime);
-					if (previous === 'stopped' && lastRunState === 'running') tickBackgroundWork(runtime, true);
+					deferredWakes.setPaused(runtime.id, lastRunState === 'stopped');
+					if (previous === 'stopped' && lastRunState === 'running') {
+						if (needsRouteRepair.has(runtime.id)) reconcileRoutes(runtime);
+						tickBackgroundWork(runtime, true);
+					}
 				}
 				const decision = event?.type === 'inbox/item-created' ? event.payload?.ref : null;
 				if ((decision?.blueprintDecision === true && decision.humanOnly === false)
@@ -2662,6 +2675,7 @@ export function apply(ctx, config = {}) {
 			if (next === null) {
 				const resumeInitialRoster = !booted.registry.list().some(({ id }) => id === nextProjectId);
 				next = await ProjectRuntime.open({
+					persistence: () => serviceOf(ctx, 'sessionPersistence'),
 					rootDir: booted.dataDir,
 					projectId: nextProjectId,
 					projectName: name,

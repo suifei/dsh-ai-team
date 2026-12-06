@@ -113,7 +113,7 @@ test('a worker waits for every prerequisite while owners, reviewers and direct d
 test('reminders back off on delivered receipts per task revision and recipient; handoff paths stay live', () => {
 	const minute = 60_000;
 	const at = Date.now() - 7 * 3600000;
-	let state = { ...initialState(), members: { a: { kind: 'agent', id: 'a' }, b: { kind: 'agent', id: 'b' } },
+	let state = { ...initialState(), members: { a: { kind: 'agent', id: 'a', status: 'idle' }, b: { kind: 'agent', id: 'b', status: 'running' } },
 		tasks: { t: { id: 't', status: 'in_progress', revision: 4, ownerId: 'a', assigneeId: 'b', claimHistory: ['b'] } } };
 	const send = (type, payload, time) => { state = applyEvent(state, { seq: state.lastSeq + 1, type, payload, at: time }); };
 	const plans = planWakes(state, { event: { type: 'pmo/stall', payload: { taskId: 't', bucket: 1 } } });
@@ -131,13 +131,18 @@ test('reminders back off on delivered receipts per task revision and recipient; 
 	send('wake/delivered', { ...receipt, reason: 'pmo_escalate' }, at + 90 * minute);
 	assert.equal(canDeliverWake(state, plan, at + 90 * minute), false);
 	assert.ok(canDeliverWake(state, { ...plan, memberId: 'b' }, at + 90 * minute));
-	for (const reason of ['human_message', 'review_requested', 'thread_reply']) assert.ok(canDeliverWake(state, { ...plan, reason }, at + 90 * minute));
+	for (const reason of ['human_message', 'thread_reply']) assert.ok(canDeliverWake(state, { ...plan, reason }, at + 90 * minute));
+	const review = { ...plan, reason: 'review_requested' };
+	assert.equal(canDeliverWake(state, review), false);
 	send('task/submitted', { taskId: 't', revision: 5, summary: 'ready', evidence: ['test'] }, at + 91 * minute);
+	assert.ok(canDeliverWake(state, review));
+	assert.equal(canDeliverWake(state, { ...review, memberId: 'b' }), false);
 	assert.equal(state.nudgeReceipts.t, undefined);
 	send('wake/delivered', receipt, at + 92 * minute);
 	assert.equal(state.nudgeReceipts.t, undefined);
 	assert.equal(canDeliverWake(state, plan, at + 92 * minute), false);
 	const closed = { ...state, tasks: { t: { ...state.tasks.t, status: 'done' } } };
+	assert.equal(canDeliverWake(closed, review), false);
 	assert.equal(canDeliverWake(closed, { ...plan, reason: 'thread_reply' }), false);
 	assert.ok(canDeliverWake(closed, { ...plan, reason: 'human_message' }));
 });

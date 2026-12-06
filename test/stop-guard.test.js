@@ -20,7 +20,7 @@ test('while stopped, team sessions cannot wake or spawn agents through host tool
 		const denial = stoppedTeamDenial({ name, agent: { id: 'pmo-1' } }, projectOf);
 		assert.equal(denial?.projectId, 'prj_a', `${name} from the PMO is refused`);
 		assert.match(denial.reason, /项目「il2c」已被 Human 停止/);
-		assert.match(denial.reason, /不要续跑/, 'tells the model this was Human, not a crash');
+		assert.match(denial.reason, /Human 停止派发，当前回合可继续收尾并交单/);
 	}
 	assert.ok(stoppedTeamDenial({ name: 'send_message', agent: { id: 'mem-1' } }, projectOf), 'members too');
 	assert.equal(stoppedTeamDenial({ name: 'send_message', agent: { id: 'mem-2' } }, projectOf), null, 'a running project is untouched');

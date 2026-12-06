@@ -39,6 +39,55 @@ const stale = (sessionId, extra = {}) => ({ kind: 'stale-tree', sessionId, proje
 const queued = (memberId, extra = {}) => ({ kind: 'capacity', sessionId: null, projectId: 'prj_1', memberId, plan: plan('task_assigned', memberId), ...extra });
 const turnEnd = { type: 'turn/end', data: { reason: { kind: 'completed' } } };
 
+test('paused dispatch survives restart, preserves separate cards, and resumes each once', async t => {
+	const dir = mkdtempSync(join(tmpdir(), 'ai-team-pause-'));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const store = deferredWakeStore(dir);
+	const h = harness();
+	h.wakes.attach('prj_1', store);
+	const card = n => queued('mem_9', { kind: 'inbox', plan: {
+		...plan('task_assigned', 'mem_9'), key: 'assign-' + n, taskId: 'tsk_' + n, queueByTask: true,
+	} });
+	h.wakes.defer(card(1));
+	h.wakes.setPaused('prj_1', true);
+	h.wakes.defer(card(2));
+	h.wakes.defer(card(1));
+	assert.equal(h.live().length, 0);
+	h.wakes.defer({ ...card(3), projectId: 'prj_other' });
+	await h.fire(h.live()[0]);
+	assert.deepEqual(h.delivered.map(e => e.projectId), ['prj_other']);
+	h.wakes.dispose();
+
+	const resumed = harness({ redeliver: () => 'discard' });
+	resumed.wakes.setPaused('prj_1', true);
+	resumed.wakes.attach('prj_1', store);
+	assert.equal(resumed.live().length, 0);
+	resumed.wakes.setPaused('prj_1', false);
+	resumed.wakes.setPaused('prj_1', false);
+	for (const timer of resumed.live()) await resumed.fire(timer);
+	assert.deepEqual(resumed.delivered.map(e => e.plan.key), ['assign-1', 'assign-2']);
+	assert.deepEqual(store.read(), []);
+	resumed.wakes.dispose();
+});
+
+test('a resume racing a held delivery retries promptly and a paused project consumes no released slot', async () => {
+	let finish;
+	const h = harness({ redeliver: () => new Promise(resolve => { finish = resolve; }) });
+	const root = {};
+	h.wakes.defer(queued('first', { root }));
+	h.wakes.setPaused('prj_1', true);
+	h.wakes.defer(queued('second', { projectId: 'other', root }));
+	h.wakes.capacityReleased(root);
+	assert.deepEqual(h.live().map(timer => timer.ms), [5]);
+	await h.fire(h.live()[0]);
+	h.wakes.setPaused('other', true);
+	h.wakes.setPaused('other', false);
+	finish(false);
+	await h.flush();
+	assert.deepEqual(h.live().map(timer => timer.ms), [0]);
+	h.wakes.dispose();
+});
+
 test('message inbox keeps different source events, deduplicates a repeated event and serializes member deliveries', async t => {
 	const dir = mkdtempSync(join(tmpdir(), 'ai-team-inbox-'));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -310,7 +359,7 @@ test('index.js defers both kinds instead of recording a failure, redelivers thro
 	assert.match(catchBlock, /continue;/, '暂存后跳过失败记录');
 	assert.ok(catchAt < index.indexOf('const causeChain = describeCauseChain(error);'), '判定在失败记录之前');
 	assert.match(index, /await deliverWakePlans\(runtime, \[plan\], \{ retry: true \}\);/, '补投与规划同一份投递实现');
-	assert.match(index, /project\.runState === 'stopped'[^\n]*return 'discard';[\s\S]{1,200}await deliverWakePlans\(runtime/, '停止的项目不补投');
+	assert.match(index, /if \(paused\(runtime\)\) return false;/, '暂停期间保留待补投的计划');
 	assert.match(index, /deferredWakes\.delivered\(projectRuntime\.id, plan\.memberId, /);
 	assert.match(index, /try \{ deferredWakes\.observe\(session, event\); \}/);
 	assert.match(index, /ctx\.on\('subagent\/end'/);

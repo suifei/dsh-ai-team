@@ -166,6 +166,8 @@ window.__ModuleLoader__.load({
 			requestChanges: '要求修改',
 			resultSummary: '结果摘要',
 			evidence: '证据',
+			submissionAudit: '交单核对',
+			auditMatches: '声明与实测一致',
 			noEvidence: '还没有证据',
 			noSummary: '执行者未提交结果摘要',
 			diff: '差异',
@@ -288,9 +290,9 @@ window.__ModuleLoader__.load({
 			routingHint: '成员由 DSH 作为子智能体管理：在 DSH「管理的子智能体」面板中进入该成员会话可直接对话（保留上下文）；此处私信写入同一会话，成员下一轮回复。',
 			runOn: '项目运行 · 开',
 			runOff: '项目运行 · 停止中',
-			runStateHint: '停止：当前子任务完成后停止派发（不再派发新任务/心跳/升级）；启动：空项目开始或停止的项目继续开工',
+			runStateHint: '暂停自动派发后，当前回合可继续执行和交单。恢复时补投仍有效的任务通知。',
 			runStarted: '项目已启动：PMO 将在下一个巡检周期开工。',
-			runStopped: '项目已停止：正在执行的子任务自然完成后不再派发。',
+			runStopped: '已暂停自动派发，正在运行的回合可继续交单。',
 			handoffBtn: '生成交接文档',
 			handoffHint: '按时序生成项目交接文档（Human 指令 + 任务全量），写入工作目录 docs/ 下',
 			handoffDone: '交接文档已生成：{path}',
@@ -725,6 +727,8 @@ window.__ModuleLoader__.load({
 			requestChanges: 'Request changes',
 			resultSummary: 'Result',
 			evidence: 'Evidence',
+			submissionAudit: 'Submission check',
+			auditMatches: 'Claims match observations',
 			noEvidence: 'No evidence yet',
 			noSummary: 'The executor submitted no result summary',
 			diff: 'Diff',
@@ -847,9 +851,9 @@ window.__ModuleLoader__.load({
 			routingHint: 'Members are managed by DSH as subagents: open the subagent from the DSH managed-subagents panel to chat in that session directly (context preserved); a DM here is written into the same session and answered next round.',
 			runOn: 'Project run · on',
 			runOff: 'Project run · stopping',
-			runStateHint: 'Stop: finish the in-flight subtask then halt dispatch (no new tasks/heartbeats/escalations); Start: kick an empty project or resume a stopped one',
+			runStateHint: 'Pause automatic dispatch and let active turns finish and submit. Resume to deliver outstanding task notifications.',
 			runStarted: 'Project started: PMO begins at the next tick.',
-			runStopped: 'Project stopped: in-flight subtasks finish, then dispatch halts.',
+			runStopped: 'Automatic dispatch paused. Active turns can finish and submit.',
 			handoffBtn: 'Generate handoff doc',
 			handoffHint: 'Generate a chronological handoff document (Human instructions + all task info) into the workspace docs/ folder',
 			handoffDone: 'Handoff document written: {path}',
@@ -3124,6 +3128,7 @@ window.__ModuleLoader__.load({
 		function AcceptancePanel({ t, task, checked, onChecked, checks, onCheck, onAccept, onChanges }) {
 			const submission = task.submission ?? null;
 			const evidence = Array.isArray(submission?.evidence) ? submission.evidence : [];
+			const audit = task.verification;
 			return h('section', { className: 'at-accept', 'aria-labelledby': 'at-accept-title' },
 				h('div', { className: 'at-accepthead' },
 					h('span', { className: 'at-accepttitle', id: 'at-accept-title' }, t('acceptance')),
@@ -3143,6 +3148,17 @@ window.__ModuleLoader__.load({
 				h('div', { className: 'at-kv' },
 					h('span', { className: 'at-kvlabel' }, t('diff')),
 					h('div', { className: 'at-kvbody' }, submission?.diffStat ?? t('noDiff'))),
+				audit ? h('div', { className: 'at-kv' },
+					h('span', { className: 'at-kvlabel' }, t('submissionAudit')),
+					h('div', { className: 'at-kvbody' },
+						audit.issues.length ? audit.issues.join(' · ') : t('auditMatches'),
+						h('div', null, [
+							...(audit.files ?? []).filter(item => item.changed).map(item => item.file),
+							...(audit.head ? ['HEAD=' + audit.head.slice(0, 12)] : []),
+							...(audit.reports ?? []).map(item => item.file + ' · SHA256 ' + item.sha256.slice(0, 12)),
+							...(audit.run?.gates ?? []).map(gate => gate.name + '=' + (gate.actual ?? '?')),
+							...(audit.run ? ['EXIT=' + (audit.run.exitCode ?? '?')] : []),
+						].join(' · ')))) : null,
 				Array.isArray(task.qaChecklist) && task.qaChecklist.length > 0 ? h('div', { className: 'at-kv' },
 					h('span', { className: 'at-kvlabel' }, t('qaChecklist')),
 					h('div', { className: 'at-kvbody' }, task.qaChecklist.map((item, index) => h('label', { key: index, className: 'at-check' },
@@ -3164,7 +3180,7 @@ window.__ModuleLoader__.load({
 					h('button', {
 						className: 'at-btn at-btn-primary',
 						type: 'button',
-						disabled: Boolean(task.irreversible && !checked),
+						disabled: Boolean((task.irreversible && !checked) || audit?.issues.length),
 						onClick: onAccept,
 					}, task.irreversible ? t('acceptIrreversibleCta') : t('acceptCta'))));
 		}

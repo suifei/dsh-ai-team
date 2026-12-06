@@ -1,0 +1,189 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { auditSubmission, claimsFromEvidence, requiredGateIssues, validateClaims } from '../lib/host/submission-audit.js';
+import { openLedger } from '../lib/ledger/writer.js';
+import { TeamService } from '../lib/host/service.js';
+import { createTeamTool } from '../lib/host/member-tools.js';
+
+function workspace(t) {
+	const dir = mkdtempSync(join(tmpdir(), 'dsh-audit-'));
+	t.after(() => rmSync(dir, { force: true, recursive: true }));
+	const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true }).trim();
+	git('init', '-q');
+	writeFileSync(join(dir, 'change.txt'), 'original\n');
+	git('add', 'change.txt');
+	git('-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base');
+	return { dir, base: git('rev-parse', 'HEAD') };
+}
+
+function shellRun(cwd, at, id = 'call', stdout = 'CLASS-CHECK class 三谓词机判=FAIL（残红）\nDENOM-CHECK=PASS\nEXIT=1') {
+	return [
+		{ type: 'tool/call', data: { name: 'pwsh', callId: id } },
+		{ type: 'job/settled', data: { kind: 'pwsh', owner: 's1', toolCall: { callId: id }, detail: 'exit code: 1' } },
+		{ type: 'tool/result', data: { meta: { cwd }, message: { toolCallId: id, content: [{ text: stdout }] } } },
+	].map((e, seq) => ({ ...e, time: at, seq }));
+}
+
+function persistence(events, inherited = 0) {
+	return { stat: async () => ({ eventCount: events.length }), open: async id => {
+		assert.equal(id, 's1');
+		return { inheritedEventCount: inherited, read: async (o, n) => ({ events: events.slice(o, o + n) }), close: async () => {} };
+	} };
+}
+
+const gates = [{ name: 'CLASS-CHECK', result: 'FAIL' }, { name: 'DENOM-CHECK', result: 'PASS' }];
+
+test('plain evidence opts into the same audit with complete, unambiguous receipt lines', () => {
+	const base = 'a'.repeat(40);
+	assert.deepEqual(claimsFromEvidence([{ value: 'BASE='+base+'\nCHANGED=a.md' }, 'BUILD=PASS\r\nEXIT=0']), {
+		base, files: ['a.md'], gates: [{ name: 'BUILD', result: 'PASS' }], exitCode: 0,
+	});
+	assert.equal(claimsFromEvidence(['previous BUILD=FAIL, next expected PASS', 'EXIT=0']), undefined);
+	assert.throws(() => claimsFromEvidence(['BUILD=FAIL\nBUILD=PASS\nEXIT=0']), /多次运行/);
+	assert.deepEqual(claimsFromEvidence(['REPORT=review.md']), { reports: ['review.md'] });
+});
+
+test('current HEAD claims in prose are compared to the submission checkout, independently of BASE or a prior citation', async t => {
+	const { dir, base } = workspace(t);
+	execFileSync('git', ['-c','user.name=test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','next'], { cwd: dir });
+	const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+	const historical = '前卡 HEAD=' + base.slice(0, 8);
+	const verify = summary => auditSubmission(undefined, { workspace: dir, summary });
+	const bad = await verify('BASE=' + base + '\n序位注：摄时 HEAD≡' + base.slice(0, 8) + '。');
+	assert.equal(bad.head, head);
+	assert.match(bad.issues.join('\n'), /交单摘要:2 HEAD/);
+	assert.deepEqual((await verify(historical + '，本次摄时 HEAD=' + head.slice(0, 8))).issues, []);
+	assert.ok((await verify('previous HEAD='+base+'; current HEAD='+base)).issues.length);
+});
+
+test('report assertions use the same shell result, keep history separate, and report the offending lines', async t => {
+	const { dir } = workspace(t);
+	const file = '复核.md';
+	const ctx = { workspace: dir, since: 20, sessionId: 's1', persistence: () => persistence(shellRun(dir, 20, 'fresh', 'CLOCK=PASS\nTOTALS=PASS').map(e => {
+		if (e.type === 'job/settled') e.data.detail = 'exit code: 0';
+		return e;
+	})) };
+	const claims = { reports: [file], gates: [{ name:'CLOCK',result:'PASS' }], exitCode:0 };
+	writeFileSync(join(dir,file), '报告\n> CLOCK FAIL 系采样间隔。\n独立复跑 exitCode=1；四门：TOTALS=PASS / CLOCK=FAIL（间隔）。');
+	const bad = await auditSubmission(claims,ctx);
+	assert.equal(bad.issues.length,3);
+	assert.ok(bad.issues.some(s=>s.includes('复核.md:3 exit 声明 1，实测 0')));
+	writeFileSync(join(dir,file), '## 历史结果\nCLOCK=FAIL，EXIT=1\n## 本轮复核\n上次 CLOCK=FAIL，本次 CLOCK=PASS，exitCode=0。');
+	const good = await auditSubmission(claims,ctx);
+	assert.deepEqual(good.issues,[]);
+	assert.notEqual(good.reports[0].sha256,bad.reports[0].sha256);
+	writeFileSync(join(dir,file), 'CLOCK/TOTALS 全FAIL');
+	assert.equal((await auditSubmission(claims,ctx)).issues.length, 2);
+});
+
+test('missing, oversized or linked delivery reports cannot provide a valid receipt', async t => {
+	const { dir } = workspace(t);
+	const outside = mkdtempSync(join(tmpdir(),'dsh-external-report-'));
+	t.after(()=>rmSync(outside,{force:true,recursive:true}));
+	writeFileSync(join(outside,'r.md'),'CLOCK=PASS');
+	symlinkSync(outside,join(dir,'linked'),process.platform==='win32'?'junction':'dir');
+	writeFileSync(join(dir,'big.md'),Buffer.alloc(4*1024*1024+1));
+	for(const file of ['missing.md','big.md','linked/r.md']){
+		const result=await auditSubmission({reports:[file]}, {workspace:dir});
+		assert.ok(result.issues.length); assert.deepEqual(result.reports,[]);
+	}
+	for(const f of ['../outside.md','.git/config','C:/report','/root/file']) assert.throws(()=>validateClaims({reports:[f]}));
+});
+
+test('submit through the team tool records discrepancies and prevents acceptance until a fresh corrected submission', async t => {
+	const { dir, base } = workspace(t);
+	const root = mkdtempSync(join(tmpdir(), 'dsh-audit-ledger-'));
+	t.after(() => rmSync(root, { force: true, recursive: true }));
+	const projectId = 'prj_audit';
+	const ledger = openLedger({ dir: root, projectId, fsync: false });
+	const events = [];
+	let at = 20;
+	const service = new TeamService({ ledger, now: () => at, persistence: () => persistence(events) });
+	const dispatch = (type, payload, actor = { kind: 'human', memberId: 'h' }) => service.dispatch({ type, payload, actor, projectId });
+	try {
+		for (const [id, kind] of [['h', 'human'], ['w', 'agent'], ['q', 'agent']]) await dispatch('member.add', { id, kind, name: id, role: id === 'q' ? 'QA' : 'Dev' });
+		await dispatch('member.bind', { memberId: 'w', sessionId: 's1' });
+		await dispatch('project.create', { name: 'P', ownerId: 'h', workspacePath: dir });
+		const tool = createTeamTool({ getState: () => service.state, dispatch: c => service.dispatch(c) });
+		const checklist = ['GATE DENOM-CHECK=PASS', 'GATE EXIT=1', 'REPORT=proof/report.md'];
+		const checks = checklist.map(item => ({ item, passed: true }));
+		const { task } = await dispatch('task.create', { title: 'Card', resultDefinition: 'evidence', assigneeId: 'w', qaChecklist: checklist });
+		const taskId = task.id, session = { agent: { id: 's1' } }, qa = { kind: 'agent', memberId: 'q' };
+		await tool.execute({ action: 'claim', taskId, expectedRevision: 1 }, session);
+		writeFileSync(join(dir, 'new.txt'), 'new\n');
+		const submit = (revision, claims) => tool.execute({ action: 'submit', taskId, expectedRevision: revision, summary: '观察结果', evidence: ['shell run'], verification: claims }, session);
+		events.push(...shellRun(dir, ++at));
+		mkdirSync(join(dir,'proof'));
+		writeFileSync(join(dir,'proof/report.md'),'独立复跑，exitCode=1。');
+		let res = await submit(2, { base, files: ['change.txt'], gates: [{ name: 'CLASS-CHECK', result: 'PASS' }], exitCode: 0 });
+		assert.equal(res.task.verification.issues.length, 3);
+		assert.deepEqual(res.task.verification.run.gates.find(g => g.name === 'DENOM-CHECK'), { name: 'DENOM-CHECK', actual: 'PASS' });
+		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 3 }, qa), /交单证据不一致/);
+		at++;
+		await dispatch('task.request_changes', { taskId, expectedRevision: 3, note: '修订' }, qa);
+		const reportOnly = await tool.execute({ action: 'submit', taskId, expectedRevision: 4,
+			summary: '补交报告', evidence: ['REPORT=proof/report.md'] }, session);
+		assert.deepEqual(reportOnly.task.verification.expected.gates, res.task.verification.expected.gates);
+		assert.deepEqual(reportOnly.task.verification.expected.files, ['change.txt']);
+		assert.equal(reportOnly.task.verification.expected.exitCode, 0);
+		assert.ok(reportOnly.task.verification.issues.some(issue => issue.includes('DSH 门禁运行记录')));
+		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 5, checks }, qa), /交单证据不一致/);
+		await dispatch('task.request_changes', { taskId, expectedRevision: 5, note: '重跑门禁' }, qa);
+		events.push(...shellRun(dir, ++at, 'fresh'));
+		res = await submit(6, { base, files: ['new.txt'], gates, exitCode: 1 });
+		assert.deepEqual(res.task.verification.issues, []);
+		assert.equal(res.task.verification.run.callId, 'fresh');
+		assert.equal(res.task.verification.reports[0].file, 'proof/report.md');
+		writeFileSync(join(dir,'proof/report.md'),'独立复跑：DENOM-CHECK=FAIL，exitCode=0。');
+		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 7, checks }, qa), /交付正文已变化/);
+		writeFileSync(join(dir,'proof/report.md'),'独立复跑，exitCode=1。');
+		writeFileSync(join(dir, 'new.txt'), 'changed after submission\n');
+		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 7, checks }, qa), /文件实物已变化/);
+		rmSync(join(dir, 'new.txt'));
+		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 7 }, qa), /文件实物已变化/);
+		writeFileSync(join(dir, 'new.txt'), 'new\n');
+		assert.equal((await dispatch('task.accept', { taskId, expectedRevision: 7, checks }, qa)).task.status, 'done');
+	} finally { await ledger.close(); }
+	const replay = openLedger({ dir: root, projectId, fsync: false });
+	try { assert.equal(Object.values(replay.state.tasks)[0].verification.run.exitCode, 1); }
+	finally { await replay.close(); }
+});
+
+test('no evidence is borrowed across sessions, runs, workspaces, inherited history or review rounds', async t => {
+	const { dir } = workspace(t);
+	const check = async (events, inherited = 0, summary = '') => auditSubmission({ gates, exitCode: 1 }, {
+		workspace: dir, since: 20, sessionId: 's1', persistence: () => persistence(events, inherited), summary,
+	});
+	assert.deepEqual((await check(shellRun(dir, 20))).issues, []);
+	const run = (await check(shellRun(dir, 20))).run;
+	assert.deepEqual(requiredGateIssues(['GATE CLASS-CHECK=FAIL', 'GATE EXIT=1'], run), []);
+	assert.equal(requiredGateIssues(['GATE CLASS-CHECK=PASS', 'GATE EXIT=0'], run).length, 2);
+	const nested = shellRun(dir, 20, 'wrapper', 'CLASS-CHECK=FAIL\nDENOM-CHECK=PASS\nEXITCODE=1 OUTLINES=98');
+	nested[1].data.detail = 'exit code: 0';
+	assert.match((await check(nested)).issues.join('\n'), /门禁输出的退出码 1 与 DSH 进程退出码 0/);
+	assert.ok((await check(shellRun(dir, 20), 0, 'CLASS-CHECK=PASS')).issues.length);
+	assert.deepEqual((await check(shellRun(dir, 20), 0, '前轮 CLASS-CHECK=PASS，本轮复跑结论已在声明中修正。')).issues, []);
+	const missing = shellRun(dir, 20); missing[1].data.owner = 'other';
+	assert.equal((await check(missing)).run.exitCode, null);
+	const nonShell = shellRun(dir, 20); nonShell[0].data.name = 'team';
+	assert.equal((await check(nonShell)).run, null);
+	for (const [events, inherited] of [[shellRun(dir, 18), 0], [shellRun(dir, 20), 3], [shellRun(tmpdir(), 20), 0]]) assert.equal((await check(events, inherited)).run, null);
+	const newer = shellRun(dir, 21, 'latest', 'CLASS-CHECK=PASS\nCLASS-CHECK=FAIL');
+	const res = await check([...shellRun(dir, 20), ...newer]);
+	assert.equal(res.run.callId, 'latest');
+	assert.deepEqual(res.run.gates.map(g => g.actual), [null, null]);
+});
+
+test('file comparison handles staged changes, deletion, untracked files and literal pathspec characters', async t => {
+	const { dir, base } = workspace(t);
+	rmSync(join(dir, 'change.txt'));
+	writeFileSync(join(dir, 'add[1].txt'), 'new\n');
+	execFileSync('git', ['--literal-pathspecs', 'add', '--', 'add[1].txt'], { cwd: dir });
+	const res = await auditSubmission({ base, files: ['change.txt', 'add[1].txt', 'add1.txt'] }, { workspace: dir });
+	assert.deepEqual(res.files.map(f => f.changed), [true, true, false]);
+	for (const claims of [{ base: 'HEAD', files: ['a'] }, { base, files: ['../a'] }, { base, files: ['C:/a'] }, { gates, exitCode: '0' }, {}, { gates: [...gates, gates[0]], exitCode: 0 }]) assert.throws(() => validateClaims(claims));
+});

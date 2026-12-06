@@ -297,7 +297,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		assert.equal(afterStream.stream.at(-1).body, '先做第一件事');
 		assert.equal(afterStream.agents.find((agent) => agent.id === 'mem_lead').sessionId !== null, true);
 
-		// Human 停止项目 → 中断成员正在进行的回合（实机 il2c：停止后成员仍在执行命令）。
+		// 项目开关只停新派发，已取得的成员回合和 activation 均可继续。
 		const leadSession = afterStream.agents.find((agent) => agent.id === 'mem_lead').sessionId;
 		const stop = await fetch(`${base}/ai-team/api/projects/prj_main/commands`, {
 			method: 'POST',
@@ -305,8 +305,8 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 			body: JSON.stringify({ type: 'project.runState', payload: { runState: 'stopped' } }),
 		});
 		assert.equal(stop.status, 200);
-		assert.deepEqual(interrupts.filter((call) => call.targetId === leadSession).map((call) => call.authority.kind), ['user']);
-		assert.equal(typeof interrupts[0].authority.parentSessionId, 'string', 'rc.1 authorizes a user interrupt by the direct parent session');
+		assert.deepEqual(interrupts, []);
+		assert.ok(!disposedHandles.includes(leadSession));
 		// 停止即停：停止期间团队会话（PMO / 成员）用宿主内置工具唤醒或派生智能体一律拒绝
 		// （实机：PMO 收到「成员被停」通知后用 send_message 把成员续跑了 25 分钟）。
 		const hostSession = [...memberAgents.keys()].find((id) => id.startsWith('session-team-host'));
@@ -345,7 +345,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 			body: JSON.stringify({ type: 'project.runState', payload: { runState: 'running' } }),
 		});
 		assert.equal(await deliveredNotices(), 3, 'repeating the running state does not drain another outbox batch');
-		assert.equal(interrupts.filter((call) => call.targetId === leadSession).length, 1, 'running again interrupts nothing');
+		assert.deepEqual(interrupts, [], 'resuming does not interrupt a draining turn');
 		assert.equal(guardSays('send_message', leadSession), undefined, 'running again: members may message each other');
 
 		const models = await fetch(`${base}/ai-team/api/models`);

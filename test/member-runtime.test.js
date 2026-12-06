@@ -75,6 +75,23 @@ function makeRuntime(overrides = {}) {
 	return { runtime, sessions, calls, presets, policy };
 }
 
+test('pausing while a wake is preparing prevents transport and a new activation', async () => {
+	const { runtime, sessions, calls } = makeRuntime();
+	const member = { id: 'mem_1', name: 'worker', sessionId: 'bound' };
+	sessions.set('bound', { id: 'bound' });
+	let finishPermission;
+	runtime.ensurePermission = () => new Promise(resolve => { finishPermission = resolve; });
+	let paused = false;
+	const beforeDelivery = () => { if (paused) throw Error('paused'); };
+	const pending = runtime.wake(member, { beforeDelivery });
+	paused = true;
+	finishPermission();
+	await assert.rejects(pending, /paused/);
+	await assert.rejects(runtime.activate(member, { beforeDelivery }), /paused/);
+	assert.equal(calls.start.length, 0);
+	assert.equal(calls.send.length, 0);
+});
+
 test('validatePermissionProfile accepts only danger-full-access/never', () => {
 	assert.equal(validatePermissionProfile({ permissionPresets: permissionPresets(), sandboxPolicy: sandboxPolicy() }).ok, true);
 	assert.equal(validatePermissionProfile({ permissionPresets: permissionPresets({ valid: false }), sandboxPolicy: sandboxPolicy() }).ok, false);
