@@ -109,7 +109,7 @@ const VERSION = (() => {
 })();
 const HUMAN_ID = 'mem_human';
 const BLUEPRINT_ADVANCE_EVENTS = new Set([
-	'project/blueprint-evidence', 'project/blueprint-measured', 'project/member-added', 'project/pmo-updated',
+	'project/blueprint-evidence', 'project/blueprint-measured', 'project/member-added', 'project/pmo-updated', 'project/handoff-updated',
 	'project/run-state', 'task/accepted', 'review/accepted', 'inbox/acked',
 ]);
 
@@ -1193,7 +1193,7 @@ export function apply(ctx, config = {}) {
 			// A live member already carries the activation context (identity,
 			// personality, skills). A wake is only the Task delta; re-sending the
 			// whole activation prompt caused the duplicated blocks users saw.
-			const wakePrompt = async (plan, member, options = {}) => describeWake(plan, projectRuntime.service.state, options);
+			const wakePrompt = async (plan, member, options = {}) => describeWake({ ...plan, projectId: projectRuntime.id }, projectRuntime.service.state, options);
 			// #65：Human 消息里的图片/文件随唤醒一起交给成员会话（文字块 + 附件块）。
 			const wakeContent = async (plan, member, options = {}) => messageContent(await wakePrompt(plan, member, options), plan.attachments);
 			for (const plan of readyPlans) {
@@ -3463,6 +3463,7 @@ export function apply(ctx, config = {}) {
 										goal: active?.goal ?? '',
 										workspacePath: active?.workspacePath ?? project.workspacePath ?? '',
 										pmoAuto: project.pmoAuto ?? active?.pmoAuto ?? true,
+										compactHandoff: booted.runtimes.get(project.id)?.service.state.projects[project.id]?.compactHandoff === true,
 										runState: active?.runState ?? 'running',
 										archived: project.archived === true,
 										active: project.id === booted.activeProjectId,

@@ -284,6 +284,8 @@ window.__ModuleLoader__.load({
 			nextDue: '下次跟进',
 			removeRecord: '移除',
 			editRecord: '编辑',
+			compactOn: '精简交接 · 开', compactOff: '精简交接 · 关',
+			compactHint: '仅本项目。领取依赖任务时先看前卡验收结论和证据索引，可按需读取原件。',
 			pmoOn: 'PMO 自动 · 开',
 			pmoOff: 'PMO 自动 · 关',
 			pmoHint: 'PMO 自动处理 Human 决策并续派下一批 Task；默认开启',
@@ -845,6 +847,8 @@ window.__ModuleLoader__.load({
 			nextDue: 'Next due',
 			removeRecord: 'Remove',
 			editRecord: 'Edit',
+			compactOn: 'Compact handoff · on', compactOff: 'Compact handoff · off',
+			compactHint: 'For this project, start dependent tasks with acceptance notes and evidence pointers. Full records remain available.',
 			pmoOn: 'PMO auto · on',
 			pmoOff: 'PMO auto · off',
 			pmoHint: 'PMO answers Human decisions and dispatches the next Tasks; on by default',
@@ -5357,6 +5361,15 @@ window.__ModuleLoader__.load({
 				void loadTeams();
 				setNewOpen(true);
 			}
+			async function toggleCompactHandoff() {
+				if (!project) return;
+				try {
+					await runCommand('project.handoff.update', { compactHandoff: project.compactHandoff !== true }, project.id);
+					await reloadData();
+				} catch (error) {
+					say(tf(t, 'sendFailed', { message: error?.message ?? String(error) }));
+				}
+			}
 			async function togglePmo() {
 				if (!project) return;
 				try {
@@ -6594,6 +6607,11 @@ window.__ModuleLoader__.load({
 									'aria-pressed': project.pmoAuto !== false,
 									onClick: togglePmo,
 								}, project.pmoAuto !== false ? t('pmoOn') : t('pmoOff')),
+								h('button', {
+									className: cx('at-pmobtn', project.compactHandoff && 'at-pmo-on'), type: 'button',
+									title: t('compactHint'), 'aria-pressed': project.compactHandoff === true,
+									onClick: toggleCompactHandoff,
+								}, t(project.compactHandoff ? 'compactOn' : 'compactOff')),
 								h('button', { type: 'button', className: 'at-workspacebtn', onClick: () => setBackgroundProject(project.id) }, t('backgroundWork')),
 								h('button', {
 									className: cx('at-pmobtn', !runStopped && 'at-pmo-on'),
