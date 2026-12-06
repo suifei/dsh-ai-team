@@ -56,6 +56,7 @@
     "talents/**/*",
     "teams/**/*",
     "README.md",
+    "GUIDE.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
