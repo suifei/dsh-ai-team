@@ -166,6 +166,8 @@ window.__ModuleLoader__.load({
 			requestChanges: '要求修改',
 			resultSummary: '结果摘要',
 			evidence: '证据',
+			submissionAudit: '交单核对',
+			auditMatches: '声明与实测一致',
 			noEvidence: '还没有证据',
 			noSummary: '执行者未提交结果摘要',
 			diff: '差异',
@@ -260,15 +262,37 @@ window.__ModuleLoader__.load({
 			workspaceHint: '先选择代码目录再开工；每个 Project 使用独立目录。',
 			workspaceChoose: '选择目录',
 			workspaceChange: '更换目录',
+			backgroundWork: '常驻任务',
+			followups: '定时跟进',
+			projectMemory: '长期记忆',
+			notificationOutbox: '通知发件箱',
+			followupMember: '执行成员',
+			firstDue: '首次跟进时间',
+			repeatMinutes: '间隔分钟（留空为单次）',
+			recordId: '记录名称',
+			recordBody: '内容',
+			memoryInstruction: '常驻指令',
+			memoryPreference: '偏好',
+			memoryProgress: '任务进展',
+			memoryReference: '资料引用',
+			noRecords: '暂无记录',
+			deliveryPending: '等待送达',
+			deliveryDone: '已送达',
+			recordCancelled: '已取消',
+			timerScheduled: '已排期',
+			timerDone: '已唤醒',
+			nextDue: '下次跟进',
+			removeRecord: '移除',
+			editRecord: '编辑',
 			pmoOn: 'PMO 自动 · 开',
 			pmoOff: 'PMO 自动 · 关',
 			pmoHint: 'PMO 自动处理 Human 决策并续派下一批 Task；默认开启',
 			routingHint: '成员由 DSH 作为子智能体管理：在 DSH「管理的子智能体」面板中进入该成员会话可直接对话（保留上下文）；此处私信写入同一会话，成员下一轮回复。',
 			runOn: '项目运行 · 开',
 			runOff: '项目运行 · 停止中',
-			runStateHint: '停止：当前子任务完成后停止派发（不再派发新任务/心跳/升级）；启动：空项目开始或停止的项目继续开工',
+			runStateHint: '暂停自动派发后，当前回合可继续执行和交单。恢复时补投仍有效的任务通知。',
 			runStarted: '项目已启动：PMO 将在下一个巡检周期开工。',
-			runStopped: '项目已停止：正在执行的子任务自然完成后不再派发。',
+			runStopped: '已暂停自动派发，正在运行的回合可继续交单。',
 			handoffBtn: '生成交接文档',
 			handoffHint: '按时序生成项目交接文档（Human 指令 + 任务全量），写入工作目录 docs/ 下',
 			handoffDone: '交接文档已生成：{path}',
@@ -512,6 +536,20 @@ window.__ModuleLoader__.load({
 			viewAll: '查看全部',
 			quadrantMeta: 'Host 投影 · 事件流已连接（{time}）',
 			overviewAccepted: '近 7 天验收', overviewFirstPass: '一次验收通过率', overviewCycle: '认领至验收中位耗时', overviewAttention: '待你处理',
+			qualityTitle: '交付成本与验收质量', qualityWeek: '近 7 天', qualityPrevious: '前 7 天', qualityLifetime: '全部历史', qualityPeriod: '统计范围',
+			qualityInput: '未缓存输入 token', qualityOutput: '输出 token', qualityWait: '首次验收等待', qualityRework: '返工率',
+			noticesTitle: '任务提醒与后续操作', noticesCoverage: '共 {total} 条提醒，可辨认当时操作卡的有 {knownFocus} 条，其中 {crossCard} 条跨卡。{withAction} 条之后观测到同一会话操作目标卡，{missingSession} 条缺少会话。', noticeFocus: '提醒前最后操作', noticeTarget: '目标卡', noticeNext: '目标卡首次工具调用', noticeDelay: '距提醒', noticeUnknown: '未观测到', noticeReadRule: '最近 20 条送达记录。工具调用可包含失败尝试，多条提醒可能对应同一次操作。',
+			qualityTask: '验收通过的任务', qualityMore: '显示更多任务', qualityFail: '无法读取交付统计',
+			qualityCoverage: '按有用量的通过任务取均值，覆盖 {n}/{total} 张',
+			qualityWaitSample: '首次提交到首次结论的中位数，已评 {n}/{total} 张',
+			qualityAttempts: '退回 {n} / 提交 {total} 轮，待评 {pending} 轮',
+			qualitySources: '已读 {read} 个会话（含子会话），缺失绑定 {missing} 个，读取失败 {failed} 个。本期另有 {missingSteps} 个步骤缺少用量。',
+			usageTitle: '本期项目用量', usageScope: '统计范围', usageSteps: '计量步骤', usageProject: '项目已记录', usageUnassigned: '其中未归属单卡',
+			usageNoRef: '未识别到任务编号', usageMulti: '回合涉及多张任务', usageUnknown: '任务编号不在本项目', usageEmpty: '本期没有可计量的已结束回合。',
+			qualityOffline: '会话存储暂不可用，任务用量未知。', qualityDetails: '逐卡明细 · {n} 张通过',
+			qualityRule: '用量累计至该卡通过时，仅计能归到该卡的已结束回合。破折号表示缺少记录。',
+			noticeReason: '提醒原因', notice_thread_reply: '讨论回复', notice_changes_requested: '验收退回', notice_review_requested: '请求验收', notice_pmo_dispatch: '派工', noticeReleased: '前置卡 #{n} 已通过', noticeBlocked: '前置卡待完成',
+			qualityPartial: '另有 {n} 步缺用量', qualityRange: '截至 {date}',
 			overviewSample: '近 7 天 {n} 个有记录的验收', overviewMinutes: '{minutes} 分钟', overviewDelivery: '交付流程', overviewAsOf: '统计截至 {time}',
 			overviewCollaboration: 'AI 协作', overviewDelivered: '交付 {n}', overviewReviewed: '验收 {n}', overviewActive: '在手 {n}',
 			overviewDaily: '近 7 天验收交付', overviewDailyValue: '{date} 前 24 小时内验收 {n} 项', overviewSkills: '已配置技能 {skills}',
@@ -689,6 +727,8 @@ window.__ModuleLoader__.load({
 			requestChanges: 'Request changes',
 			resultSummary: 'Result',
 			evidence: 'Evidence',
+			submissionAudit: 'Submission check',
+			auditMatches: 'Claims match observations',
 			noEvidence: 'No evidence yet',
 			noSummary: 'The executor submitted no result summary',
 			diff: 'Diff',
@@ -783,15 +823,37 @@ window.__ModuleLoader__.load({
 			workspaceHint: 'Choose a code directory before starting; each Project uses its own directory.',
 			workspaceChoose: 'Choose directory',
 			workspaceChange: 'Change directory',
+			backgroundWork: 'Background work',
+			followups: 'Follow-ups',
+			projectMemory: 'Project memory',
+			notificationOutbox: 'Notification outbox',
+			followupMember: 'Member',
+			firstDue: 'First follow-up',
+			repeatMinutes: 'Interval in minutes (blank for once)',
+			recordId: 'Record ID',
+			recordBody: 'Content',
+			memoryInstruction: 'Instruction',
+			memoryPreference: 'Preference',
+			memoryProgress: 'Progress',
+			memoryReference: 'Reference',
+			noRecords: 'No records',
+			deliveryPending: 'Pending delivery',
+			deliveryDone: 'Delivered',
+			recordCancelled: 'Cancelled',
+			timerScheduled: 'Scheduled',
+			timerDone: 'Wake delivered',
+			nextDue: 'Next due',
+			removeRecord: 'Remove',
+			editRecord: 'Edit',
 			pmoOn: 'PMO auto · on',
 			pmoOff: 'PMO auto · off',
 			pmoHint: 'PMO answers Human decisions and dispatches the next Tasks; on by default',
 			routingHint: 'Members are managed by DSH as subagents: open the subagent from the DSH managed-subagents panel to chat in that session directly (context preserved); a DM here is written into the same session and answered next round.',
 			runOn: 'Project run · on',
 			runOff: 'Project run · stopping',
-			runStateHint: 'Stop: finish the in-flight subtask then halt dispatch (no new tasks/heartbeats/escalations); Start: kick an empty project or resume a stopped one',
+			runStateHint: 'Pause automatic dispatch and let active turns finish and submit. Resume to deliver outstanding task notifications.',
 			runStarted: 'Project started: PMO begins at the next tick.',
-			runStopped: 'Project stopped: in-flight subtasks finish, then dispatch halts.',
+			runStopped: 'Automatic dispatch paused. Active turns can finish and submit.',
 			handoffBtn: 'Generate handoff doc',
 			handoffHint: 'Generate a chronological handoff document (Human instructions + all task info) into the workspace docs/ folder',
 			handoffDone: 'Handoff document written: {path}',
@@ -1035,6 +1097,20 @@ window.__ModuleLoader__.load({
 			viewAll: 'View all',
 			quadrantMeta: 'Host projection · event stream connected ({time})',
 			overviewAccepted: 'Accepted in 7 days', overviewFirstPass: 'First-pass acceptance', overviewCycle: 'Median claim-to-accept time', overviewAttention: 'Needs your attention',
+			qualityTitle: 'Delivery cost and review quality', qualityWeek: 'Last 7 days', qualityPrevious: 'Previous 7 days', qualityLifetime: 'All time', qualityPeriod: 'Reporting period',
+			qualityInput: 'Uncached input tokens', qualityOutput: 'Output tokens', qualityWait: 'First review wait', qualityRework: 'Rework rate',
+			noticesTitle: 'Task notices and subsequent actions', noticesCoverage: '{total} notices. Prior task known for {knownFocus}, including {crossCard} cross-task notices. {withAction} followed by a tool call on the target in the same session. Sessions unavailable for {missingSession}.', noticeFocus: 'Last task before notice', noticeTarget: 'Target task', noticeNext: 'First tool call on target', noticeDelay: 'Elapsed', noticeUnknown: 'Unobserved', noticeReadRule: 'Latest 20 deliveries. Calls include attempts. Several notices can precede the same action.',
+			qualityTask: 'Accepted task', qualityMore: 'Show more tasks', qualityFail: 'Could not load delivery metrics',
+			qualityCoverage: 'Mean across {n}/{total} accepted tasks with usage',
+			qualityWaitSample: 'Median from first submission to verdict, {n}/{total} reviewed',
+			qualityAttempts: '{n} returned / {total} submitted attempts, {pending} pending',
+			qualitySources: 'Read {read} sessions including descendants, {missing} bindings missing, {failed} read failures. An additional {missingSteps} steps had no usage figures this period.',
+			usageTitle: 'Project usage this period', usageScope: 'Scope', usageSteps: 'Metered steps', usageProject: 'Recorded project total', usageUnassigned: 'Of which unattributed',
+			usageNoRef: 'No task reference found', usageMulti: 'Multiple tasks in the turn', usageUnknown: 'Task reference outside the project', usageEmpty: 'No completed turn with metered usage in this period.',
+			qualityOffline: 'Session storage unavailable. Task usage is unknown.', qualityDetails: 'Accepted task details · {n}',
+			qualityRule: 'Usage through acceptance includes completed turns attributable to one task. A dash means no record.',
+			noticeReason: 'Trigger', notice_thread_reply: 'Thread reply', notice_changes_requested: 'Changes requested', notice_review_requested: 'Review requested', notice_pmo_dispatch: 'Dispatch', noticeReleased: 'Prerequisite #{n} accepted', noticeBlocked: 'Waiting on prerequisites',
+			qualityPartial: '{n} more steps without usage', qualityRange: 'Through {date}',
 			overviewSample: '{n} recorded acceptances in 7 days', overviewMinutes: '{minutes} min', overviewDelivery: 'Delivery flow', overviewAsOf: 'Stats as of {time}',
 			overviewCollaboration: 'AI collaboration', overviewDelivered: '{n} delivered', overviewReviewed: '{n} reviewed', overviewActive: '{n} assigned',
 			overviewDaily: 'Accepted deliveries in the last 7 days', overviewDailyValue: '{n} accepted in the 24 hours before {date}', overviewSkills: 'Configured skills {skills}',
@@ -1475,6 +1551,16 @@ window.__ModuleLoader__.load({
 			.at-situation { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-anchor: none; padding: 12px 18px 16px; scrollbar-width: thin; scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent; }
 			.at-situationinner { min-width: 0; }
 			.at-overview-section { min-width: 0; margin: 0 0 18px; }
+			.at-quality-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+			.at-quality-details summary { cursor: pointer; }
+			.at-quality-scroll { overflow-x: auto; max-width: 100%; }
+			.at-quality-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+			.at-quality-scroll td, .at-quality-scroll th { text-align: end; padding: 6px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+			.at-quality-scroll th:first-child { text-align: start; }
+			.at-quality-scroll small { display: block; color: var(--dsw-alias-label-caption); }
+			.at-project-usage { margin-bottom: 12px; }
+			.at-project-usage caption { text-align: start; font-weight: 600; padding: 4px 6px; }
+			.at-project-usage .at-usage-reason th { padding-inline-start: 1.5em; font-weight: normal; }
 			.at-overview-heading { margin: 0 0 6px; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; font-weight: 600; }
 			.at-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); gap: 8px; min-width: 0; }
 			.at-overview-collaboration, .at-overview-evidence { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
@@ -2259,6 +2345,62 @@ window.__ModuleLoader__.load({
 				}, t('blueprintAddOption')) : null);
 		}
 
+		function BackgroundWorkDialog({ t, data, onCommand, onClose }) {
+			const [tab, setTab] = React.useState('timers');
+			const [busy, setBusy] = React.useState(false);
+			const [error, setError] = React.useState('');
+			const rows = data.alwaysOn?.[tab] ?? [];
+			const [editing, setEditing] = React.useState(null);
+			const tabs = { timers: 'followups', memory: 'projectMemory', outbox: 'notificationOutbox' };
+			const categories = { instruction: 'memoryInstruction', preference: 'memoryPreference', progress: 'memoryProgress', reference: 'memoryReference' };
+			const labels = { scheduled: 'timerScheduled', pending: 'deliveryPending', delivered: 'deliveryDone', cancelled: 'recordCancelled', done: 'timerDone' };
+			async function execute(action) {
+				if (busy) return;
+				setBusy(true);
+				setError('');
+				try { await action(); } catch (err) { setError(err.message); } finally { setBusy(false); }
+			}
+			const field = (label, input) => h('label', { className: 'at-field' }, h('span', null, t(label)), input);
+			const writers = (data.members ?? []).filter(m => m.kind === 'agent' && !['retired', 'failed'].includes(m.status));
+			const submit = (event) => {
+				event.preventDefault();
+				const form = event.currentTarget;
+				const fields = Object.fromEntries(new FormData(form));
+				void execute(async () => {
+					const { id, body } = fields;
+					if (tab === 'timers') {
+						await onCommand('timer.schedule', { id, body, memberId: fields.memberId, dueAt: new Date(fields.dueAt).toISOString(), intervalMinutes: fields.interval ? Number(fields.interval) : null });
+					} else if (tab === 'memory') {
+						await onCommand('memory.save', { id, body, category: fields.category, expectedRevision: editing?.revision ?? 0 });
+					} else {
+						await onCommand('notification.queue', { id, body });
+					}
+					setEditing(null);
+					form.reset();
+				});
+			};
+			return h(ModalBack, { onClose }, h('section', { className: 'at-modal', role: 'dialog', 'aria-modal': true, 'aria-label': t('backgroundWork'), style: { overflowY: 'auto', maxHeight: '85vh' } },
+				h('h2', { className: 'at-modaltitle' }, t('backgroundWork')),
+				h('div', { className: 'at-actions' }, Object.entries(tabs).map(([key, label]) => h('button', { key, type: 'button', className: 'at-btn', disabled: busy, 'aria-pressed': key === tab, onClick: () => { setTab(key); setEditing(null); setError(''); } }, t(label)))),
+				h('form', { key: tab + (editing?.id ?? ''), onSubmit: submit },
+					field('recordId', h('input', { name: 'id', defaultValue: editing?.id ?? '', readOnly: !!editing, required: true, pattern: '[a-zA-Z0-9][a-zA-Z0-9_.\\-]{0,79}', placeholder: 'release-review' })),
+					tab === 'timers' ? h(React.Fragment, null,
+						field('followupMember', h('select', { name: 'memberId', required: true }, writers.map(m => h('option', { key: m.id, value: m.id }, m.name)))),
+						field('firstDue', h('input', { name: 'dueAt', type: 'datetime-local', required: true })),
+						field('repeatMinutes', h('input', { name: 'interval', type: 'number', min: 1, max: 525600 }))) : null,
+					tab === 'memory' ? field('projectMemory', h('select', { name: 'category', defaultValue: editing?.category ?? 'instruction' }, Object.entries(categories).map(([key, label]) => h('option', { key, value: key }, t(label))))) : null,
+					field('recordBody', h('textarea', { name: 'body', defaultValue: editing?.body ?? '', rows: 2, required: true, maxLength: 2000 })),
+					h('button', { className: 'at-btn', disabled: busy, type: 'submit' }, t('save'))),
+				error ? h('p', { role: 'alert' }, error) : null,
+				h('ul', null, rows.length ? rows.map(row => h('li', { key: row.id },
+					h('strong', null, row.id), ' · ', t(categories[row.category] ?? (row.pendingKey ? 'deliveryPending' : labels[row.status])), ' · ', row.body,
+					tab === 'memory' ? h('button', { type: 'button', className: 'at-btn', disabled: busy, onClick: () => { setEditing(row); setError(''); } }, t('editRecord')) : null,
+					row.nextDueAt != null ? h('div', null, t('nextDue') + ' ' + new Date(row.nextDueAt).toLocaleString()) : null,
+					row.memberId ? h('small', null, (data.members ?? []).find(m => m.id === row.memberId)?.name ?? row.memberId) : null,
+					tab === 'memory' || ['pending', 'scheduled'].includes(row.status) ? h('button', { type: 'button', className: 'at-btn', disabled: busy, onClick: () => void execute(() => onCommand({ timers: 'timer.cancel', memory: 'memory.forget', outbox: 'notification.cancel' }[tab], { id: row.id, expectedRevision: row.revision })) }, t(tab === 'memory' ? 'removeRecord' : 'cancel')) : null)) : h('li', null, t('noRecords'))),
+				h('button', { type: 'button', className: 'at-btn', onClick: onClose }, t('close'))));
+		}
+
 		function BlueprintRunDialog({ t, progress, pmoAuto, stopped, decisionPending, onClose, onCommand, onTask, onInbox }) {
 			const [sample, setSample] = React.useState('');
 			const [minutes, setMinutes] = React.useState('');
@@ -2986,6 +3128,7 @@ window.__ModuleLoader__.load({
 		function AcceptancePanel({ t, task, checked, onChecked, checks, onCheck, onAccept, onChanges }) {
 			const submission = task.submission ?? null;
 			const evidence = Array.isArray(submission?.evidence) ? submission.evidence : [];
+			const audit = task.verification;
 			return h('section', { className: 'at-accept', 'aria-labelledby': 'at-accept-title' },
 				h('div', { className: 'at-accepthead' },
 					h('span', { className: 'at-accepttitle', id: 'at-accept-title' }, t('acceptance')),
@@ -3005,6 +3148,17 @@ window.__ModuleLoader__.load({
 				h('div', { className: 'at-kv' },
 					h('span', { className: 'at-kvlabel' }, t('diff')),
 					h('div', { className: 'at-kvbody' }, submission?.diffStat ?? t('noDiff'))),
+				audit ? h('div', { className: 'at-kv' },
+					h('span', { className: 'at-kvlabel' }, t('submissionAudit')),
+					h('div', { className: 'at-kvbody' },
+						audit.issues.length ? audit.issues.join(' · ') : t('auditMatches'),
+						h('div', null, [
+							...(audit.files ?? []).filter(item => item.changed).map(item => item.file),
+							...(audit.head ? ['HEAD=' + audit.head.slice(0, 12)] : []),
+							...(audit.reports ?? []).map(item => item.file + ' · SHA256 ' + item.sha256.slice(0, 12)),
+							...(audit.run?.gates ?? []).map(gate => gate.name + '=' + (gate.actual ?? '?')),
+							...(audit.run ? ['EXIT=' + (audit.run.exitCode ?? '?')] : []),
+						].join(' · ')))) : null,
 				Array.isArray(task.qaChecklist) && task.qaChecklist.length > 0 ? h('div', { className: 'at-kv' },
 					h('span', { className: 'at-kvlabel' }, t('qaChecklist')),
 					h('div', { className: 'at-kvbody' }, task.qaChecklist.map((item, index) => h('label', { key: index, className: 'at-check' },
@@ -3026,7 +3180,7 @@ window.__ModuleLoader__.load({
 					h('button', {
 						className: 'at-btn at-btn-primary',
 						type: 'button',
-						disabled: Boolean(task.irreversible && !checked),
+						disabled: Boolean((task.irreversible && !checked) || audit?.issues.length),
 						onClick: onAccept,
 					}, task.irreversible ? t('acceptIrreversibleCta') : t('acceptCta'))));
 		}
@@ -3354,6 +3508,89 @@ window.__ModuleLoader__.load({
 					h('button', { className: 'at-qmore', type: 'button', disabled: count === 0, onClick: () => onViewAll(quadrant.key) }, t('viewAll'))));
 		}
 
+		function ProjectUsage({ t, usage, numeric }) {
+			if (!usage) return h('p', { className: 'at-overview-caption' }, t('usageEmpty'));
+			const reasonLabels = { noTaskReference: 'usageNoRef', multipleTasks: 'usageMulti', unknownTask: 'usageUnknown' };
+			const rows = [
+				['usageProject', usage.project],
+				['usageUnassigned', usage.unassigned],
+				...Object.entries(reasonLabels).filter(([reason]) => usage.reasons[reason]).map(([reason, label]) => [label, usage.reasons[reason]]),
+			];
+			const value = (label, group, unit) => {
+				const count = numeric(group[unit]);
+				if (label !== 'usageUnassigned' || !usage.project[unit]) return count;
+				return count + ' (' + (100 * group[unit] / usage.project[unit]).toFixed(1) + '%)';
+			};
+			return h('div', { className: 'at-quality-scroll at-project-usage' }, h('table', null,
+				h('caption', null, t('usageTitle')),
+				h('thead', null, h('tr', null, ['usageScope', 'usageSteps', 'qualityInput', 'qualityOutput'].map(key => h('th', { key, scope: 'col' }, t(key))))),
+				h('tbody', null, rows.map(([label, group], i) => h('tr', { key: label, className: i > 1 ? 'at-usage-reason' : undefined },
+					h('th', { scope: 'row' }, t(label)), h('td', null, numeric(group.steps)),
+					h('td', null, value(label, group, 'input')), h('td', null, value(label, group, 'output')))))));
+		}
+
+		function DeliveryQuality({ t, projectId }) {
+			const [data, setData] = React.useState(null);
+			const [revision, setRevision] = React.useState(0);
+			const [period, setPeriod] = React.useState('week');
+			const [limit, setLimit] = React.useState(20);
+			React.useEffect(() => {
+				const controller = new AbortController();
+				setData(null);
+				fetch('/ai-team/api/projects/' + encodeURIComponent(projectId) + '/delivery-quality', {
+					signal: controller.signal, headers: { accept: 'application/json' }, cache: 'no-store',
+				}).then(response => {
+					if (!response.ok) throw Error(String(response.status));
+					return response.json();
+				}).then(body => { if (!controller.signal.aborted) setData(body); })
+					.catch(() => { if (!controller.signal.aborted) setData(false); });
+				return () => controller.abort();
+			}, [projectId, revision]);
+			const stats = data?.[period];
+			const numeric = value => value == null ? '—' : Math.round(value).toLocaleString();
+			const minutes = ms => ms == null ? '—' : tf(t, 'overviewMinutes', { minutes: Number((ms / 60000).toFixed(1)) });
+			const coverage = stats && tf(t, 'qualityCoverage', { n: stats.covered, total: stats.accepted });
+			const metrics = stats && [
+				['qualityInput', numeric(stats.inputPerTask), coverage],
+				['qualityOutput', numeric(stats.outputPerTask), coverage],
+				['qualityWait', minutes(stats.firstWaitMs), tf(t, 'qualityWaitSample', { n: stats.firstReviewed, total: stats.firstSubmitted })],
+				['qualityRework', stats.reworkRate == null ? '—' : (100 * stats.reworkRate).toFixed(1) + '%', tf(t, 'qualityAttempts', { n: stats.returned, total: stats.submitted, pending: stats.pending })],
+			];
+			return h('section', { className: 'at-overview-section', 'aria-labelledby': 'at-quality-title' },
+				h('div', { className: 'at-quality-head' },
+					h('h2', { className: 'at-overview-heading', id: 'at-quality-title' }, t('qualityTitle')),
+					h('select', { value: period, 'aria-label': t('qualityPeriod'), onChange: event => { setPeriod(event.target.value); setLimit(20); } },
+						[['week','qualityWeek'], ['previous','qualityPrevious'], ['lifetime','qualityLifetime']].map(([value, label]) => h('option', { key: value, value }, t(label)))),
+					h('button', { className: 'at-qmore', type: 'button', disabled: data === null, onClick: () => setRevision(n => n + 1) }, t(data === false ? 'retry' : 'refresh'))),
+				stats ? h(React.Fragment, null,
+					h('div', { className: 'at-overview-grid' }, metrics.map(([key, value, caption]) =>
+						h('div', { className: 'at-overview-tile', key }, h('span', { className: 'at-overview-label' }, t(key)),
+							h('strong', { className: 'at-overview-value' }, value), h('span', { className: 'at-overview-caption' }, caption)))),
+					h('p', { className: 'at-overview-caption' }, tf(t, 'qualityRange', { date: new Date(stats.end).toLocaleString() }), ' · ',
+						data.sessions.available ? tf(t, 'qualitySources', { ...data.sessions, missingSteps: numeric(stats.missingUsageSteps) }) : t('qualityOffline')),
+					data.sessions.available && stats.usage !== undefined ? h(ProjectUsage, { t, usage: stats.usage, numeric }) : null,
+					stats.notices?.total ? h('details', { className: 'at-quality-details' },
+						h('summary', null, t('noticesTitle')),
+						h('p', { className: 'at-overview-caption' }, tf(t, 'noticesCoverage', stats.notices), ' ', t('noticeReadRule')),
+						h('div', { className: 'at-quality-scroll' }, h('table', null,
+							h('thead', null, h('tr', null, ['noticeFocus','noticeTarget','noticeReason','noticeNext','noticeDelay'].map(k => h('th', { key: k, scope: 'col' }, t(k))))),
+							h('tbody', null, stats.notices.recent.map(row => h('tr', { key: row.seq },
+								h('td', null, row.lastTaskId ? (row.lastTaskNumber != null ? '#' + row.lastTaskNumber : row.lastTaskId) : t('noticeUnknown')),
+								h('th', { scope: 'row' }, row.number != null ? '#' + row.number : row.taskId),
+								h('td', null, t('notice_' + row.reason), row.unblockedBy ? h('small', null, tf(t, 'noticeReleased', { n: row.unblockedNumber ?? row.unblockedBy })) : row.dependenciesDone === false ? h('small', null, t('noticeBlocked')) : null),
+								h('td', null, row.firstAction?.action ?? t('noticeUnknown')), h('td', null, minutes(row.firstAction ? row.firstAction.at - row.at : null)))))))) : null,
+					h('details', { key: period, className: 'at-quality-details' },
+						h('summary', null, tf(t, 'qualityDetails', { n: stats.accepted })), h('p', { className: 'at-overview-caption' }, t('qualityRule')),
+						stats.rows.length ? h('div', { className: 'at-quality-scroll' }, h('table', null,
+							h('thead', null, h('tr', null, ['qualityTask','qualityInput','qualityOutput','qualityWait','qualityRework'].map(k => h('th', { key: k, scope: 'col' }, t(k))))),
+							h('tbody', null, stats.rows.slice(0, limit).map(row => h('tr', { key: row.id },
+								h('th', { scope: 'row' }, (row.number == null ? '' : '#' + row.number + ' ') + row.title,
+									row.missingSteps ? h('small', null, tf(t, 'qualityPartial', { n: row.missingSteps })) : null),
+								h('td', null, numeric(row.input)), h('td', null, numeric(row.output)), h('td', null, minutes(row.firstWaitMs)), h('td', null, row.submissions ? Math.round(100 * row.returns / row.submissions) + '% (' + row.returns + '/' + row.submissions + ')' : '—')))))) : null,
+						stats.rows.length > limit ? h('button', { className: 'at-qmore', type: 'button', onClick: () => setLimit(n => n + 20) }, t('qualityMore')) : null))
+					: h('p', { role: 'status', className: 'at-overview-caption' }, t(data === false ? 'qualityFail' : 'loading')));
+		}
+
 		function ProjectOverview({ t, overview, counts, quadrants, tasks, agents, onViewAll, onTask, onAgent }) {
 			const metrics = [
 				{ key: 'accepted', label: 'overviewAccepted', value: overview.accepted },
@@ -3409,7 +3646,7 @@ window.__ModuleLoader__.load({
 					})) : h('div', { className: 'at-overview-caption' }, t('overviewEmptyEvidence'))));
 		}
 
-		function Situation({ t, quadrants, tasks, overview, counts, agents, onItem, onViewAll, onTask, onAgent }) {
+		function Situation({ t, projectId, quadrants, tasks, overview, counts, agents, onItem, onViewAll, onTask, onAgent }) {
 			if (!quadrants) {
 				return h('div', { className: 'at-situation', role: 'tabpanel', id: 'at-panel-situation', 'aria-labelledby': 'at-tab-situation' },
 					h('div', { className: 'at-situationinner' },
@@ -3429,6 +3666,7 @@ window.__ModuleLoader__.load({
 						h('span', null, mood),
 						h('span', null, tf(t, 'overviewAsOf', { time: fmtTime(quadrants.generatedAt) }))),
 					overview && counts ? h(ProjectOverview, { t, overview, counts, quadrants, tasks, agents, onViewAll, onTask, onAgent }) : null,
+					projectId ? h(DeliveryQuality, { key: projectId, t, projectId }) : null,
 					h('h2', { className: 'at-overview-heading' }, t('overviewAttentionTitle')),
 					h('div', { className: 'at-quadrants' }, QUADRANTS.map((quadrant) => {
 						const block = quadrants[quadrant.key] ?? { count: 0, items: [] };
@@ -4489,6 +4727,7 @@ window.__ModuleLoader__.load({
 			const [nIntake, setNIntake] = React.useState(emptyBlueprintIntake);
 			const [blueprintOptions, setBlueprintOptions] = React.useState([]);
 			const [blueprintPreview, setBlueprintPreview] = React.useState(null);
+			const [backgroundProject, setBackgroundProject] = React.useState('');
 			const [blueprintOpen, setBlueprintOpen] = React.useState('');
 			const newProjectBusy = React.useRef(false);
 			const [nError, setNError] = React.useState('');
@@ -6299,7 +6538,7 @@ window.__ModuleLoader__.load({
 						humanId,
 					})
 					: tab === 'situation'
-						? h(Situation, { t, quadrants, tasks, overview: data.overview, counts: data.board?.counts, agents: data.agents,
+						? h(Situation, { t, projectId: project?.id, quadrants, tasks, overview: data.overview, counts: data.board?.counts, agents: data.agents,
 							onItem: openQuadrantItem, onViewAll: viewQuadrant, onTask: openTask, onAgent: openProfile })
 						: h(React.Fragment, null, h('div', { className: 'at-stream', role: 'tabpanel', id: 'at-panel-main', 'aria-labelledby': 'at-tab-main', ref: streamRef, onScroll: onStreamScroll },
 							h('div', { className: 'at-streaminner', role: 'log', 'aria-live': 'polite', 'aria-label': t('streamAria') },
@@ -6355,6 +6594,7 @@ window.__ModuleLoader__.load({
 									'aria-pressed': project.pmoAuto !== false,
 									onClick: togglePmo,
 								}, project.pmoAuto !== false ? t('pmoOn') : t('pmoOff')),
+								h('button', { type: 'button', className: 'at-workspacebtn', onClick: () => setBackgroundProject(project.id) }, t('backgroundWork')),
 								h('button', {
 									className: cx('at-pmobtn', !runStopped && 'at-pmo-on'),
 									type: 'button',
@@ -6715,6 +6955,9 @@ window.__ModuleLoader__.load({
 									selectedTeam && selectedTeam.description ? h('div', { className: 'at-modalmeta' }, selectedTeam.description) : null,
 									selectedTeam ? h('div', { className: 'at-marketgrid', role: 'list' }, selectedTeam.members.map((member) => h('div', { key: member.id, className: 'at-talent', role: 'listitem' },
 										h(TalentInfo, { t, talent: member, lead: member.id === selectedTeam.lead })))) : null)))) : null,
+					project && backgroundProject === project.id ? h(BackgroundWorkDialog, {
+						t, data, onClose: () => setBackgroundProject(''), onCommand: async (type, payload) => { await runCommand(type, payload, project.id); await reloadData(); },
+					}) : null,
 					blueprintProgress && blueprintOpen === project?.id ? h(BlueprintRunDialog, {
 						key: project.id, t, progress: blueprintProgress, stopped: runStopped, pmoAuto: project.pmoAuto !== false,
 						decisionPending: Boolean(blueprintDecision),

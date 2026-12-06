@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeWake, planWakes } from '../lib/host/waker.js';
+import { canDeliverWake, describeWake, planWakes } from '../lib/host/waker.js';
 import { TASK_BATCH_EVENT, applyEvent } from '../lib/ledger/fold.js';
+import { createTeamTool } from '../lib/host/member-tools.js';
 
 const state = {
 	members: {
@@ -35,8 +36,35 @@ test('assignment and submission wake the responsible Agent', () => {
 	const submitted = planWakes(state, { event: { type: 'task/submitted', seq: 5, payload: { taskId: 't2' } } }, {});
 	// a1 是主理人：只调度、不看产出，提交后不叫它验收；队里没有别的合格验收人就留给 Human。
 	assert.deepEqual(submitted.map((item) => [item.memberId, item.reason]), []);
-	const changes = planWakes(state, { event: { type: 'task/changes-requested', seq: 6, payload: { taskId: 't2' } } }, {});
+	const event = { type: 'task/changes-requested', seq: 6, at: 500, payload: { taskId: 't2', note: '还缺复跑结果' } };
+	const returned = applyEvent(state, event);
+	const changes = planWakes(returned, { event }, {});
 	assert.deepEqual(changes.map((item) => [item.memberId, item.reason]), [['a2', 'changes_requested']]);
+});
+
+test('a queued rework handoff uses the current verdict, assignee and review round', async () => {
+	const note = '复跑后附失败用例。'.repeat(90);
+	const event = { type: 'review/changes-requested', at: 7, seq: 7, payload: { taskId: 't2', round: 2, note } };
+	const pending = { ...state, tasks: { t2: { ...state.tasks.t2, blockedBy: [] } } };
+	const returned = applyEvent(pending, event);
+	const [plan] = planWakes(returned, { event });
+	assert.equal(plan.reviewRound, 2);
+	assert.ok(canDeliverWake(returned, plan));
+	const prompt = describeWake(plan, returned);
+	assert.ok(prompt.includes(note.slice(0, 320)));
+	assert.ok(!prompt.includes(note));
+	assert.match(prompt, /lastReview.note/);
+	const tool = createTeamTool({ getState: () => returned });
+	const context = { agent: { id: 's2' }, projectId: 'p1' };
+	const detail = await tool.execute({ action: 'tasks', taskId: 't2' }, context);
+	assert.equal(detail.ok, true, JSON.stringify(detail.error));
+	assert.equal(detail.tasks[0].lastReview.note, note);
+	const list = await tool.execute({ action: 'tasks' }, context);
+	assert.ok(list.tasks.every(card => !Object.hasOwn(card, 'lastReview')));
+	const changed = fields => ({ ...returned, tasks: { t2: { ...returned.tasks.t2, ...fields } } });
+	assert.equal(canDeliverWake(changed({ status: 'pending_acceptance' }), plan), false);
+	assert.equal(canDeliverWake(changed({ assigneeId: 'a1' }), plan), false);
+	assert.equal(canDeliverWake(changed({ lastReview: { round: 3, verdict: 'changes_requested', note: 'new' } }), plan), false);
 });
 
 test('a confirmed task batch folds every card and plans the usual assignment wake once per card', () => {

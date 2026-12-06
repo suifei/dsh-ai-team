@@ -49,10 +49,27 @@ test('the team tool reads, claims, submits, threads and accepts through real Tea
 		assert.equal(claim.ok, true);
 		assert.equal(claim.task.status, 'in_progress');
 
-		const submit = await tool.execute({
-			action: 'submit', taskId: created.task.id, expectedRevision: claim.task.revision,
-			summary: 'done', evidence: ['test.log'],
-		}, exec('s1'));
+		const submission = { action: 'submit', taskId: created.task.id, expectedRevision: claim.task.revision };
+		for (const args of [
+			{ summary: '', body: 'ignored fallback', evidence: ['test.log'] },
+			{ body: 'done', evidence: '   ' },
+			{ body: 'done', evidence: ['\n', {}] },
+			{ evidence: ['test.log'] },
+		]) {
+			const rejected = await tool.execute({ ...submission, ...args }, exec('s1'));
+			assert.equal(rejected.error.code, 'E_INVALID_ARGUMENT');
+			assert.equal(service.state.tasks[created.task.id].revision, claim.task.revision);
+		}
+		const supplied = { ...submission, body: 'done', evidence: 'test.log' };
+		const stale = await tool.execute({ ...supplied, expectedRevision: claim.task.revision - 1 }, exec('s1'));
+		assert.equal(stale.error.code, 'E_REVISION');
+		const wrongMember = await tool.execute(supplied, exec('s2'));
+		assert.equal(wrongMember.error.code, 'E_UNAUTHORIZED');
+		assert.equal(service.state.tasks[created.task.id].status, 'in_progress');
+		const proof = 'test.log\n  expected:  green';
+		const submit = await tool.execute({ ...submission, body: 'done', evidence: proof }, exec('s1'));
+		assert.equal(submit.task.submission.summary, 'done');
+		assert.deepEqual(submit.task.submission.evidence, [{ label: proof, ref: '' }]);
 		assert.equal(submit.ok, true);
 		assert.equal(submit.task.status, 'pending_acceptance');
 
@@ -106,9 +123,27 @@ test('the team tool reads, claims, submits, threads and accepts through real Tea
 		const qaClaim = await tool.execute({ action: 'claim', taskId: qaTask.task.id, expectedRevision: qaTask.task.revision }, exec('s1'));
 		assert.equal(qaClaim.ok, true);
 		const qaSubmit = await tool.execute({
-			action: 'submit', taskId: qaTask.task.id, expectedRevision: qaClaim.task.revision, summary: 'ready', evidence: ['qa.log'],
+			action: 'submit', taskId: qaTask.task.id, expectedRevision: qaClaim.task.revision, summary: 'ready', body: 'unused', evidence: ['qa.log'],
 		}, exec('s1'));
 		assert.equal(qaSubmit.ok, true);
+		assert.equal(qaSubmit.task.submission.summary, 'ready');
+		const review = { action: 'accept', taskId: qaTask.task.id, expectedRevision: qaSubmit.task.revision };
+		const typo = [{ item: 'check  one', passed: true }];
+		for (const checks of [typo, [], [{ item: 'check one', passed: true }, { item: 'check one', passed: true }]]) {
+			const rejected = await tool.execute({ ...review, checks }, exec('s3'));
+			assert.equal(rejected.ok, false);
+			assert.deepEqual(rejected.error.details.qaChecklist, ['check one']);
+			rejected.error.details.qaChecklist.pop();
+		}
+		const staleReview = await tool.execute({ ...review, expectedRevision: qaClaim.task.revision, checks: typo }, exec('s3'));
+		assert.equal(staleReview.error.code, 'E_REVISION');
+		assert.equal(staleReview.error.details?.qaChecklist, undefined);
+		const failed = await tool.execute({ ...review, checks: [{ item: 'check one', passed: false }] }, exec('s3'));
+		assert.equal(failed.ok, false);
+		assert.equal(failed.error.details?.qaChecklist, undefined);
+		const pending = await tool.execute({ action: 'tasks', taskId: qaTask.task.id }, exec('s3'));
+		assert.equal(pending.tasks[0].status, 'pending_acceptance');
+		assert.equal(pending.tasks[0].revision, qaSubmit.task.revision);
 		const qaAccept = await tool.execute({
 			action: 'accept', taskId: qaTask.task.id, expectedRevision: qaSubmit.task.revision,
 			note: 'checklist passed', checks: [{ item: 'check one', passed: true }],

@@ -20,7 +20,7 @@ test('while stopped, team sessions cannot wake or spawn agents through host tool
 		const denial = stoppedTeamDenial({ name, agent: { id: 'pmo-1' } }, projectOf);
 		assert.equal(denial?.projectId, 'prj_a', `${name} from the PMO is refused`);
 		assert.match(denial.reason, /项目「il2c」已被 Human 停止/);
-		assert.match(denial.reason, /不要续跑/, 'tells the model this was Human, not a crash');
+		assert.match(denial.reason, /Human 停止派发，当前回合可继续收尾并交单/);
 	}
 	assert.ok(stoppedTeamDenial({ name: 'send_message', agent: { id: 'mem-1' } }, projectOf), 'members too');
 	assert.equal(stoppedTeamDenial({ name: 'send_message', agent: { id: 'mem-2' } }, projectOf), null, 'a running project is untouched');
@@ -64,6 +64,39 @@ test('SkillOpt one-shot children may not call any tool; other sessions are untou
 	registerOneShotToolGuard({ tools: { guard: (fn) => { guard = fn; return () => {}; } }, isOneShot: () => { throw new Error('boom'); } });
 	assert.equal(guard({ name: 'pwsh', agent: { id: 'answer-1' } }), undefined, 'a guard error never breaks a call');
 	dispose();
+});
+
+test('hide inherited tools only for a child with its own SkillOpt identity, including on cold resume', () => {
+	const listeners = new Map(), masks = new Set(), known = new Set(), tools = { guard: () => () => {} };
+	const makeChild = (id, labels, inheritedEventCount = 0) => ({
+		id,
+		session: { header: { parentSession: 'p' }, inheritedEventCount, eventAt: seq => labels[seq] },
+		ctx: { tools: { restrict(filter) {
+			assert.deepEqual(filter, { allow: [] });
+			assert.equal(masks.has(id), false);
+			masks.add(id);
+			return () => masks.delete(id);
+		} } },
+	});
+	const descriptor = label => ({ type: 'subagent/descriptor', data: { label } });
+	const inherited = descriptor('skillopt-judge-old');
+	const member = makeChild('member', [inherited, descriptor('QA')], 1);
+	const child = makeChild('child', [descriptor('team-member'), { type: 'session/end-seed' }, descriptor('skillopt-judge-new')], 1);
+	const late = makeChild('late', [{ type: 'turn/start' }, inherited]);
+	const dispose = registerOneShotToolGuard({
+		tools, isOneShot: id => known.has(id), exempt: id => known.add(id),
+		agents: { list: () => [member, child, late] },
+		on: (name, listener) => { listeners.set(name, listener); return () => listeners.delete(name); },
+	});
+	const fresh = makeChild('fresh', []);
+	known.add(fresh.id);
+	listeners.get('agent/created')({ agent: fresh });
+	listeners.get('agent/created')({ agent: child });
+	assert.deepEqual([...masks], ['child', 'fresh']);
+	assert.ok(known.has('child'));
+	dispose();
+	assert.equal(masks.size, 0);
+	assert.equal(listeners.size, 0);
 });
 
 test('SkillOpt one-shot children return their result to the caller only, so the PMO is not woken per child', async () => {
