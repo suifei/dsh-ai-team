@@ -4,9 +4,39 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openLedger } from '../lib/ledger/writer.js';
+import { saveCheckpoint } from '../lib/ledger/checkpoint.js';
+import { FOLD_STATE_VERSION } from '../lib/ledger/fold.js';
 import { TeamService } from '../lib/host/service.js';
 import { createTeamTool } from '../lib/host/member-tools.js';
 import { describeWake } from '../lib/host/waker.js';
+
+test('upgrade distinguishes the old implied off from an explicit opt-out in the ledger', async (t) => {
+	const root = await mkdtemp(join(tmpdir(), 'handoff-upgrade-'));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	for (const optedOut of [false, true]) {
+		const projectId = 'prj_legacy';
+		const dir = join(root, optedOut ? 'opt-out' : 'untouched');
+		const options = { dir, projectId, fsync: false };
+		const old = openLedger(options);
+		await old.append({ type: 'project/created', projectId, actor: { kind: 'human' }, payload: { name: '旧项目' } });
+		if (optedOut) {
+			for (const compactHandoff of [true, false]) {
+				await old.append({ type: 'project/handoff-updated', projectId, actor: { kind: 'human' }, payload: { compactHandoff } });
+			}
+		}
+		const state = structuredClone(old.state);
+		state.projects[projectId].compactHandoff = false;
+		await old.close();
+		saveCheckpoint(dir, { stateVersion: 13, lastSeq: state.lastSeq, lastHash: state.lastHash, state });
+		const upgraded = openLedger({ ...options, checkpoint: { stateVersion: FOLD_STATE_VERSION } });
+		try {
+			assert.equal(upgraded.state.projects[projectId].compactHandoff, !optedOut);
+			assert.equal(upgraded.state.lastSeq, state.lastSeq);
+		} finally {
+			await upgraded.close();
+		}
+	}
+});
 
 test('compact handoff follows the project setting through real claims and replay', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'project-handoff-'));
@@ -36,8 +66,9 @@ test('compact handoff follows the project setting through real claims and replay
 		for (const [id, kind] of [['h', 'human'], ['w', 'agent'], ['q', 'agent']]) await command('member.add', { id, kind, name: id });
 		await command('member.bind', { memberId: 'w', sessionId: 'worker' });
 		await command('member.bind', { memberId: 'q', sessionId: 'reviewer' });
-		await command('project.create', { workspacePath: dir, name: 'A', ownerId: 'h' });
-		assert.equal(service.state.projects[projectId].compactHandoff, false);
+		const created = await command('project.create', { workspacePath: dir, name: 'A', ownerId: 'h' });
+		assert.equal(created.project.compactHandoff, true);
+		assert.equal(service.bootstrap(projectId).project.compactHandoff, true);
 		await assert.rejects(command('project.handoff.update', { compactHandoff: true }, worker), { code: 'E_UNAUTHORIZED' });
 		await assert.rejects(set('false'), { code: 'E_INVALID_ARGUMENT' });
 		const first = await create();
@@ -49,7 +80,8 @@ test('compact handoff follows the project setting through real claims and replay
 		assert.equal(done.task.status, 'done');
 		const next = await create([first.id]);
 		const wake = { memberId: 'w', projectId, taskId: next.id, reason: 'task_assigned', prompt: 'claim' };
-		assert.equal((await inspectClaim(next)).handoff, undefined);
+		assert.equal((await inspectClaim(next)).handoff.sources[0].taskId, first.id);
+		await set(false);
 		const original = describeWake(wake, service.state);
 		await set(true);
 		const seq = service.state.lastSeq;
@@ -73,6 +105,10 @@ test('compact handoff follows the project setting through real claims and replay
 		assert.equal(record.lastReview.note, handoff.sources[0].conclusion);
 		assert.equal((await inspectClaim(await create())).handoff, undefined);
 		await set(false);
+		await ledger.close();
+		ledger = openLedger(options);
+		service = new TeamService({ ledger });
+		assert.equal(service.bootstrap(projectId).project.compactHandoff, false);
 		assert.equal(describeWake(wake, service.state), original);
 		assert.equal((await inspectClaim(await create([first.id]))).handoff, undefined);
 	} finally {

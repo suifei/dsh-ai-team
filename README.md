@@ -34,7 +34,7 @@
 | --- | --- |
 | 常驻 Agent 在事件到来时工作，结束后保存进展。[Anthropic · Building always-on agents](https://claude.com/resources/articles/building-always-on-agents) | 收件箱保存待处理事件，定时器记录下次跟进，发件箱保留已发送的通知。宿主重启后可继续派发。 |
 | 执行和评估分工，依据反馈修订。[Anthropic · Building effective agents](https://www.anthropic.com/research/building-effective-agents) | 执行人提交，独立验收人检查实物；退回理由、下一次交单和验收结论都能追溯到同一张卡。 |
-| 先提供定位信息，需要时再读取原文。[Anthropic · Effective context engineering](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents) | 成员按卡读取任务和讨论，技能按需加载。 |
+| 先提供定位信息，需要时再读取原文。[Anthropic · Effective context engineering](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents) | 项目默认开启精简交接。领取依赖任务时先看前卡结论和证据，需要时再读原卡。可在项目顶部关闭。 |
 | 用只追加的事件记录重建当前状态。[Microsoft Azure · Event Sourcing](https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing) | 看板、验收记录和派发回执来自同一份项目账本，可重放并核对过程。 |
 
 ## 快速开始

@@ -3463,7 +3463,7 @@ export function apply(ctx, config = {}) {
 										goal: active?.goal ?? '',
 										workspacePath: active?.workspacePath ?? project.workspacePath ?? '',
 										pmoAuto: project.pmoAuto ?? active?.pmoAuto ?? true,
-										compactHandoff: active?.compactHandoff === true,
+										compactHandoff: booted.runtimes.get(project.id)?.service.state.projects[project.id]?.compactHandoff === true,
 										runState: active?.runState ?? 'running',
 										archived: project.archived === true,
 										active: project.id === booted.activeProjectId,
