@@ -1617,7 +1617,7 @@ export function apply(ctx, config = {}) {
 			for (const task of active) {
 				const threadAt = state.threads?.[task.id]?.entries?.at(-1)?.at ?? null;
 				const last = Object.fromEntries(Object.entries(nudgeClocks).map(([kind, map]) => [kind, map.get(task.id) ?? 0]));
-				for (const kind of planTaskNudges(task, { threadAt, now, last })) {
+				for (const kind of planTaskNudges(task, { state, threadAt, now, last })) {
 					nudgeClocks[kind].set(task.id, now);
 					await wakeFromResult(projectRuntime, { event: nudgeEvent[kind](task) }, {});
 				}

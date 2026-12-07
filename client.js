@@ -78,6 +78,7 @@ window.__ModuleLoader__.load({
 			stPending: '待处理',
 			stInProgress: '进行中',
 			stPendingAcceptance: '待验收',
+			stHumanQa: '待人工验收', humanQaHint: '当前没有可独立验收这张卡的 QA。你可以核对交付证据后逐项验收，或安排一位从未领过此卡的 QA。',
 			stDone: '已完成',
 			stCancelled: '已取消',
 			agentRunning: '运行中',
@@ -640,6 +641,7 @@ window.__ModuleLoader__.load({
 			stPending: 'To do',
 			stInProgress: 'In progress',
 			stPendingAcceptance: 'To accept',
+			stHumanQa: 'Needs human review', humanQaHint: 'No independent QA reviewer is available for this task. Review the evidence and checklist yourself, or add a QA reviewer who has never claimed it.',
 			stDone: 'Done',
 			stCancelled: 'Cancelled',
 			agentRunning: 'Running',
@@ -1948,9 +1950,9 @@ window.__ModuleLoader__.load({
 			return h('svg', common, h('circle', { cx: 6, cy: 6, r: 4.2, fill: 'currentColor', stroke: 'none' }));
 		}
 
-		function StatusPill({ t, status, size }) {
+		function StatusPill({ t, status, size, needsHumanQa }) {
 			const meta = statusMeta(status);
-			const label = t(meta.label);
+			const label = t(needsHumanQa ? 'stHumanQa' : meta.label);
 			return h('span', { className: cx('at-pill', 'at-tone-' + meta.tone, size === 'md' && 'at-pill-md'), 'aria-label': label, title: label },
 				h(StatusGlyph, { status }),
 				h('span', null, label));
@@ -2032,7 +2034,7 @@ window.__ModuleLoader__.load({
 			const aria = [
 				'Task #' + no,
 				card.title,
-				t(meta.label),
+				t(card.needsHumanQa ? 'stHumanQa' : meta.label),
 				blocked ? t('blocked') : '',
 				dependencies,
 				ownerText,
@@ -2062,7 +2064,7 @@ window.__ModuleLoader__.load({
 			h('div', { className: 'at-cardtop' },
 				fromDiscussion ? h('span', { className: 'at-origin', title: t('fromDiscussion'), 'aria-hidden': 'true' }, h(Ico, { name: 'reply', size: 12 })) : null,
 				h('span', { className: 'at-num' }, 'Task #' + no),
-				h(StatusPill, { t, status: card.status }),
+				h(StatusPill, { t, status: card.status, needsHumanQa: card.needsHumanQa }),
 				card.irreversible ? h('span', { className: 'at-blocked', title: t('irreversibleBadge') }, t('irreversibleBadge')) : null,
 				blocked ? h('span', { className: 'at-blocked' }, h(Ico, { name: 'block', size: 12 }), t('blocked')) : null,
 				dependencies ? h('span', { className: 'at-dep', title: dependencies }, dependencies) : null,
@@ -2500,6 +2502,7 @@ window.__ModuleLoader__.load({
 			if (stage === 'working') {
 				phase = reviewing ? 2 : 1;
 				next = reviewing ? tf(t, 'blueprintReviewBy', { name: responsible?.name ?? task?.owner ?? t('owner') }) : tf(t, 'blueprintWorkBy', { name: task?.assignee ?? t('executor') });
+				if (task?.needsHumanQa) next = t('stHumanQa');
 				action = 'taskDetail';
 				onAction = onTask;
 				if (responsible?.status === 'failed') {
@@ -2779,7 +2782,7 @@ window.__ModuleLoader__.load({
 					},
 						h('span', { className: 'at-teampulseno' }, '#' + taskNo(task)),
 						h('span', { className: 'at-teampulsetasktitle' }, task.title),
-						h(StatusPill, { t, status: task.status }),
+						h(StatusPill, { t, status: task.status, needsHumanQa: task.needsHumanQa }),
 						h('span', { className: 'at-teampulseowner' }, task.owner ?? ''))))
 					: h('div', { className: 'at-teampulsehint' }, t('teamPulseStarting')),
 				running.length ? h('div', { className: 'at-teampulseagents' }, t('teamPulseAgents').replace('{names}', running.map((agent) => agent.name).join('、'))) : null);
@@ -2969,7 +2972,7 @@ window.__ModuleLoader__.load({
 						className: 'at-agentbubble',
 						type: 'button',
 						onClick: () => onOpenTask(task),
-					}, h('span', { className: 'at-agentbubbleno' }, '#' + taskNo(task)), h('span', { className: 'at-agentbubbletext' }, task.title), h(StatusPill, { t, status: task.status })))) : null,
+					}, h('span', { className: 'at-agentbubbleno' }, '#' + taskNo(task)), h('span', { className: 'at-agentbubbletext' }, task.title), h(StatusPill, { t, status: task.status, needsHumanQa: task.needsHumanQa })))) : null,
 				h('div', { className: 'at-memberviewbody' },
 					h('div', { className: 'at-memberviewsub' }, t('memberTasks') + ' · ' + tasks.length),
 					tasks.length
@@ -2981,7 +2984,7 @@ window.__ModuleLoader__.load({
 						},
 							h('span', { className: 'at-membertaskno' }, '#' + taskNo(task)),
 							h('span', { className: 'at-membertasktitle' }, task.title),
-							h(StatusPill, { t, status: task.status }),
+							h(StatusPill, { t, status: task.status, needsHumanQa: task.needsHumanQa }),
 							h('span', { className: 'at-membertaskmeta' }, task.ownerId === agent.id ? t('taskOwner') : t('taskAssignee')))))
 						: h(EmptyState, { t, title: t('memberNoTasks'), body: t('memberNoTasksBody'), compact: true })));
 		}
@@ -3137,7 +3140,8 @@ window.__ModuleLoader__.load({
 				h('div', { className: 'at-accepthead' },
 					h('span', { className: 'at-accepttitle', id: 'at-accept-title' }, t('acceptance')),
 					h('span', { className: 'at-candidate' }, t('candidate')),
-					h(StatusPill, { t, status: 'pending_acceptance' })),
+					h(StatusPill, { t, status: 'pending_acceptance', needsHumanQa: task.needsHumanQa })),
+				task.needsHumanQa ? h('p', { className: 'at-kvbody' }, t('humanQaHint')) : null,
 				h('div', { className: 'at-kv' },
 					h('span', { className: 'at-kvlabel' }, t('resultSummary')),
 					h('div', { className: 'at-kvbody' }, submission?.summary ?? t('noSummary'))),

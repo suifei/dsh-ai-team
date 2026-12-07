@@ -36,7 +36,7 @@ const BOOTSTRAP = {
 	],
 	tasks: [
 		{ id: 't1', number: 1, title: '实现登录页', status: 'in_progress', ownerId: 'a1', assigneeId: 'a1', revision: 3, blockedBy: [], irreversible: false, createdAt: now - 3600000, updatedAt: now - 60000, replies: 2, summary: '登录页初稿' },
-		{ id: 't2', number: 2, title: '数据迁移脚本', status: 'pending_acceptance', ownerId: 'h1', assigneeId: 'a2', revision: 5, blockedBy: [], irreversible: true, createdAt: now - 7200000, updatedAt: now - 120000, replies: 4, summary: '迁移脚本待验收' },
+		{ id: 't2', number: 2, title: '数据迁移脚本', status: 'pending_acceptance', ownerId: 'h1', assigneeId: 'a2', revision: 5, blockedBy: [], qaRequired: true, needsHumanQa: true, irreversible: true, createdAt: now - 7200000, updatedAt: now - 120000, replies: 4, summary: '迁移脚本待验收' },
 		{ id: 't3', number: 3, title: '评审文档', status: 'done', ownerId: 'a2', assigneeId: 'a2', revision: 8, blockedBy: ['t1'], blocked: false, irreversible: false, createdAt: now - 86400000, updatedAt: now - 3600000, replies: 1 },
 		{ id: 't4', number: 4, title: '等待迁移验收', status: 'pending', blockedBy: ['t2'], blocked: true },
 		{ id: 't5', number: 5, title: '根据评审交付', status: 'pending', blockedBy: ['t3'], blocked: false },
@@ -436,6 +436,11 @@ test('headless render: workbench main path evaluates every component without ref
 	};
 	findOpen(tree3);
 	assert.equal(typeof onOpen, 'function', 'a task card exposes onOpen');
+	onOpen(bootstrap.tasks.find(task => task.id === 't2'));
+	mainRender();
+	const qaPanel = JSON.stringify(mainRender(), (key, value) => key === 'props' ? undefined : value);
+	assert.match(qaPanel, /\.humanQaHint/);
+	assert.match(qaPanel, /\.stHumanQa/);
 	onOpen({ id: 't1' });
 	mainRender();
 	const tree4 = mainRender();
