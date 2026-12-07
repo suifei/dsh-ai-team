@@ -58,6 +58,8 @@ import { isJobExpired, listJobs, readJob, writeJob } from './lib/skillopt/jobs.j
 const REVIEW_JOB_TTL_MS = 30 * 60 * 1000;
 import { reconcileJobs } from './lib/skillopt/job-runner.js';
 import { awaitActivationText } from './lib/skillopt/subagent-text.js';
+import { taskHistory } from './lib/host/task-history.js';
+import { predictInput, predictionAnchor } from './lib/host/next-input.js';
 import { HANDOFF_DIR, stepHandoff } from './lib/skillopt/handoff-answerer.js';
 import { execFile } from 'node:child_process';
 import { collectReview, startReview } from './lib/skillopt/review-runner.js';
@@ -746,6 +748,29 @@ export function apply(ctx, config = {}) {
 		// 成员投影一旦 session-bound 就永远是 running；补派若拿它判忙，就永远不派（#18：
 		// il2c 2997 次唤醒里 pmo_dispatch 为 0）。进程内状态，重启即清空——重启时本就没有回合在跑。
 		const turnsInFlight = new Map();
+		const predictionStop = new AbortController();
+		const predicted = new WeakMap();
+		async function suggestAfterTurn(runtime, member) {
+			const state = runtime.service.state;
+			const anchor = predictionAnchor(state);
+			if (!anchor || anchor.authorId !== member.id || predicted.get(runtime) === anchor.id) return;
+			const llm = serviceOf(ctx, 'llm');
+			const selection = member.config?.provider && member.config?.model ? member.config : serviceOf(ctx, 'agentDefaultModel')?.currentSelection?.();
+			if (!llm?.stream || !selection?.provider || !selection.model) return;
+			predicted.set(runtime, anchor.id);
+			const signal = AbortSignal.any([predictionStop.signal, AbortSignal.timeout(30000)]);
+			const revisions = Object.fromEntries((anchor.taskIds ?? []).map(id => [id, state.tasks[id]?.revision]));
+			const ruleKeys = [];
+			const text = await predictInput({runtime, anchor, llm, selection:{provider:selection.provider, model:selection.model}, signal, ruleKeys});
+			if (signal.aborted || predictionAnchor(runtime.service.state)?.id !== anchor.id) return;
+			if (!text) {
+				diag.append({ev:'next.input.silent', projectId:runtime.id, seq:anchor.seq});
+				return;
+			}
+			runtime.service.nextInput = {id:anchor.id, text, revisions, ruleKeys};
+			diag.append({ev:'next.input.ready', projectId:runtime.id, seq:anchor.seq});
+			broadcast(undefined, runtime);
+		}
 		// 团队推进纪律：系统提示词段 + 回合收尾时纠偏「把行动挂在钟点上」（il2c：「今夜 03:17 自然相裁决点」）。
 		let teamDiscipline = { observe: () => {}, exempt: () => {}, isOneShot: () => false, dispose: () => {} };
 		try {
@@ -836,6 +861,8 @@ export function apply(ctx, config = {}) {
 				const member = eventRuntime === null ? undefined : Object.values(eventRuntime.service.state.members ?? {})
 					.find((candidate) => candidate.sessionId === session?.id);
 				if (member === undefined || eventRuntime === null) return;
+				if (event.data?.reason?.kind === 'completed') void suggestAfterTurn(eventRuntime, member)
+					.catch(error => diag.append({ev:'next.input.fail', projectId:eventRuntime.id, error:String(error?.message ?? error)}));
 				// The child Agent owns a persisted session, but its live events are
 				// buffered by the JSONL writer until a session/flush checkpoint. Flush
 				// every member turn boundary so restart/memory can replay the history.
@@ -1617,7 +1644,7 @@ export function apply(ctx, config = {}) {
 			for (const task of active) {
 				const threadAt = state.threads?.[task.id]?.entries?.at(-1)?.at ?? null;
 				const last = Object.fromEntries(Object.entries(nudgeClocks).map(([kind, map]) => [kind, map.get(task.id) ?? 0]));
-				for (const kind of planTaskNudges(task, { threadAt, now, last })) {
+				for (const kind of planTaskNudges(task, { state, threadAt, now, last })) {
 					nudgeClocks[kind].set(task.id, now);
 					await wakeFromResult(projectRuntime, { event: nudgeEvent[kind](task) }, {});
 				}
@@ -2550,6 +2577,7 @@ export function apply(ctx, config = {}) {
 			quadrants: runtime?.service?.quadrants(runtime.id),
 		});
 		attachRuntime = (runtime) => {
+			runtime.service.attachmentStore = () => serviceOf(ctx,'attachments');
 			deferredWakes.setPaused(runtime.id, paused(runtime));
 			deferredWakes.attach(runtime.id, deferredWakeStore(runtime.dir), () => runtime.ledger.events);
 			let lastRunState = runtime.service.state.projects?.[runtime.id]?.runState;
@@ -3176,9 +3204,9 @@ export function apply(ctx, config = {}) {
 				}
 				if (req.method === 'GET' && url.pathname === '/ai-team/api/attachments/content') {
 					const requested = url.searchParams.get('project');
-					const runtime = (requested === null ? null : projectRuntime(requested)) ?? currentRuntime();
+					const runtime = requested === null ? currentRuntime() : projectRuntime(requested);
 					try {
-						const result = await readAttachment({ store: serviceOf(ctx, 'attachments'), state: runtime?.service?.state, url });
+						const result = await readAttachment({ store: serviceOf(ctx, 'attachments'), state: runtime?.service?.state, events:runtime?.ledger.events, url });
 						if (result.bytes === undefined) return send(res, result.body, result.status);
 						res.statusCode = 200;
 						res.setHeader('content-type', result.contentType);
@@ -3307,18 +3335,10 @@ export function apply(ctx, config = {}) {
 						const runtime = projectRuntime(decodeURIComponent(taskEvents[1]));
 						const taskId = decodeURIComponent(taskEvents[2]);
 						if (runtime === null || runtime === undefined) return send(res, { error: { code: 'NOT_FOUND', message: 'project not found' } }, 404);
-						const events = runtime.ledger.events.filter((event) => {
-							const pid = event.payload?.taskId ?? event.payload?.id ?? null;
-							return typeof pid === 'string' && pid === taskId;
-						});
-						return send(res, {
-							ok: true,
-							taskId,
-							events: events.map((event) => ({
-								seq: event.seq, type: event.type, at: event.at,
-								actor: event.actor ?? null,
-							})),
-						});
+						const events = taskHistory(runtime.ledger.events, runtime.service.state, taskId);
+						if (!events) return send(res, {error:{code:'NOT_FOUND', message:'task not found'}}, 404);
+						diag.append({ev:'task.history.read', projectId:runtime.id, taskId, events:events.length});
+						return send(res, {ok:true, taskId, events});
 					}
 					if (req.method === 'GET' && url.pathname === '/ai-team/api/health') {						const head = booted.ledger.head;
 						return send(res, {
@@ -3855,6 +3875,7 @@ export function apply(ctx, config = {}) {
 			try { teamDiscipline.dispose(); } catch { /* already disposed */ }
 			try { deferredWakes.dispose(); } catch { /* already disposed */ }
 			hostSessionGate.dispose();
+			predictionStop.abort();
 			// 先收完建队和会话编制操作，再关闭账本。
 			const closeRuntimes = Promise.allSettled([ready, ...projectOperations]).then(() =>
 				Promise.allSettled([...(booted?.runtimes?.values() ?? [])].map(async (runtime) => runtime.close())));

@@ -16,7 +16,19 @@
   <a href="https://github.com/suifei/dsh-ai-team/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/suifei/dsh-ai-team?style=social"></a>
 </p>
 
-把一个目标交给团队，在同一块看板上看到谁在做、卡在哪里、凭什么通过。主理人拆任务，执行人提交实物，另一位成员按约定验收。你可以在项目总览里同时看交付质量和模型开销。
+把一句话交给团队，在同一张任务卡里看谁在做、交了什么、凭什么通过。主理人拆任务，执行人提交实物，验收人按约定复核。
+
+## 从一句话到一张任务卡
+
+打开 **文渊阁 → 任务中心**。输入任务名、成员名或进度就能筛选；输入一条新的交办要求，团队可以沿着这条指令建卡。清单把执行进度和审查结果分开显示，待审、退回和复验通过一眼可见。
+
+![演示任务清单，显示执行者、进度、审查和证据数量](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/task-center-20261207/task-list.png)
+
+**点证据数，就能回看当轮提交。** 宽窗口在清单右侧展开详情，窄窗口从下方展开。按 Esc 回到原行，保留搜索词和阅读位置。在某条记录下提问时，回复会带上引用。主对话出现下一步建议时，按 Tab 填入草稿，修改后发送。
+
+![任务详情展开在清单旁，可按轮次查看提交的证据](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/task-center-20261207/task-detail.png)
+
+两张图均在 DSH 中实拍，使用虚构的编辑部任务和演示数据。
 
 ## 文渊阁能做什么
 
@@ -74,12 +86,24 @@ dsh --profile web --no-open --port 33271
 ## 致谢
 
 <!-- readme: contributors -start -->
-<a href="https://github.com/suifei/dsh-ai-team/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=suifei/dsh-ai-team&max=200" alt="Contributors" />
-</a>
+<a href="https://github.com/suifei"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/suifei.svg" width="28" height="28" alt="" /> suifei</a>
+<a href="https://github.com/TardisBooo"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/TardisBooo.svg" width="28" height="28" alt="" /> TardisBooo</a>
+<a href="https://github.com/Arnoldnuo"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/Arnoldnuo.svg" width="28" height="28" alt="" /> Arnoldnuo</a>
+<a href="https://github.com/buger-gif"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/buger-gif.svg" width="28" height="28" alt="" /> buger-gif</a>
+<a href="https://github.com/Estelle00"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/Estelle00.svg" width="28" height="28" alt="" /> Estelle00</a>
+<a href="https://github.com/godfay-g"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/godfay-g.svg" width="28" height="28" alt="" /> godfay-g</a>
+<a href="https://github.com/idontlikefruit"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/idontlikefruit.svg" width="28" height="28" alt="" /> idontlikefruit</a>
+<a href="https://github.com/Lamooner"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/Lamooner.svg" width="28" height="28" alt="" /> Lamooner</a>
+<a href="https://github.com/ljyzww"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/ljyzww.svg" width="28" height="28" alt="" /> ljyzww</a>
+<a href="https://github.com/phm101299-ui"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/phm101299-ui.svg" width="28" height="28" alt="" /> phm101299-ui</a>
+<a href="https://github.com/qq958691165"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/qq958691165.svg" width="28" height="28" alt="" /> qq958691165</a>
+<a href="https://github.com/xiuchuan666"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/xiuchuan666.svg" width="28" height="28" alt="" /> xiuchuan666</a>
+<a href="https://github.com/yuwanbushiwanzi"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.173/media/contributors/yuwanbushiwanzi.svg" width="28" height="28" alt="" /> yuwanbushiwanzi</a>
 <!-- readme: contributors -end -->
 
 ## 最近更新
+
+**0.4.173**　上线任务中心和可编辑的下一步建议。支持从概览指标钻取任务、按提交轮次查看产物和审查，并在清单原处对照详情。[完整更新记录](./CHANGELOG.md)
 
 **0.4.172** 默认开启项目级精简交接。领取依赖卡时可直接看到前卡结论和证据位置；在项目顶部关闭后，重启仍保留选择。[完整更新记录](./CHANGELOG.md)
 
