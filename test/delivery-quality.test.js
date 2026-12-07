@@ -91,6 +91,7 @@ test('acceptance cohorts, first verdict medians and attempt rates respect the hi
 		{ taskId:'a',at:week+7,steps:[{at:week+6,input:999,output:9}] }];
 	const result = deliveryQuality(tasks,events,{turns},cutoff);
 	const { week:w, previous:p, lifetime:l } = result;
+	assert.deepEqual(w.metricTasks, {usage:['a'], wait:['b'], rework:['b','c']});
 	assert.equal(p.accepted,0); assert.equal(p.inputPerTask,null); assert.equal(p.reworkRate,0.5); assert.equal(p.pending,1); assert.equal(p.firstWaitMs,10);
 	assert.equal(w.accepted,2); assert.equal(w.covered,1); assert.equal(w.inputPerTask,0); assert.equal(w.outputPerTask,4);
 	assert.equal(w.firstWaitMs,6); assert.equal(w.firstSubmitted,2); assert.equal(w.firstReviewed,1); assert.equal(w.reworkRate,0);

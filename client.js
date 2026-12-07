@@ -33,6 +33,7 @@ window.__ModuleLoader__.load({
 			projects: '项目',
 			main: '主对话',
 			boardTab: '看板',
+			centerTab:'任务中心', centerInput:'搜索任务，或告诉团队你想做什么', centerFind:'查找', centerAgent:'执行者', centerProgress:'进度', centerReview:'审查', centerEvidence:'证据', centerPassed:'一次通过', centerRepassed:'复验通过', centerFirst:'首次待审', centerRecheck:'返工后待复验', centerChanges:'要求修改', centerDispatchHint:'未匹配现有任务。发送后由团队处理。', centerSource:'来源指令', centerRelated:'关联任务', centerHistoryError:'任务记录加载失败，请重试。',
 			tabSituation: '总览',
 			tabsAria: '项目视图',
 			composer: '写一条消息… @ 点名成员，可粘贴或拖入图片与文件',
@@ -66,7 +67,7 @@ window.__ModuleLoader__.load({
 			unfollow: '取消关注',
 			convert: '转为 Task',
 			you: '你',
-			reply: '回复此 Thread…',
+			reply: '问问这项任务，或告诉团队接下来要做什么…',
 			replyHint: '将基于 #{seq} 发送',
 			replyHintNew: '将新建此 Task 的 Thread',
 			owner: '负责人',
@@ -511,6 +512,9 @@ window.__ModuleLoader__.load({
 			irreversibleBadge: '不可撤回',
 			pendingTitle: '等你验收（跨项目）',
 			eventHistoryTitle: '任务事件历史',
+			centerPreviousSubmission: '上一次提交（按时间关联）',
+			centerReference: '引用记录',
+			centerRecordDetail: '查看核对明细',
 			eventHistoryEmpty: '该任务暂无关联事件。',
 			aliasTitle: '同人绑定',
 			aliasSourcePlaceholder: '另一个名字',
@@ -596,6 +600,7 @@ window.__ModuleLoader__.load({
 			projects: 'Projects',
 						main: 'Main',
 			boardTab: 'Board',
+			centerTab:'Task center', centerInput:'Find a task or tell the team what you need', centerFind:'Find', centerAgent:'Assignee', centerProgress:'Progress', centerReview:'Review', centerEvidence:'Evidence', centerPassed:'Passed first review', centerRepassed:'Passed re-review', centerFirst:'First review', centerRecheck:'Awaiting re-review', centerChanges:'Changes requested', centerDispatchHint:'No matching task. Send this request to the team.', centerSource:'Source instruction', centerRelated:'Related tasks', centerHistoryError:'Could not load the task history. Retry.',
 			tabSituation: 'Overview',
 			tabsAria: 'Project views',
 			composer: 'Write a message… @ a member; paste or drop images and files',
@@ -629,7 +634,7 @@ window.__ModuleLoader__.load({
 			unfollow: 'Unfollow',
 			convert: 'Turn into task',
 			you: 'You',
-			reply: 'Reply to this thread…',
+			reply: 'Ask about this task or tell the team what to do next…',
 			replyHint: 'Will send on #{seq}',
 			replyHintNew: 'Will start a new thread',
 			owner: 'Owner',
@@ -1075,6 +1080,9 @@ window.__ModuleLoader__.load({
 			irreversibleBadge: 'no undo',
 			pendingTitle: 'Awaiting your acceptance (across projects)',
 			eventHistoryTitle: 'Task event history',
+			centerPreviousSubmission: 'Previous submission (by time)',
+			centerReference: 'Referenced record',
+			centerRecordDetail: 'View record details',
 			eventHistoryEmpty: 'No events linked to this task yet.',
 			aliasTitle: 'Same-person binding',
 			aliasSourcePlaceholder: 'Other name',
@@ -1182,7 +1190,7 @@ window.__ModuleLoader__.load({
 			stalled: 'catStalled',
 			done: 'catDone',
 		};
-		const TABS = ['main', 'board', 'situation'];
+		const TABS = ['main', 'board', 'center', 'situation'];
 		const cx = (...parts) => parts.filter(Boolean).join(' ');
 		// R-04 失败人话化：账本事件语言（member/llm-failed 的 category）转译为
 		// 用户语言 + 固定建议动作句式（谁/卡在哪/原因/你可以做什么）。
@@ -1274,6 +1282,17 @@ window.__ModuleLoader__.load({
 		}
 
 		const CSS = `
+			.at-taskcenter { overflow-y:auto; padding:12px; }
+			.at-centerinput { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+			.at-centerinput input { flex:1; min-width:0; font:inherit; padding:8px; color:inherit; background:var(--dsw-alias-bg-layer-2); border:1px solid var(--dsw-alias-border-l2); border-radius:var(--dsw-radius-sm); }
+			.at-centertable { width:100%; border-collapse:collapse; font:inherit; }
+			.at-centertable th,.at-centertable td { padding:8px; text-align:start; border-bottom:1px solid var(--dsw-alias-border-l1); overflow-wrap:anywhere; }
+			.at-tasklink { font:inherit; padding:0; color:var(--dsw-alias-link); border:0; background:transparent; text-align:start; cursor:pointer; }
+			.at-historyitem { padding:6px 0; overflow-wrap:anywhere; }
+			.at-historyitem summary { cursor:pointer; }
+			.at-historyitem summary .at-avatar,.at-centertable .at-avatar,.at-overview-cardtitle .at-avatar { display:inline-flex; vertical-align:middle; margin-inline-end:4px; }
+			.at-historyitem pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+			@container at-center (max-width:620px) { .at-centertable tr,.at-centertable td { display:block; } .at-centertable th { position:absolute; clip-path:inset(100%); } .at-centertable td { border:0; padding:2px 4px; } .at-centertable tr { padding:6px 0; border-bottom:1px solid var(--dsw-alias-border-l2); } .at-centertable td[data-label]::before { content:attr(data-label); margin-inline-end:6px; color:var(--dsw-alias-label-secondary); } }
 			.at-session-board {
 				position: relative; flex: 0 0 auto; display: inline-grid; place-items: center;
 				inline-size: 28px; block-size: 28px; padding: 0; border: 0;
@@ -1320,9 +1339,18 @@ window.__ModuleLoader__.load({
 			.at-grid { flex: 1; min-height: 0; min-width: 0; position: relative; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
 			.at-left { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 8px 12px; border-right: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); scrollbar-width: thin; scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent; }
 			.at-center { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--dsw-alias-bg-base); container-type: inline-size; container-name: at-center; }
-			/* 右栏是覆盖层（fixed 语义的 absolute 覆盖，不占网格列）：任何宽度下
-			   开/关线程面板都不挤压中栏、不触发整栏重排（规格 #6）。 */
-			.at-right { position: absolute; top: 0; right: 0; bottom: 0; z-index: 10; min-width: 0; min-height: 0; width: min(420px, 100%); display: flex; flex-direction: column; border-left: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); box-shadow: var(--dsw-elevation-panel, 0 8px 24px var(--dsw-alias-bg-mask-2)); }
+			.at-taskstage { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+			/* 把固定浮层的包含块限定在标签下的内容区，保留侧栏、项目标题及清单的滚动位置。 */
+			.at-detail-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; contain: layout; container: at-detail / size; }
+			.at-right { position: fixed; inset: 0 0 0 auto; box-sizing: border-box; width: min(54%, 38rem); min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; overflow: hidden; border-inline-start: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); box-shadow: var(--dsw-elevation-panel, 0 8px 24px var(--dsw-alias-bg-mask-2)); }
+			.at-centertable tr[data-current] { background: var(--dsw-alias-interactive-bg-hover); }
+			.at-centertable tr[data-current] td:first-child { box-shadow: inset 3px 0 var(--dsw-alias-link); }
+			@container at-detail (max-width: 42rem) {
+				.at-right { inset: auto 0 0; width: 100%; height: 68%; border-inline-start: 0; border-top: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 8px) var(--dsw-radius-md, 8px) 0 0; }
+			}
+			@container at-detail (max-width: 42rem) and (max-height: 22rem) {
+				.at-right { height: 100%; }
+			}
 			.at-nav { display: flex; flex-direction: column; gap: 1px; }
 			.at-navrow { width: 100%; min-height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 18px; text-align: left; cursor: pointer; }
 			.at-navrow:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
@@ -1850,13 +1878,11 @@ window.__ModuleLoader__.load({
 			}
 			@container at-wb (max-width: 1119px) {
 				.at-grid { grid-template-columns: 200px minmax(0, 1fr); }
-				.at-right { width: min(420px, 100%); }
 				.at-boardwrap { padding: 12px; }
 				.at-board { gap: 8px; }
 			}
 			@container at-wb (max-width: 959px) {
 				.at-grid { grid-template-columns: 200px minmax(0, 1fr); }
-				.at-right { width: 100%; max-width: none; border-left: 0; box-shadow: none; }
 				.at-board { grid-template-columns: minmax(0, 1fr); }
 				.at-quadrants { grid-template-columns: minmax(0, 1fr); }
 				.at-chead { padding: 10px 12px 0; }
@@ -2610,6 +2636,46 @@ window.__ModuleLoader__.load({
 				action ? h('button', { className: 'at-btn', type: 'button', onClick: action.onClick }, action.label) : null);
 		}
 
+		function TaskCenter({ t, tasks, selectedId, onOpen, onSend, onMember, initialIds, onClear }) {
+			const [query, setQuery] = React.useState('');
+			const [busy, setBusy] = React.useState(false);
+			const sending = React.useRef(false);
+			const text = query.trim().toLowerCase();
+			function reviewLabel(task) {
+				if (task.status === 'done') return task.reviewRound > 1 ? 'centerRepassed' : 'centerPassed';
+				if (task.status === 'pending_acceptance') return task.reviewRound ? 'centerRecheck' : 'centerFirst';
+				return task.changesRequested ? 'centerChanges' : null;
+			}
+			const candidates = initialIds ? tasks.filter(task => initialIds.includes(task.id)) : tasks;
+			const rows = candidates.filter(task => ['#' + taskNo(task), task.title, task.assignee, task.owner, t(statusMeta(task.status).label), reviewLabel(task) && t(reviewLabel(task))]
+				.some(value => String(value ?? '').toLowerCase().includes(text)));
+			async function submit(event) {
+				event.preventDefault();
+				if (sending.current || !text) return;
+				if (rows.length === 1) { onOpen(rows[0], event); return; }
+				if (rows.length > 1) return;
+				sending.current = true;
+				setBusy(true);
+				try { if (await onSend(query.trim())) setQuery(''); }
+				finally { sending.current = false; setBusy(false); }
+			}
+			return h('div', { className:'at-boardwrap at-taskcenter', role:'tabpanel', id:'at-panel-center', 'aria-labelledby':'at-tab-center' },
+				h('form', { className:'at-centerinput', onSubmit:submit },
+					h('input', { value:query, disabled:busy, 'aria-label':t('centerInput'), placeholder:t('centerInput'), onChange:e=>setQuery(e.target.value) }),
+					rows.length > 1 ? null : h('button', { type:'submit', className:'at-btn', disabled:busy || !text }, t(rows.length ? 'centerFind' : 'send'))),
+				initialIds ? h('button',{type:'button',className:'at-tasklink',onClick:onClear},t('filterClear')) : null,
+				h('table', { className:'at-centertable' },
+					h('thead', null, h('tr', null, ['taskDetail','centerAgent','centerProgress','centerReview','centerEvidence'].map(k=>h('th',{key:k,scope:'col'},t(k))))),
+					h('tbody', null, rows.map(task => {
+						const review = reviewLabel(task);
+						const current = task.id === selectedId;
+						return h('tr',{key:task.id,'data-current':current || undefined},h('td',null,h('button',{type:'button',className:'at-tasklink','aria-expanded':current,'aria-controls':current ? 'at-task-inspector' : undefined,onClick:e=>onOpen(task,e)},'#'+taskNo(task)+' '+task.title)),
+							h('td',{'data-label':t('centerAgent')},task.assignee ? h('button',{type:'button',className:'at-tasklink',onClick:()=>onMember(task.assigneeId)},h(Avatar,{name:task.assignee,size:20,human:task.assigneeId==='mem_human'}),' ',task.assignee) : '—'),
+							h('td',{'data-label':t('centerProgress')},h(StatusPill,{t,status:task.status})),
+							h('td',{'data-label':t('centerReview')},review ? t(review) : '—'),
+							h('td',{'data-label':t('centerEvidence')},h('button',{type:'button',className:'at-tasklink',onClick:e=>onOpen(task,e,true)},String(task.evidenceCount ?? 0))));
+					}))),!rows.length ? h('p',{className:'at-filternote'},t(text?'centerDispatchHint':'emptyBoardTitle')) : null);
+		}
 		function BoardColumn({ t, status, items, tasks, selected, follows, doneOpen, onToggleDone, onOpen, onToggleFollow }) {
 			const meta = statusMeta(status);
 			const isDone = status === 'done';
@@ -3233,6 +3299,48 @@ window.__ModuleLoader__.load({
 						h('div', { className: 'at-kvbody' }, task.updatedAt ? fmtDateTime(task.updatedAt) : '—'))));
 		}
 
+		function TaskRecords({t, task, history}) {
+			const [filter,setFilter] = React.useState(history.focus ?? 'timeline');
+			const [target,setTarget] = React.useState(null);
+			const root = React.useRef(null);
+			React.useEffect(() => {
+				if (!target || !root.current) return;
+				const record=Array.from(root.current.querySelectorAll('[data-event-id]')).find(node=>node.dataset.eventId===target);
+				if (record) { record.open=true; record.querySelector('summary')?.focus(); }
+				setTarget(null);
+			},[target]);
+			const labels = {'task/created':'notifyTaskCreated','task/claimed':'notifyTaskClaimed','task/submitted':'notifyTaskSubmitted',
+				'task/accepted':'notifyTaskAccepted','review/human_self_accept':'notifyTaskAccepted','task/changes-requested':'notifyTaskChanges','thread/posted':'notifyThread'};
+			const relation = id => h('button',{key:id,type:'button',className:'at-tasklink',onClick:e=>history.openRelated(id,e)},
+				t('centerRelated')+' #'+(history.numbers[id]??id));
+			const renderEvidence = (item,index) => h('div',{key:index,className:'at-kv'},
+				item.url ? h('a',{href:item.url,target:'_blank',rel:'noopener noreferrer'},item.label) : h('span',null,item.label),
+				/^https?:\/\//i.test(item.ref) ? h('a',{href:item.ref,target:'_blank',rel:'noopener noreferrer'},item.ref) : h('code',null,item.ref),
+				(item.taskIds??[]).filter(id=>id!==task.id).map(relation));
+			const shown = history.events.filter(event=>filter==='timeline' || (filter==='evidence' ? event.evidence?.length :
+				event.type.startsWith('review/') || ['task/changes-requested','task/accepted'].includes(event.type)));
+			return h('details', {className:'at-events',open:true,ref:root},
+				h('summary',{className:'at-actiontitle'},t('eventHistoryTitle')+' · '+history.events.length),
+				h('div',{className:'at-actionrow'},[['timeline','eventHistoryTitle'],['evidence','centerEvidence'],['reviews','centerReview']].map(([key,label])=>
+					h('button',{key,type:'button',className:'at-btn at-btn-quiet','aria-pressed':key===filter,onClick:()=>setFilter(key)},t(label)))),
+				shown.length===0 ? h('p',null,'—') : null,
+				shown.map((event,i)=>{
+					const submitted = event.submissionId && history.events.find(row=>row.id===event.submissionId);
+					return h('details',{key:event.seq+'-'+i,className:'at-historyitem','data-event-id':event.id,
+						onToggle:e=>{ if(e.currentTarget===e.target) history.onRecord(event,e.currentTarget.open); }},
+						h('summary', null, event.author ? h(Avatar,{name:event.author,size:20,human:event.actor?.kind==='human'}) : null,
+							(event.author??'')+' · #'+event.seq+' '+(event.source?t('centerSource'):labels[event.type]?t(labels[event.type]):event.type)+' · '+fmtTime(event.at)),
+						h('p',null,event.text), (event.relatedTasks??[]).map(relation),
+						(event.refs ?? []).map(id => {
+							const record = history.events.find(row => row.id === id);
+							return record ? h('button',{key:id,type:'button',className:'at-tasklink',onClick:()=>{setFilter('timeline');setTarget(id);}},t('centerReference')+' #'+record.seq) : null;
+						}),
+						event.verification || event.questions || event.decision ? h('details', null,
+							h('summary',null,t('centerRecordDetail')), h('pre',null,JSON.stringify({verification:event.verification,questions:event.questions,decision:event.decision},null,2))) : null,
+						submitted ? h('button',{type:'button',className:'at-tasklink',onClick:()=>{setFilter('timeline');setTarget(submitted.id);}},t(event.submissionInferred?'centerPreviousSubmission':'notifyTaskSubmitted')+' #'+submitted.seq) : null,
+						(event.evidence??[]).map(renderEvidence));
+				}));
+		}
 		function ThreadPanel({ t, task, thread, project, following, onToggleFollow, onClose, onChat, converting, convert, reply, onReplyChange, onReplySend, replyBase, onContinue, note, onDismissNote, acceptChecked, onAcceptChecked, qaChecks, onQaCheck, onAccept, onChanges, actions, panelRef, replyRef, taskEventsData, onLoadEvents }) {
 			const headSeq = thread?.headSeq ?? thread?.entries?.length ?? 0;
 			const stale = replyBase !== null && replyBase !== undefined && headSeq > replyBase;
@@ -3245,7 +3353,7 @@ window.__ModuleLoader__.load({
 				tail: entries.length > 0 ? String(entries[entries.length - 1]?.seq ?? '') + '|' + task.status : task.status,
 			});
 			useFitTextarea(replyRef, reply);
-			return h('aside', { className: 'at-right', role: 'complementary', 'aria-label': t('threadAria'), tabIndex: -1, ref: panelRef },
+			return h('aside', { id:'at-task-inspector', className: 'at-right', role: 'complementary', 'aria-label': t('threadAria')+' #'+taskNo(task), tabIndex: -1, ref: panelRef },
 				h('div', { className: 'at-rhead' },
 					h('div', { className: 'at-rh' },
 						h('div', { className: 'at-rhmeta', title: t('thread') + ' · #' + taskNo(task) }, t('thread') + ' · #' + taskNo(task)),
@@ -3261,10 +3369,12 @@ window.__ModuleLoader__.load({
 					? h(ConvertForm, { t, project, task, thread, title: convert.title, dod: convert.dod, onTitle: convert.onTitle, onDod: convert.onDod, onCancel: convert.onCancel, onSubmit: convert.onSubmit })
 					: h('div', { className: 'at-rbody', ref: threadFollow.ref, onScroll: threadFollow.onScroll },
 						stale ? h(ConflictBanner, { t, thread, baseSeq: replyBase, headSeq, onContinue }) : null,
-						task.status === 'done' ? h(DoneSummary, { t, task }) : h(TaskDetail, { t, task }),
+						task.status === 'done' ? h(DoneSummary, { t, task }) : null,
+						h(TaskDetail, { t, task }),
 						entries.length
 							? h('div', { className: 'at-tmsgs' }, entries.map((message, index) => h('div', { key: message.seq ?? index, className: 'at-tmsg' },
 								h('div', { className: 'at-tmh' },
+									h(Avatar,{name:message.author, human:message.actorKind==='human', size:20}),
 									h('b', null, message.author ?? '—'),
 									h('span', { className: 'at-tseq' }, '#' + (message.seq ?? index + 1)),
 									h('time', { dateTime: iso(message.at) }, fmtTime(message.at))),
@@ -3288,7 +3398,7 @@ window.__ModuleLoader__.load({
 								className: 'at-btn at-btn-quiet',
 								type: 'button',
 								onClick: action.onClick,
-							}, action.label)))) : null),
+							}, action.label)))) : null,
 						// R-18：按需拉取这条任务的账本事件（端点原本无人调用）。独立于
 						// actions——没有可用 action 的任务同样要有这条可追溯入口。
 						onLoadEvents ? h('div', { className: 'at-actionrow at-eventsopen' },
@@ -3300,12 +3410,8 @@ window.__ModuleLoader__.load({
 						// R-18 可追溯入口：这条任务的账本事件时间序。
 						// `openTaskEvents` 此前只有定义、没有任何调用点，端点从未被请求过；
 						// 这里补一个显式按钮（按需加载，避免每次选中都拉全量事件）。
-						taskEventsData && taskEventsData.taskId === task.id ? h('details', { className: 'at-events' },
-							h('summary', { className: 'at-actiontitle' }, t('eventHistoryTitle') + ' · ' + taskEventsData.events.length),
-							h('div', { className: 'at-peopleprojects' }, taskEventsData.events.map((event) => h('div', { key: event.seq, className: 'at-peopleproject' },
-								h('span', { className: 'at-peopleprojectname' }, '#' + event.seq),
-								h('span', { className: 'at-peoplestate' }, event.type),
-								h('span', { className: 'at-peopletasks' }, fmtTime(event.at) + actorSuffix(event.actor)))))) : null,
+						taskEventsData?.error && taskEventsData.taskId === task.id ? h('div',{role:'status'},t('centerHistoryError')) : null,
+						taskEventsData && !taskEventsData.error && taskEventsData.taskId === task.id ? h(TaskRecords,{key:task.id+':'+taskEventsData.focus,t,task,history:taskEventsData}) : null),
 				!converting ? h(JumpToLatest, { t, unseen: threadFollow.unseen, onJump: threadFollow.jump }) : null,
 				!converting ? h('div', { className: 'at-rfoot' },
 					h('div', { className: 'at-box at-rbox' },
@@ -3314,7 +3420,7 @@ window.__ModuleLoader__.load({
 							rows: 2,
 							ref: replyRef,
 							onMouseUp: (event) => rememberTextareaDrag(event.currentTarget),
-							placeholder: t('reply'),
+							placeholder: (taskEventsData?.taskId===task.id && taskEventsData.active ? t('centerReference')+' #'+taskEventsData.active.seq+' · ' : '')+t('reply'),
 							'aria-label': t('reply'),
 							onChange: (event) => onReplyChange(event.target.value),
 							onKeyDown: (event) => {
@@ -3329,7 +3435,7 @@ window.__ModuleLoader__.load({
 							h('button', { className: 'at-send', type: 'button', disabled: !reply.trim(), onClick: onReplySend }, t('send'))))) : null);
 		}
 
-		function Composer({ t, mode, draft, definition, qaChecklist, disabled, qaRequired, onQaRequired, onDefinition, onQaChecklist, onMode, onDraft, onSend, inputRef, agents, attachments, onAttach, onRemoveAttachment }) {
+		function Composer({ t, mode, draft, definition, qaChecklist, disabled, qaRequired, onQaRequired, onDefinition, onQaChecklist, onMode, onDraft, onSend, inputRef, agents, attachments, onAttach, onRemoveAttachment, prediction, onPrediction }) {
 			const pending = Array.isArray(attachments) ? attachments : [];
 			const discuss = mode !== 'task';
 			const ready = discuss && pending.some((item) => item.status === 'ready');
@@ -3344,6 +3450,8 @@ window.__ModuleLoader__.load({
 			const fileRef = React.useRef(null);
 			const [mention, setMention] = React.useState(null);
 			const [dragging, setDragging] = React.useState(false);
+			const [dismissed,setDismissed] = React.useState(null);
+			const hint = discuss && !draft && !pending.length && prediction?.id !== dismissed ? prediction?.text : '';
 			useFitTextarea(boxRef, draft);
 			const candidates = mention === null || !onMode ? [] : mentionCandidates(agents, mention.query);
 			const track = (el) => {
@@ -3385,10 +3493,15 @@ window.__ModuleLoader__.load({
 							value: draft,
 							rows: 2,
 							disabled,
-							placeholder: mode === 'task' ? t('taskPlaceholder') : t('composer'),
+							placeholder: hint || (mode === 'task' ? t('taskPlaceholder') : t('composer')),
 							'aria-label': t('composerAria'),
 							'aria-describedby': 'at-composer-keyboard-hint',
-							onChange: (event) => { onDraft(event.target.value); track(event.target); },
+							onChange: (event) => {
+								if (hint) onPrediction(prediction, false);
+								if (prediction) setDismissed(prediction.id);
+								onDraft(event.target.value);
+								track(event.target);
+							},
 							onClick: (event) => track(event.currentTarget),
 							onBlur: () => setMention(null),
 							onPaste: (event) => {
@@ -3412,6 +3525,9 @@ window.__ModuleLoader__.load({
 										return;
 									}
 									if (event.key === 'Escape') { event.preventDefault(); setMention(null); return; }
+								}
+								if (hint && event.key === 'Tab' && !modified && !event.altKey && !event.shiftKey) {
+									event.preventDefault(); setDismissed(prediction.id); onPrediction(prediction, true); onDraft(hint); return;
 								}
 								if ((modified && event.key === 'Enter') || (discuss && plainEnter)) {
 									event.preventDefault();
@@ -3537,7 +3653,7 @@ window.__ModuleLoader__.load({
 					h('td', null, value(label, group, 'input')), h('td', null, value(label, group, 'output')))))));
 		}
 
-		function DeliveryQuality({ t, projectId }) {
+		function DeliveryQuality({ t, projectId, onSample, onTask }) {
 			const [data, setData] = React.useState(null);
 			const [revision, setRevision] = React.useState(0);
 			const [period, setPeriod] = React.useState('week');
@@ -3559,10 +3675,10 @@ window.__ModuleLoader__.load({
 			const minutes = ms => ms == null ? '—' : tf(t, 'overviewMinutes', { minutes: Number((ms / 60000).toFixed(1)) });
 			const coverage = stats && tf(t, 'qualityCoverage', { n: stats.covered, total: stats.accepted });
 			const metrics = stats && [
-				['qualityInput', numeric(stats.inputPerTask), coverage],
-				['qualityOutput', numeric(stats.outputPerTask), coverage],
-				['qualityWait', minutes(stats.firstWaitMs), tf(t, 'qualityWaitSample', { n: stats.firstReviewed, total: stats.firstSubmitted })],
-				['qualityRework', stats.reworkRate == null ? '—' : (100 * stats.reworkRate).toFixed(1) + '%', tf(t, 'qualityAttempts', { n: stats.returned, total: stats.submitted, pending: stats.pending })],
+				['qualityInput', numeric(stats.inputPerTask), coverage, 'usage'],
+				['qualityOutput', numeric(stats.outputPerTask), coverage, 'usage'],
+				['qualityWait', minutes(stats.firstWaitMs), tf(t, 'qualityWaitSample', { n: stats.firstReviewed, total: stats.firstSubmitted }), 'wait'],
+				['qualityRework', stats.reworkRate == null ? '—' : (100 * stats.reworkRate).toFixed(1) + '%', tf(t, 'qualityAttempts', { n: stats.returned, total: stats.submitted, pending: stats.pending }), 'rework'],
 			];
 			return h('section', { className: 'at-overview-section', 'aria-labelledby': 'at-quality-title' },
 				h('div', { className: 'at-quality-head' },
@@ -3571,8 +3687,8 @@ window.__ModuleLoader__.load({
 						[['week','qualityWeek'], ['previous','qualityPrevious'], ['lifetime','qualityLifetime']].map(([value, label]) => h('option', { key: value, value }, t(label)))),
 					h('button', { className: 'at-qmore', type: 'button', disabled: data === null, onClick: () => setRevision(n => n + 1) }, t(data === false ? 'retry' : 'refresh'))),
 				stats ? h(React.Fragment, null,
-					h('div', { className: 'at-overview-grid' }, metrics.map(([key, value, caption]) =>
-						h('div', { className: 'at-overview-tile', key }, h('span', { className: 'at-overview-label' }, t(key)),
+					h('div', { className: 'at-overview-grid' }, metrics.map(([key, value, caption, sample]) =>
+						h('button', { type:'button', className:'at-overview-tile', key, disabled:!stats.metricTasks?.[sample]?.length, onClick:()=>onSample(stats.metricTasks[sample]) }, h('span', { className: 'at-overview-label' }, t(key)),
 							h('strong', { className: 'at-overview-value' }, value), h('span', { className: 'at-overview-caption' }, caption)))),
 					h('p', { className: 'at-overview-caption' }, tf(t, 'qualityRange', { date: new Date(stats.end).toLocaleString() }), ' · ',
 						data.sessions.available ? tf(t, 'qualitySources', { ...data.sessions, missingSteps: numeric(stats.missingUsageSteps) }) : t('qualityOffline')),
@@ -3583,8 +3699,8 @@ window.__ModuleLoader__.load({
 						h('div', { className: 'at-quality-scroll' }, h('table', null,
 							h('thead', null, h('tr', null, ['noticeFocus','noticeTarget','noticeReason','noticeNext','noticeDelay'].map(k => h('th', { key: k, scope: 'col' }, t(k))))),
 							h('tbody', null, stats.notices.recent.map(row => h('tr', { key: row.seq },
-								h('td', null, row.lastTaskId ? (row.lastTaskNumber != null ? '#' + row.lastTaskNumber : row.lastTaskId) : t('noticeUnknown')),
-								h('th', { scope: 'row' }, row.number != null ? '#' + row.number : row.taskId),
+								h('td', null, row.lastTaskId ? h('button',{type:'button',className:'at-tasklink',onClick:e=>onTask(row.lastTaskId,e)},row.lastTaskNumber != null ? '#' + row.lastTaskNumber : row.lastTaskId) : t('noticeUnknown')),
+								h('th', { scope: 'row' }, h('button',{type:'button',className:'at-tasklink',onClick:e=>onTask(row.taskId,e)},row.number != null ? '#' + row.number : row.taskId)),
 								h('td', null, t('notice_' + row.reason), row.unblockedBy ? h('small', null, tf(t, 'noticeReleased', { n: row.unblockedNumber ?? row.unblockedBy })) : row.dependenciesDone === false ? h('small', null, t('noticeBlocked')) : null),
 								h('td', null, row.firstAction?.action ?? t('noticeUnknown')), h('td', null, minutes(row.firstAction ? row.firstAction.at - row.at : null)))))))) : null,
 					h('details', { key: period, className: 'at-quality-details' },
@@ -3592,7 +3708,7 @@ window.__ModuleLoader__.load({
 						stats.rows.length ? h('div', { className: 'at-quality-scroll' }, h('table', null,
 							h('thead', null, h('tr', null, ['qualityTask','qualityInput','qualityOutput','qualityWait','qualityRework'].map(k => h('th', { key: k, scope: 'col' }, t(k))))),
 							h('tbody', null, stats.rows.slice(0, limit).map(row => h('tr', { key: row.id },
-								h('th', { scope: 'row' }, (row.number == null ? '' : '#' + row.number + ' ') + row.title,
+								h('th', { scope: 'row' }, h('button',{type:'button',className:'at-tasklink',onClick:e=>onTask(row.id,e)},(row.number == null ? '' : '#' + row.number + ' ') + row.title),
 									row.missingSteps ? h('small', null, tf(t, 'qualityPartial', { n: row.missingSteps })) : null),
 								h('td', null, numeric(row.input)), h('td', null, numeric(row.output)), h('td', null, minutes(row.firstWaitMs)), h('td', null, row.submissions ? Math.round(100 * row.returns / row.submissions) + '% (' + row.returns + '/' + row.submissions + ')' : '—')))))) : null,
 						stats.rows.length > limit ? h('button', { className: 'at-qmore', type: 'button', onClick: () => setLimit(n => n + 20) }, t('qualityMore')) : null))
@@ -3606,6 +3722,7 @@ window.__ModuleLoader__.load({
 				{ key: 'cycle', label: 'overviewCycle', value: overview.medianMinutes === null ? '—' : tf(t, 'overviewMinutes', { minutes: overview.medianMinutes }), samples: overview.cycleSamples },
 				{ key: 'attention', label: 'overviewAttention', value: quadrants.q1.count, onClick: () => onViewAll('q1') },
 			];
+			for (const metric of metrics) if (overview.metricTasks?.[metric.key]) metric.onClick = () => onViewAll(metric.key);
 			const flow = [['pending', counts.todo], ['in_progress', counts.in_progress], ['pending_acceptance', counts.pending_acceptance], ['done', counts.done]];
 			const members = new Map(agents.map((agent) => [agent.id, agent]));
 			const peak = Math.max(1, ...overview.collaboration.flatMap((row) => row.daily));
@@ -3629,7 +3746,7 @@ window.__ModuleLoader__.load({
 						if (!agent) return null;
 						const skills = (agent.skills ?? []).join('、');
 						return h('button', { key: agent.id, type: 'button', className: 'at-overview-tile', onClick: () => onAgent(agent) },
-							h('span', { className: 'at-overview-cardtitle' }, agent.name),
+							h('span', { className: 'at-overview-cardtitle' }, h(Avatar,{name:agent.name,size:20}), ' ', agent.name),
 							agent.role && agent.role !== agent.name ? h('span', { className: 'at-overview-caption' }, agent.role) : null,
 							h('span', { className: 'at-overview-caption at-overview-memberstats' },
 								h('span', null, tf(t, 'overviewActive', { n: row.active })), h('span', null, tf(t, 'overviewDelivered', { n: row.deliveries })), h('span', null, tf(t, 'overviewReviewed', { n: row.reviews }))),
@@ -3674,7 +3791,7 @@ window.__ModuleLoader__.load({
 						h('span', null, mood),
 						h('span', null, tf(t, 'overviewAsOf', { time: fmtTime(quadrants.generatedAt) }))),
 					overview && counts ? h(ProjectOverview, { t, overview, counts, quadrants, tasks, agents, onViewAll, onTask, onAgent }) : null,
-					projectId ? h(DeliveryQuality, { key: projectId, t, projectId }) : null,
+					projectId ? h(DeliveryQuality, { key: projectId, t, projectId, onTask:(taskId,e)=>onItem({taskId},e), onSample:ids=>onViewAll('sample',ids) }) : null,
 					h('h2', { className: 'at-overview-heading' }, t('overviewAttentionTitle')),
 					h('div', { className: 'at-quadrants' }, QUADRANTS.map((quadrant) => {
 						const block = quadrants[quadrant.key] ?? { count: 0, items: [] };
@@ -4688,14 +4805,15 @@ window.__ModuleLoader__.load({
 			const [taskEventsData, setTaskEventsData] = React.useState(null);
 			const riskSeqRef = React.useRef(0);
 			// R-18 任务事件历史（只读）。
-			function openTaskEvents(taskId) {
+			function openTaskEvents(taskId, focus = 'timeline') {
+				const seq = ++historyRequest.current;
 				fetch(`/ai-team/api/projects/${encodeURIComponent(projectId || '')}/tasks/${encodeURIComponent(taskId)}/events`, { headers: { accept: 'application/json' } })
 					.then(async (response) => {
 						const payload = await response.json().catch(() => null);
 						if (!response.ok) throw new Error(payload?.error?.message ?? ('HTTP ' + response.status));
-						setTaskEventsData({ taskId, events: payload.events ?? [] });
+						if(seq===historyRequest.current) setTaskEventsData({ projectId,taskId,focus, events: payload.events ?? [] });
 					})
-					.catch(() => setTaskEventsData(null));
+					.catch(() => { if(seq===historyRequest.current) setTaskEventsData({projectId,taskId,error:true}); });
 			}
 			// R-09 待验收跨项目队列。
 			const [pendingRows, setPendingRows] = React.useState(null);
@@ -4972,7 +5090,7 @@ window.__ModuleLoader__.load({
 
 			React.useEffect(() => {
 				if (!threadOpen) return;
-				const node = replyRef.current ?? rightRef.current;
+				const node = rightRef.current;
 				if (node && typeof node.focus === 'function') node.focus({ preventScroll: true });
 			}, [threadOpen, selected]);
 
@@ -5042,6 +5160,9 @@ window.__ModuleLoader__.load({
 				return () => window.removeEventListener('keydown', onKey);
 			}, []);
 
+			const historyRequest = React.useRef(0);
+			const predictionUsed = React.useRef(null);
+			const [centerFilter,setCenterFilter] = React.useState(null);
 			if (phase === 'error' && !data) {
 				return h('div', { className: 'at-root', role: 'alert' },
 					h('div', { className: 'at-empty' },
@@ -5251,7 +5372,9 @@ window.__ModuleLoader__.load({
 				}
 				say(t('quadrantMissing'));
 			}
-			function viewQuadrant(key) {
+			function viewQuadrant(key, sample) {
+				const ids = key === 'sample' ? sample : data.overview?.metricTasks?.[key];
+				if (ids) { setCenterFilter({projectId,ids}); setTab('center'); return; }
 				setBoardFilter(key);
 				setTab('board');
 				setNote('');
@@ -5517,6 +5640,7 @@ window.__ModuleLoader__.load({
 				}
 			}
 			function selectTab(next) {
+				if (next !== tab && threadOpen) { setThreadOpen(false); setConverting(false); }
 				setTab(next);
 				setNote('');
 			}
@@ -6176,7 +6300,9 @@ window.__ModuleLoader__.load({
 						setQaChecklistText('');
 					} else {
 						const blocks = pendingFiles.filter((item) => item.status === 'ready').map((item) => item.block);
-						await runCommand('stream.post', { body: text, ...(blocks.length > 0 ? { attachments: blocks } : {}) });
+						const feedback = predictionUsed.current;
+						await runCommand('stream.post', { body: text, ...(feedback?.predictionId === data.nextInput?.id ? feedback : {}), ...(blocks.length > 0 ? { attachments: blocks } : {}) });
+						predictionUsed.current = null;
 						for (const item of pendingFiles) if (item.preview && typeof URL?.revokeObjectURL === 'function') URL.revokeObjectURL(item.preview);
 						setPendingFiles([]);
 					}
@@ -6205,6 +6331,8 @@ window.__ModuleLoader__.load({
 					const result = await runCommand('thread.post', {
 						taskId: selectedTask.id,
 						baseSeq: replyBase ?? threadHead ?? 0,
+						requestTeam: true,
+						...(taskEventsData?.projectId===projectId && taskEventsData.taskId===selectedTask.id && taskEventsData.active ? {refs:[taskEventsData.active.id]} : {}),
 						body: text,
 					});
 					setReply('');
@@ -6537,6 +6665,16 @@ window.__ModuleLoader__.load({
 						onOpenChat: (agent) => { void openAgentChat(agent); },
 						onOpenProfile: openProfile,
 					})
+				: tab === 'center' ? h(TaskCenter, { key:projectId, t, tasks, selectedId:threadOpen ? selected : null, onOpen:(task,event,history)=>{ openTask(task,event); if(history) openTaskEvents(task.id,'evidence'); },
+					initialIds:centerFilter?.projectId === projectId ? centerFilter.ids : null, onClear:()=>setCenterFilter(null),
+					onMember:id=>{const member=data.agents.find(a=>a.id===id); if(member) openMemberView(member); else setCenterFilter({projectId,ids:tasks.filter(x=>x.assigneeId===id).map(x=>x.id)});},
+					onSend:async body=>{
+						try { await runCommand('stream.post',{body}); }
+						catch(error){ say(tf(t,'sendFailed',{message:error.message})); return false; }
+						setTab('main');
+						void reloadData().catch(error=>say(error.message));
+						return true;
+					} })
 				: tab === 'board'
 					? h(Board, {
 						t,
@@ -6659,6 +6797,7 @@ window.__ModuleLoader__.load({
 									tabIndex: tab === 'board' ? 0 : -1,
 									onClick: () => selectTab('board'),
 								}, t('boardTab'), h('span', { className: 'at-tabcount' }, boardTaskCount)),
+								h('button', {className:cx('at-tab',tab==='center' && 'at-on'),type:'button',role:'tab',id:'at-tab-center','data-tab':'center','aria-selected':tab==='center','aria-controls':'at-panel-center',tabIndex:tab==='center'?0:-1,onClick:()=>{setCenterFilter(null);selectTab('center');}},t('centerTab')),
 								h('button', {
 									className: cx('at-tab', tab === 'situation' && 'at-on'),
 									type: 'button',
@@ -6679,7 +6818,7 @@ window.__ModuleLoader__.load({
 							h('div', { className: 'at-note', role: 'status' },
 								h('span', { className: 'at-notetext' }, note),
 								h('button', { className: 'at-noteclose', type: 'button', 'aria-label': t('dismiss'), title: t('dismiss'), onClick: () => setNote('') }, h(Ico, { name: 'close', size: 12 })))) : null,
-						body,
+						h('div', {className:'at-taskstage'}, body,
 						scope === 'project' && tab === 'main' && !memberViewAgent ? h(Composer, {
 							t,
 							mode,
@@ -6694,6 +6833,8 @@ window.__ModuleLoader__.load({
 							onDefinition: setTaskDefinition,
 							onQaChecklist: setQaChecklistText,
 							onMode: blueprintProgress ? null : setMode,
+							prediction: data.nextInput,
+							onPrediction: (p,adopted)=>{ predictionUsed.current={predictionId:p.id,predictionAdopted:adopted}; },
 							onDraft: setDraft,
 							onSend: send,
 							inputRef: composerInputRef,
@@ -6701,8 +6842,8 @@ window.__ModuleLoader__.load({
 							attachments: pendingFiles,
 							onAttach: attachFiles,
 							onRemoveAttachment: removeAttachment,
-						}) : null),
-					threadOpen && selectedTask ? h(ThreadPanel, {
+						}) : null,
+					threadOpen && selectedTask ? h('div', {className:'at-detail-layer'}, h(ThreadPanel, {
 						t,
 						task: selectedTask,
 						thread,
@@ -6737,9 +6878,14 @@ window.__ModuleLoader__.load({
 						actions,
 						panelRef: rightRef,
 						replyRef,
-						taskEventsData,
+						taskEventsData: taskEventsData?.projectId === projectId ? {...taskEventsData,openRelated:openTaskById,numbers:Object.fromEntries(tasks.map(task=>[task.id,task.number])),
+							onRecord:(record,open)=>setTaskEventsData(previous=>{
+								if(previous?.taskId!==selectedTask.id || !previous.events?.includes(record)) return previous;
+								if(!open && previous.active?.id!==record.id) return previous;
+								return {...previous,active:open?{id:record.id,seq:record.seq}:null};
+							})} : null,
 						onLoadEvents: openTaskEvents,
-					}) : null,
+					})) : null)),
 					addOpen ? h(ModalBack, { onClose: () => setAddOpen(false) },
 						h('form', {
 							className: 'at-modal at-modal-wide',

@@ -37,7 +37,7 @@ test('client wiring: paste, drop and picker upload to the plugin endpoint; send 
 	assert.match(source, /onDrop: \(event\) => \{ setDragging\(false\); if \(!discuss\) return; event\.preventDefault\(\); attach\(event\.dataTransfer\?\.files\); \}/);
 	assert.match(source, /h\('input', \{ ref: fileRef, type: 'file', multiple: true, hidden: true,/);
 	assert.match(source, /fetch\('\/ai-team\/api\/attachments\?' \+ query\.toString\(\), \{ method: 'POST', headers: \{ 'content-type': 'application\/octet-stream' \}, body: file \}\)/);
-	assert.match(source, /await runCommand\('stream\.post', \{ body: text, \.\.\.\(blocks\.length > 0 \? \{ attachments: blocks \} : \{\}\) \}\);/);
+	assert.match(source, /await runCommand\('stream\.post', \{ body: text,[^\n]*\.\.\.\(blocks\.length > 0 \? \{ attachments: blocks \} : \{\}\) \}\);/);
 	assert.match(source, /pendingFiles\.some\(\(item\) => item\.status === 'uploading'\)\) \{ say\(t\('attachUploading'\)\); return; \}/);
 	assert.match(source, /h\(MessageAttachments, \{ item \}\)/);
 	assert.match(source, /'\/ai-team\/api\/attachments\/content\?' \+ new URLSearchParams\(\{ project: item\.projectId \?\? '', seq: String\(item\.seq\), index: String\(index\) \}\)/);
