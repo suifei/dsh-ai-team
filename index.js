@@ -3337,8 +3337,12 @@ export function apply(ctx, config = {}) {
 						if (runtime === null || runtime === undefined) return send(res, { error: { code: 'NOT_FOUND', message: 'project not found' } }, 404);
 						const events = taskHistory(runtime.ledger.events, runtime.service.state, taskId);
 						if (!events) return send(res, {error:{code:'NOT_FOUND', message:'task not found'}}, 404);
+						const usage = await readDeliveryUsage(serviceOf(ctx, 'sessionPersistence'), runtime.ledger.events);
+						const runs = usage.turns.filter(turn=>turn.taskId===taskId || turn.taskIds?.includes(taskId));
+						const actions = [...(usage.actionsBySession ?? [])].flatMap(([sessionId,items]) =>
+							items.filter(item=>item.taskId===taskId).map(item=>({...item,sessionId})));
 						diag.append({ev:'task.history.read', projectId:runtime.id, taskId, events:events.length});
-						return send(res, {ok:true, taskId, events});
+						return send(res, {ok:true, taskId, events, runs, actions, incompleteSessions:!usage.available || Boolean(usage.failed || usage.missing)});
 					}
 					if (req.method === 'GET' && url.pathname === '/ai-team/api/health') {						const head = booted.ledger.head;
 						return send(res, {
