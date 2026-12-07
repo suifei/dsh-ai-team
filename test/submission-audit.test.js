@@ -94,7 +94,7 @@ test('missing, oversized or linked delivery reports cannot provide a valid recei
 	for(const f of ['../outside.md','.git/config','C:/report','/root/file']) assert.throws(()=>validateClaims({reports:[f]}));
 });
 
-test('submit through the team tool records discrepancies and prevents acceptance until a fresh corrected submission', async t => {
+test('submit rejects inconsistent evidence before QA and retries the same revision after correction', async t => {
 	const { dir, base } = workspace(t);
 	const root = mkdtempSync(join(tmpdir(), 'dsh-audit-ledger-'));
 	t.after(() => rmSync(root, { force: true, recursive: true }));
@@ -120,37 +120,52 @@ test('submit through the team tool records discrepancies and prevents acceptance
 		mkdirSync(join(dir,'proof'));
 		writeFileSync(join(dir,'proof/report.md'),'独立复跑，exitCode=1。');
 		let res = await submit(2, { base, files: ['change.txt'], gates: [{ name: 'CLASS-CHECK', result: 'PASS' }], exitCode: 0 });
-		assert.equal(res.task.verification.issues.length, 3);
-		assert.deepEqual(res.task.verification.run.gates.find(g => g.name === 'DENOM-CHECK'), { name: 'DENOM-CHECK', actual: 'PASS' });
-		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 3 }, qa), /交单证据不一致/);
+		assert.equal(res.ok, false);
+		assert.match(res.error.message, /Git 未发现声明的改动/);
+		assert.match(res.error.message, /退出码声明 0/);
+		assert.match(res.error.message, /CLASS-CHECK/);
+		assert.equal(service.state.tasks[taskId].status, 'in_progress');
+		assert.equal(service.state.tasks[taskId].revision, 2);
+		const head = ledger.headSeq;
+		const again = await submit(2, { base, files: ['change.txt'], gates, exitCode: 1 });
+		assert.equal(again.ok, false);
+		assert.equal(ledger.headSeq, head);
+		res = await submit(2, { base, files: ['new.txt'], gates, exitCode: 1 });
+		assert.equal(res.ok, true);
 		at++;
 		await dispatch('task.request_changes', { taskId, expectedRevision: 3, note: '修订' }, qa);
 		const reportOnly = await tool.execute({ action: 'submit', taskId, expectedRevision: 4,
 			summary: '补交报告', evidence: ['REPORT=proof/report.md'] }, session);
-		assert.deepEqual(reportOnly.task.verification.expected.gates, res.task.verification.expected.gates);
-		assert.deepEqual(reportOnly.task.verification.expected.files, ['change.txt']);
-		assert.equal(reportOnly.task.verification.expected.exitCode, 0);
-		assert.ok(reportOnly.task.verification.issues.some(issue => issue.includes('DSH 门禁运行记录')));
-		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 5, checks }, qa), /交单证据不一致/);
-		await dispatch('task.request_changes', { taskId, expectedRevision: 5, note: '重跑门禁' }, qa);
+		assert.equal(reportOnly.ok, false);
+		assert.match(reportOnly.error.message, /DSH 门禁运行记录/);
+		assert.equal(service.state.tasks[taskId].revision, 4);
 		events.push(...shellRun(dir, ++at, 'fresh'));
-		res = await submit(6, { base, files: ['new.txt'], gates, exitCode: 1 });
+		res = await submit(4, { base, files: ['new.txt'], gates, exitCode: 1 });
 		assert.deepEqual(res.task.verification.issues, []);
 		assert.equal(res.task.verification.run.callId, 'fresh');
 		assert.equal(res.task.verification.reports[0].file, 'proof/report.md');
 		writeFileSync(join(dir,'proof/report.md'),'独立复跑：DENOM-CHECK=FAIL，exitCode=0。');
-		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 7, checks }, qa), /交付正文已变化/);
+		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 5, checks }, qa), /交付正文已变化/);
 		writeFileSync(join(dir,'proof/report.md'),'独立复跑，exitCode=1。');
 		writeFileSync(join(dir, 'new.txt'), 'changed after submission\n');
-		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 7, checks }, qa), /文件实物已变化/);
+		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 5, checks }, qa), /文件实物已变化/);
 		rmSync(join(dir, 'new.txt'));
-		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 7 }, qa), /文件实物已变化/);
+		await assert.rejects(dispatch('task.accept', { taskId, expectedRevision: 5 }, qa), /文件实物已变化/);
 		writeFileSync(join(dir, 'new.txt'), 'new\n');
-		assert.equal((await dispatch('task.accept', { taskId, expectedRevision: 7, checks }, qa)).task.status, 'done');
+		assert.equal((await dispatch('task.accept', { taskId, expectedRevision: 5, checks }, qa)).task.status, 'done');
 	} finally { await ledger.close(); }
 	const replay = openLedger({ dir: root, projectId, fsync: false });
 	try { assert.equal(Object.values(replay.state.tasks)[0].verification.run.exitCode, 1); }
 	finally { await replay.close(); }
+});
+
+test('a report-only gate needs a settled process even when the printed result matches', async t => {
+	const { dir } = workspace(t);
+	const events = shellRun(dir, 23, 'shell', 'BUILD=PASS').filter(e => e.type !== 'job/settled');
+	const ctx = { workspace: dir, persistence: () => persistence(events), sessionId: 's1', since: 20, summary: 'BUILD=PASS' };
+	const result = await auditSubmission(undefined, ctx);
+	assert.deepEqual(result.run.gates, [{ name: 'BUILD', actual: 'PASS' }]);
+	assert.match(result.issues.join(' '), /进程退出码/);
 });
 
 test('no evidence is borrowed across sessions, runs, workspaces, inherited history or review rounds', async t => {
