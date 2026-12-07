@@ -515,6 +515,12 @@ window.__ModuleLoader__.load({
 			centerPreviousSubmission: '上一次提交（按时间关联）',
 			centerReference: '引用记录',
 			centerRecordDetail: '查看核对明细',
+			centerSent:'已交给团队，可在这里继续。', centerNew:'另起交办', centerReviewTarget:'请带上一个待审任务的编号，例如「#2 复验通过」。',
+			centerCheck:'请核对下列验收项，完成后输入「已逐项核对，复验通过」。', centerIrreversible:'这张任务含不可逆操作，请核对后在结论末尾写「确认不可逆操作」。',
+			centerReviewHint:'可输入「退回修改，」并说明原因，或输入「复验通过」。',
+			centerRuns:'执行会话',centerSharedRun:'多任务共同使用',centerSessionGap:'部分会话原始记录不可用。',
+			centerReviewChanged:'写这句话时任务版本变了。请先核对最新提交，再发送结论。',
+			centerAnswer:'直接输入选项，或用「答：」写自己的答案。',
 			eventHistoryEmpty: '该任务暂无关联事件。',
 			aliasTitle: '同人绑定',
 			aliasSourcePlaceholder: '另一个名字',
@@ -1083,6 +1089,12 @@ window.__ModuleLoader__.load({
 			centerPreviousSubmission: 'Previous submission (by time)',
 			centerReference: 'Referenced record',
 			centerRecordDetail: 'View record details',
+			centerSent:'Sent to the team. Continue here.', centerNew:'Start a new request', centerReviewTarget:'Include one task number awaiting review, e.g. “#2 review passed”.',
+			centerCheck:'Check the following criteria, then enter “all items verified, review passed”.', centerIrreversible:'After verifying, append “confirm irreversible action” to the verdict.',
+			centerReviewHint:'Enter “request changes,” followed by a reason, or “review passed”.',
+			centerRuns:'Execution sessions',centerSharedRun:'Shared by multiple tasks',centerSessionGap:'Some original session records are unavailable.',
+			centerReviewChanged:'The task changed while you were writing. Check the latest submission before sending your verdict.',
+			centerAnswer:'Enter an option, or start your own answer with “answer:”.',
 			eventHistoryEmpty: 'No events linked to this task yet.',
 			aliasTitle: 'Same-person binding',
 			aliasSourcePlaceholder: 'Other name',
@@ -2636,11 +2648,35 @@ window.__ModuleLoader__.load({
 				action ? h('button', { className: 'at-btn', type: 'button', onClick: action.onClick }, action.label) : null);
 		}
 
-		function TaskCenter({ t, tasks, selectedId, onOpen, onSend, onMember, initialIds, onClear }) {
+		function TaskCenter({ t, tasks, stream, decisions, onAnswer, selectedId, onOpen, onSend, onMember, initialIds, onClear }) {
 			const [query, setQuery] = React.useState('');
+			const [context, setContext] = React.useState(null);
+			const [receipt, setReceipt] = React.useState('');
+			const [answers, setAnswers] = React.useState(null);
 			const [busy, setBusy] = React.useState(false);
 			const sending = React.useRef(false);
+			const draftRevisions = React.useRef(null);
+			const draftDecision = React.useRef(null);
 			const text = query.trim().toLowerCase();
+			const scoped = context ? tasks.filter(task => context.ids.includes(task.id) || task.originRefs?.includes(context.event)) : [];
+			const numbered = [...text.matchAll(/[#＃](\d+)\b/g)].map(match => Number(match[1]));
+			const newRequest = /^(?:新任务|另起交办|new task)\s*[:：]/i.test(text);
+			const named = tasks.filter(task => numbered.length ? numbered.includes(Number(taskNo(task))) : task.title && text.includes(task.title.toLowerCase()));
+			const targets = newRequest ? [] : numbered.length ? named : scoped.length ? scoped : named;
+			const decision = decisions.find(item=>scoped.some(task=>task.id===item.ref?.taskId));
+			const questions = decision?.ref?.questions?.length ? decision.ref.questions : [{id:'q1',text:decision?.ref?.title}];
+			const prior = answers?.id===decision?.id ? answers?.values ?? [] : [];
+			const question = questions[prior.length];
+			const answer = decision && question && (/^(?:答|回答|answer)\s*[:：]\s*(.+)$/i.exec(query.trim())?.[1]
+				|| question.options?.find(option=>option===query.trim()));
+			const latest = context && [...(stream ?? [])].reverse().find(entry =>
+				entry.kind === 'milestone' && entry.seq > context.seq && ((context.event && entry.parentEventId===context.event)
+					|| entry.taskIds?.some(id => scoped.some(task => task.id === id))));
+			function open(task,event,history) {
+				setContext({ids:[task.id],seq:0});
+				setReceipt('');
+				onOpen(task,event,history);
+			}
 			function reviewLabel(task) {
 				if (task.status === 'done') return task.reviewRound > 1 ? 'centerRepassed' : 'centerPassed';
 				if (task.status === 'pending_acceptance') return task.reviewRound ? 'centerRecheck' : 'centerFirst';
@@ -2652,28 +2688,66 @@ window.__ModuleLoader__.load({
 			async function submit(event) {
 				event.preventDefault();
 				if (sending.current || !text) return;
-				if (rows.length === 1) { onOpen(rows[0], event); return; }
-				if (rows.length > 1) return;
+				if (!answer && rows.length === 1) { open(rows[0], event); return; }
+				if (!answer && rows.length > 1) return;
 				sending.current = true;
 				setBusy(true);
-				try { if (await onSend(query.trim())) setQuery(''); }
+				try {
+					if (answer) {
+						const values = [...prior,{id:question.id,value:answer}];
+						if (draftDecision.current!==decision.id) throw new Error(t('centerAnswer')+' '+question.text);
+						if (values.length===questions.length) {
+							await onAnswer(decision.id,values);
+							setAnswers(null);
+							setReceipt(t('decisionSubmitted'));
+						} else setAnswers({id:decision.id,values});
+						setQuery('');
+						draftRevisions.current=null;
+						return;
+					}
+					if (!newRequest && numbered.some(n=>!named.some(task=>Number(taskNo(task))===n))) throw new Error(t('quadrantMissing'));
+					const result = await onSend(query.trim(), targets, newRequest ? null : context?.event,draftRevisions.current);
+					if (result) {
+						setContext({ids:targets.map(task=>task.id), event:result.event?.id, seq:result.event?.seq ?? 0});
+						setReceipt(result.message || t('centerSent'));
+						setQuery('');
+						draftRevisions.current=null;
+					}
+				} catch (error) {
+					setReceipt(error.message);
+					draftDecision.current=decision?.id;
+					draftRevisions.current = new Map(tasks.map(task=>[task.id,task.revision]));
+				}
 				finally { sending.current = false; setBusy(false); }
 			}
 			return h('div', { className:'at-boardwrap at-taskcenter', role:'tabpanel', id:'at-panel-center', 'aria-labelledby':'at-tab-center' },
 				h('form', { className:'at-centerinput', onSubmit:submit },
-					h('input', { value:query, disabled:busy, 'aria-label':t('centerInput'), placeholder:t('centerInput'), onChange:e=>setQuery(e.target.value) }),
-					rows.length > 1 ? null : h('button', { type:'submit', className:'at-btn', disabled:busy || !text }, t(rows.length ? 'centerFind' : 'send'))),
+					h('input', { value:query, disabled:busy, 'aria-label':t('centerInput'), placeholder:t('centerInput'), onChange:e=>{
+						if (!e.target.value) draftRevisions.current=null;
+						else if (!draftRevisions.current) {
+							draftRevisions.current=new Map(tasks.map(task=>[task.id,task.revision]));
+							draftDecision.current=decision?.id;
+						}
+						setQuery(e.target.value);
+					} }),
+					rows.length > 1 && !answer ? null : h('button', { type:'submit', className:'at-btn', disabled:busy || !text }, t(rows.length && !answer ? 'centerFind' : 'send'))),
+				context || receipt ? h('div',{className:'at-filternote',role:'status'},
+					scoped.map(task=>h('button',{key:task.id,type:'button',className:'at-tasklink',onClick:e=>open(task,e)},'#'+taskNo(task)+' '+task.title+' · '+t(statusMeta(task.status).label))),
+					receipt, latest?.body ? h('p',null,latest.body) : null,
+					decision && question ? h('p',null,question.text,' ',(question.options??[]).join(' / '),' ',t('centerAnswer')) : null,
+					scoped.length === 1 && scoped[0].status === 'pending_acceptance' ? h('p',null,t('centerReviewHint'),' ',(scoped[0].qaChecklist??[]).join(' · ')) : null,
+					context ? h('button',{type:'button',className:'at-btn at-btn-quiet',onClick:()=>{setContext(null);setReceipt('');}},t('centerNew')) : null) : null,
 				initialIds ? h('button',{type:'button',className:'at-tasklink',onClick:onClear},t('filterClear')) : null,
 				h('table', { className:'at-centertable' },
 					h('thead', null, h('tr', null, ['taskDetail','centerAgent','centerProgress','centerReview','centerEvidence'].map(k=>h('th',{key:k,scope:'col'},t(k))))),
 					h('tbody', null, rows.map(task => {
 						const review = reviewLabel(task);
 						const current = task.id === selectedId;
-						return h('tr',{key:task.id,'data-current':current || undefined},h('td',null,h('button',{type:'button',className:'at-tasklink','aria-expanded':current,'aria-controls':current ? 'at-task-inspector' : undefined,onClick:e=>onOpen(task,e)},'#'+taskNo(task)+' '+task.title)),
+						return h('tr',{key:task.id,'data-current':current || undefined},h('td',null,h('button',{type:'button',className:'at-tasklink','aria-expanded':current,'aria-controls':current ? 'at-task-inspector' : undefined,onClick:e=>open(task,e)},'#'+taskNo(task)+' '+task.title)),
 							h('td',{'data-label':t('centerAgent')},task.assignee ? h('button',{type:'button',className:'at-tasklink',onClick:()=>onMember(task.assigneeId)},h(Avatar,{name:task.assignee,size:20,human:task.assigneeId==='mem_human'}),' ',task.assignee) : '—'),
 							h('td',{'data-label':t('centerProgress')},h(StatusPill,{t,status:task.status})),
 							h('td',{'data-label':t('centerReview')},review ? t(review) : '—'),
-							h('td',{'data-label':t('centerEvidence')},h('button',{type:'button',className:'at-tasklink',onClick:e=>onOpen(task,e,true)},String(task.evidenceCount ?? 0))));
+							h('td',{'data-label':t('centerEvidence')},h('button',{type:'button',className:'at-tasklink',onClick:e=>open(task,e,true)},String(task.evidenceCount ?? 0))));
 					}))),!rows.length ? h('p',{className:'at-filternote'},t(text?'centerDispatchHint':'emptyBoardTitle')) : null);
 		}
 		function BoardColumn({ t, status, items, tasks, selected, follows, doneOpen, onToggleDone, onOpen, onToggleFollow }) {
@@ -3315,12 +3389,21 @@ window.__ModuleLoader__.load({
 				t('centerRelated')+' #'+(history.numbers[id]??id));
 			const renderEvidence = (item,index) => h('div',{key:index,className:'at-kv'},
 				item.url ? h('a',{href:item.url,target:'_blank',rel:'noopener noreferrer'},item.label) : h('span',null,item.label),
-				/^https?:\/\//i.test(item.ref) ? h('a',{href:item.ref,target:'_blank',rel:'noopener noreferrer'},item.ref) : h('code',null,item.ref),
+				/^https?:\/\//i.test(item.ref) ? h('a',{href:item.ref,target:'_blank',rel:'noopener noreferrer'},item.ref) :
+					history.numbers[item.ref] ? relation(item.ref) :
+					history.events.some(row=>row.id===item.ref) ? h('button',{type:'button',className:'at-tasklink',onClick:()=>{setFilter('timeline');setTarget(item.ref);}},t('centerReference')) : h('code',null,item.ref),
 				(item.taskIds??[]).filter(id=>id!==task.id).map(relation));
 			const shown = history.events.filter(event=>filter==='timeline' || (filter==='evidence' ? event.evidence?.length :
 				event.type.startsWith('review/') || ['task/changes-requested','task/accepted'].includes(event.type)));
+			const sessions = new Set([...(history.runs??[]),...(history.actions??[])].map(row=>row.sessionId));
 			return h('details', {className:'at-events',open:true,ref:root},
 				h('summary',{className:'at-actiontitle'},t('eventHistoryTitle')+' · '+history.events.length),
+				filter==='timeline' && sessions.size ? h('details',null,h('summary',null,t('centerRuns')+' · '+sessions.size),
+					[...sessions].map(id=>h('div',{key:id},
+						h('button',{type:'button',className:'at-tasklink',onClick:()=>history.openSession(id)},t('centerRuns')+' '+id),
+						(history.actions??[]).filter(row=>row.sessionId===id).map((row,i)=>h('p',{key:i},fmtTime(row.at)+' · '+row.action)),
+						(history.runs??[]).filter(row=>row.sessionId===id && row.taskRefCount>1).map((row,i)=>h('p',{key:i},fmtTime(row.at)+' · '+t('centerSharedRun')))))) : null,
+				filter==='timeline' && history.incompleteSessions ? h('p',null,t('centerSessionGap')) : null,
 				h('div',{className:'at-actionrow'},[['timeline','eventHistoryTitle'],['evidence','centerEvidence'],['reviews','centerReview']].map(([key,label])=>
 					h('button',{key,type:'button',className:'at-btn at-btn-quiet','aria-pressed':key===filter,onClick:()=>setFilter(key)},t(label)))),
 				shown.length===0 ? h('p',null,'—') : null,
@@ -3335,8 +3418,8 @@ window.__ModuleLoader__.load({
 							const record = history.events.find(row => row.id === id);
 							return record ? h('button',{key:id,type:'button',className:'at-tasklink',onClick:()=>{setFilter('timeline');setTarget(id);}},t('centerReference')+' #'+record.seq) : null;
 						}),
-						event.verification || event.questions || event.decision ? h('details', null,
-							h('summary',null,t('centerRecordDetail')), h('pre',null,JSON.stringify({verification:event.verification,questions:event.questions,decision:event.decision},null,2))) : null,
+						event.verification || event.questions || event.decision || event.qaChecks ? h('details', null,
+							h('summary',null,t('centerRecordDetail')), h('pre',null,JSON.stringify({verification:event.verification,questions:event.questions,decision:event.decision,qaChecks:event.qaChecks},null,2))) : null,
 						submitted ? h('button',{type:'button',className:'at-tasklink',onClick:()=>{setFilter('timeline');setTarget(submitted.id);}},t(event.submissionInferred?'centerPreviousSubmission':'notifyTaskSubmitted')+' #'+submitted.seq) : null,
 						(event.evidence??[]).map(renderEvidence));
 				}));
@@ -4811,7 +4894,8 @@ window.__ModuleLoader__.load({
 					.then(async (response) => {
 						const payload = await response.json().catch(() => null);
 						if (!response.ok) throw new Error(payload?.error?.message ?? ('HTTP ' + response.status));
-						if(seq===historyRequest.current) setTaskEventsData({ projectId,taskId,focus, events: payload.events ?? [] });
+						if(seq===historyRequest.current) setTaskEventsData({ projectId,taskId,focus, events:payload.events??[],
+							runs:payload.runs??[],actions:payload.actions??[],incompleteSessions:payload.incompleteSessions });
 					})
 					.catch(() => { if(seq===historyRequest.current) setTaskEventsData({projectId,taskId,error:true}); });
 			}
@@ -6665,15 +6749,35 @@ window.__ModuleLoader__.load({
 						onOpenChat: (agent) => { void openAgentChat(agent); },
 						onOpenProfile: openProfile,
 					})
-				: tab === 'center' ? h(TaskCenter, { key:projectId, t, tasks, selectedId:threadOpen ? selected : null, onOpen:(task,event,history)=>{ openTask(task,event); if(history) openTaskEvents(task.id,'evidence'); },
+				: tab === 'center' ? h(TaskCenter, { key:projectId, t, tasks, stream:data.stream, selectedId:threadOpen ? selected : null, onOpen:(task,event,history)=>{ openTask(task,event); openTaskEvents(task.id,history?'evidence':'timeline'); },
+					decisions:inboxItems.filter(item=>item.requiresDecision && ['read','unread'].includes(item.state) && (!item.projectId || item.projectId===projectId)),
+					onAnswer:async (itemId,answers)=>{await runCommand('decision.answer',{itemId,answers});await reloadData();},
 					initialIds:centerFilter?.projectId === projectId ? centerFilter.ids : null, onClear:()=>setCenterFilter(null),
 					onMember:id=>{const member=data.agents.find(a=>a.id===id); if(member) openMemberView(member); else setCenterFilter({projectId,ids:tasks.filter(x=>x.assigneeId===id).map(x=>x.id)});},
-					onSend:async body=>{
-						try { await runCommand('stream.post',{body}); }
-						catch(error){ say(tf(t,'sendFailed',{message:error.message})); return false; }
-						setTab('main');
+					onSend:async (body,targets,parentEventId,draftRevisions)=>{
+						const taskIds = targets.map(task=>task.id);
+						const verdict = body.replace(/^[#＃]\d+\s*/,'').trim();
+						const changes = /^(?:请?退回修改|request changes)\s*[,，:：]\s*\S/i.test(verdict);
+						const accept = /^(?:(已逐项核对|all items verified)[,， ]+)?(?:复验通过|验收通过|review passed)(?:[,， ]+(确认不可逆操作|confirm irreversible action))?[。.!！]?$/i.exec(verdict);
+						let result;
+						if (changes || accept) {
+							const task = targets.length === 1 && targets[0];
+							if (!task || task.status !== 'pending_acceptance') throw new Error(t('centerReviewTarget'));
+							if (draftRevisions?.get(task.id)!==task.revision) throw new Error(t('centerReviewChanged'));
+							if (accept && task.qaChecklist?.length && !accept[1]) throw new Error(t('centerCheck')+' '+task.qaChecklist.join(' · '));
+							if (accept && task.irreversible && !accept[2]) throw new Error(t('centerIrreversible'));
+							const review = {taskId:task.id,expectedRevision:task.revision,note:body};
+							if (accept) {
+								review.confirmed = Boolean(accept[2]);
+								review.checks = (task.qaChecklist ?? []).map(item=>({item,passed:true}));
+							}
+							result = await runCommand(accept?'task.accept':'task.request_changes',review);
+							result.message = tf(t,accept?'acceptDone':'changesDone',{n:taskNo(task)});
+						} else {
+							result = await runCommand('stream.post',{body,taskIds,...(parentEventId?{parentEventId}:{})});
+						}
 						void reloadData().catch(error=>say(error.message));
-						return true;
+						return result;
 					} })
 				: tab === 'board'
 					? h(Board, {
@@ -6879,6 +6983,10 @@ window.__ModuleLoader__.load({
 						panelRef: rightRef,
 						replyRef,
 						taskEventsData: taskEventsData?.projectId === projectId ? {...taskEventsData,openRelated:openTaskById,numbers:Object.fromEntries(tasks.map(task=>[task.id,task.number])),
+							openSession:id=>{
+								const service = ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace;
+								if (service?.openSession) service.openSession(id); else say(t('agentChatUnavailable'));
+							},
 							onRecord:(record,open)=>setTaskEventsData(previous=>{
 								if(previous?.taskId!==selectedTask.id || !previous.events?.includes(record)) return previous;
 								if(!open && previous.active?.id!==record.id) return previous;

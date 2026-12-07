@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { captureArtifacts, readAttachment } from '../lib/host/attachment-routes.js';
+import { captureArtifacts, evidenceFileNames, readAttachment } from '../lib/host/attachment-routes.js';
 import { taskHistory } from '../lib/host/task-history.js';
 import { predictionAnchor, predictInput, projectRules } from '../lib/host/next-input.js';
 import { planWakes } from '../lib/host/waker.js';
@@ -21,6 +21,8 @@ test('source, batch-created task, immutable submissions, their reviewers and sha
 		readFileStream(ref) { return files.get(ref.attachmentId); },
 	};
 	await writeFile(join(dir,'report.txt'),'first');
+	assert.deepEqual(await evidenceFileNames(['design discussion','https://example.org','../report.txt','report.txt'],dir),['report.txt']);
+	assert.deepEqual(await evidenceFileNames([{kind:'text',value:'report.txt'}],dir),['report.txt']);
 	const first = await captureArtifacts(['report.txt'],dir,store);
 	await writeFile(join(dir,'report.txt'),'second');
 	const second = await captureArtifacts(['report.txt'],dir,store);
@@ -64,6 +66,9 @@ test('prediction uses project guidance, a completed agent response and prior use
 	let output='请核对两轮结果。';
 	const llm={async *stream(request){
 		assert.equal(request.tools,undefined);
+		if (request.messages[0].content[0].text.includes('exact span')) {
+			yield {type:'text-delta',text:'两轮结果存在差异'};yield {type:'finish',reason:{kind:'stop'}};return;
+		}
 		assert.match(request.messages[1].content[0].text,/AGENTS.md:1/);
 		assert.match(request.messages[1].content[0].text,/以后用中文/);
 		yield {type:'text-delta',text:output};yield {type:'finish',reason:{kind:'stop'}};
@@ -79,4 +84,60 @@ test('only an explicit human question can wake the owner on a closed task',()=>{
 	const event={seq:5,type:'thread/posted',actor:{kind:'human'},projectId:'p',payload:{taskId:'t',authorId:'h',requestTeam:true}};
 	assert.deepEqual(planWakes(state,{event},{},{projectId:'p'}).map(w=>w.reason),['task_question']);
 	assert.deepEqual(planWakes(state,{event:{...event,actor:{kind:'agent'}}},{},{projectId:'p'}),[]);
+});
+
+test('task history follows cited messages in both directions without attaching unrelated activity',()=>{
+	const state={tasks:{a:{},b:{}},members:{},inbox:{}};
+	const events=[
+		['brief','stream/posted',{body:'original attachment',attachments:[{type:'file',attachment:{name:'design.txt',attachmentId:'file'}}]}],
+		['clarify','stream/posted',{parentEventId:'brief',body:'clarification'}],
+		['review','thread/posted',{taskId:'a',refs:['clarify'],body:'see clarification'}],
+		['reply','stream/posted',{parentEventId:'review',body:'follow-up'}],
+		['inbox','inbox/item-created',{item:{id:'i',ref:{taskId:'a',title:'Choose a title'}}}],
+		['other','thread/posted',{taskId:'b',refs:['brief'],body:'another card'}],
+		['free','stream/posted',{body:'project announcement'}],
+	].map(([id,type,payload],i)=>({id,type,payload,seq:i+1,projectId:'p'}));
+	const rows=taskHistory(events,state,'a');
+	assert.deepEqual(rows.map(row=>row.id),['brief','clarify','review','reply','inbox']);
+	assert.ok(rows[0].evidence[0].url.includes('seq=1'));
+	assert.deepEqual(rows[3].refs,['review']);
+	assert.equal(rows.at(-1).text,'Choose a title');
+});
+
+test('a scoped follow-up wakes the owner on the existing task and carries its original ledger ID',()=>{
+	const state={projects:{p:{id:'p',ownerMemberId:'m'}},members:{m:{id:'m',kind:'agent',status:'idle'}},tasks:{t:{id:'t',status:'pending_acceptance'}}};
+	const event={id:'event1',seq:8,type:'stream/posted',projectId:'p',payload:{kind:'human_message',body:'为什么退回？',taskIds:['t']}};
+	const [wake]=planWakes(state,{event},{},{projectId:'p'});
+	assert.equal(wake.taskId,'t');
+	assert.match(wake.prompt,/沿用原卡/);
+	assert.match(wake.prompt,/event1/);
+});
+
+test('retrieves nested project rules and older relevant human corrections with their source',async t=>{
+	const dir=await mkdtemp(join(tmpdir(),'ai-team-rules-'));
+	t.after(()=>rm(dir,{recursive:true,force:true}));
+	await mkdir(join(dir,'pkg'),{recursive:true});
+	await writeFile(join(dir,'pkg','AGENTS.md'),'Use cedar for the mosaic checks.');
+	const anchor={kind:'milestone',body:'Which mosaic check applies to pkg/demo.py?',taskIds:['t']};
+	const state={projects:{p:{workspacePath:dir}},tasks:{t:{title:'mosaic'}},stream:[anchor]};
+	const events=Array.from({length:14},(_,i)=>({id:'event'+i,type:'stream/posted',payload:{
+		kind:'human_message',body:i?'以后使用第'+i+'份清单':'Always run mosaic offline.'}}));
+	const llm={async *stream({messages}){
+		const data=JSON.parse(messages[1].content[0].text);
+		assert.ok(data.rules.some(rule=>rule.source==='pkg/AGENTS.md:1' && rule.value.includes('cedar')));
+		assert.equal(data.corrections[0].source,'event0');
+		yield {type:'text-delta',text:'Run cedar offline.'};yield {type:'finish',reason:{kind:'stop'}};
+	}};
+	assert.equal(await predictInput({anchor,llm,runtime:{id:'p',service:{state},ledger:{events}}}),'Run cedar offline.');
+});
+
+test('project documentation alone cannot turn a generic update into a user instruction',async()=>{
+	const anchor={kind:'milestone',body:'Progress update received.'};
+	const state={projects:{p:{}},tasks:{},stream:[anchor]};
+	const outputs=['Run all tests.','NONE'];
+	const llm={async *stream(){
+		yield {type:'text-delta',text:outputs.shift()};yield {type:'finish',reason:{kind:'stop'}};
+	}};
+	assert.equal(await predictInput({llm,anchor,runtime:{id:'p',service:{state},ledger:{events:[]}}}),null);
+	assert.equal(outputs.length,0);
 });

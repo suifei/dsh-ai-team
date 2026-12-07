@@ -21,7 +21,7 @@ test('usage excludes inherited work, display replacements and unfinished turns; 
 		select('tsk_a'), finish, start, boundary, input('m2', {inputTokens: 0, outputTokens: 0}), input('m3'), finish,
 		start, input('unfinished', cost)]) reader.observe(record);
 	assert.deepEqual(reader.turns, [
-		{ taskId: null, at: 36, taskRefCount: 2, steps: [{ at: 33, input: 10, output: 4 }] },
+		{ taskId: null, at: 36, taskRefCount: 2, taskIds:['tsk_b','tsk_a'], steps: [{ at: 33, input: 10, output: 4 }] },
 		{ taskId: 'tsk_b', at: 36, taskRefCount: 1, steps: [{ at: 33, input: 0, output: 0 }, { at: 33, input: null, output: null }] },
 	]);
 });
