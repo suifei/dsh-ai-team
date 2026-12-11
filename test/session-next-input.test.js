@@ -147,6 +147,27 @@ test('a quiet decision never drafts; a handoff needs evidence from the actual co
 	}
 });
 
+test('interrupted model streams cannot be cached as a silent decision',async()=>{
+	const anchor={kind:'milestone',body:'待核对。'};
+	const llm={async *stream(){yield {type:'finish',reason:{kind:'aborted'}};}};
+	await assert.rejects(predictConversation({llm,anchor,conversation:[anchor]}),/did not finish normally/);
+	const noFinish={async *stream(){yield {type:'text-delta',text:'partial'};}};
+	await assert.rejects(predictConversation({llm:noFinish,anchor,conversation:[anchor]}),/before finish/);
+});
+
+test('an invalid model verdict can recover on the same opening',async()=>{
+	let clock=0,ready=false;
+	const llm=fixtureModel((_instruction,data)=>!ready?'{}':data.assessment?'先核对表头。':assessment('decision','是否执行表头检查？','待选择'));
+	const store={stat:async()=>({header:{},eventCount:4}),open:async()=>({read:async()=>({events}),close:async()=>{}})};
+	const suggest=createSessionSuggester({persistence:()=>store,llm:()=>llm,defaultModel:()=>null,now:()=>clock,stop:new AbortController().signal,log:()=>{}});
+	const initial=await suggest('s');
+	assert.equal(initial.text,null);
+	assert.equal(initial.retryAfterMs,500);
+	clock+=initial.retryAfterMs;
+	ready=true;
+	assert.equal((await suggest('s')).text,'先核对表头。');
+});
+
 test('a retired historical model retries once on the same provider only',async()=>{
 	for(const provider of ['local','elsewhere']){
 		const routes=[];
