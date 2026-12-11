@@ -85,6 +85,7 @@ test('even an explicit confirmation uses repository rules and cannot bind a miss
 	const llm=fixtureModel((instruction,data)=>{
 		calls.push(instruction.split(' ')[0]);
 		assert.ok(data.rules.some(r=>r.value.includes('TARGET')));
+		if(calls.length===3)assert.doesNotMatch(JSON.stringify(data),/ci\/sample\/tool/);
 		if(!data.assessment)return assessment('missing_input','还缺实际路径','缺少实际工具路径');
 		assert.equal(data.assessment.gap,'缺少实际工具路径');
 		return calls.length===2?'我提供的路径是 ci/sample/tool，运行测试。':'TARGET 需要填哪种路径，如何核对实际工具？';
@@ -111,11 +112,14 @@ test('inspection-only drafts receive a scope review before reaching the composer
 	const user={kind:'human_message',body:'先给方案。'};
 	const draft='请给出验收方法及通过条件，方案确认后再决定是否执行。';
 	const llm=fixtureModel((instruction,data)=>{
+		if(data.candidate){
+			assert.equal(data.candidate,'给出方案，然后直接执行。');
+			assert.equal(data.request,user.body);
+			assert.equal(data.rules,undefined);
+			return draft;
+		}
 		if(!data.assessment)return JSON.stringify({state:'decision',done:'已查资料',gap:'验证方案待定',evidence:'核验方案',planningOnly:true});
-		if(!data.candidate)return '给出方案，然后直接执行。';
-		assert.equal(data.candidate,'给出方案，然后直接执行。');
-		assert.equal(data.conversation[0].text,user.body);
-		return draft;
+		return '给出方案，然后直接执行。';
 	});
 	assert.equal(await predictConversation({llm,anchor,conversation:[user,anchor]}),draft);
 });
