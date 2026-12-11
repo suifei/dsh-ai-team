@@ -97,7 +97,7 @@ test('even an explicit confirmation uses repository rules and cannot bind a miss
 test('an actionable draft retains its evidence, decision boundary and observable check',async()=>{
 	const anchor={kind:'milestone',body:'两批材料已分开。还缺同批对照，阈值由项目规定。'};
 	const assessment={state:'verification',done:'已分批',gap:'缺少同批对照',evidence:'还缺同批对照',
-		boundary:'只比较同批材料',check:'对照结果是否超过阈值',planningOnly:false};
+		boundary:'只比较同批材料',check:'对照结果是否超过阈值',planningOnly:false,missingPath:false};
 	const draft='先补同批对照，再按项目阈值判断是否复验。如果超出阈值，请指出会影响哪批材料。';
 	const llm=fixtureModel((instruction,data)=>{
 		if(!data.assessment)return JSON.stringify(assessment);
@@ -122,6 +122,18 @@ test('inspection-only drafts receive a scope review before reaching the composer
 		return '给出方案，然后直接执行。';
 	});
 	assert.equal(await predictConversation({llm,anchor,conversation:[user,anchor]}),draft);
+});
+
+test('a missing measurement permits ratios and units from guidance without binding a path',async t=>{
+	const dir=await mkdtemp(join(tmpdir(),'input-units-'));
+	t.after(()=>rm(dir,{recursive:true,force:true}));
+	await writeFile(join(dir,'README.md'),'换算需区分 MB/GB 与 1000/1024。');
+	const anchor={kind:'milestone',body:'还缺旧系统记录的字节数。'};
+	const draft='选一行旧记录，比对 MB/GB 标注和实际字节数，如何区分 1000/1024？';
+	const llm=fixtureModel((_instruction,data)=>data.assessment ? draft : JSON.stringify({
+		state:'missing_input',done:'已核实新库',gap:'缺少旧值',evidence:anchor.body,missingPath:false,planningOnly:false
+	}));
+	assert.equal(await predictConversation({llm,anchor,conversation:[anchor],directory:dir}),draft);
 });
 
 test('a quiet decision never drafts; a handoff needs evidence from the actual conversation',async()=>{
