@@ -66,16 +66,14 @@ test('prediction uses project guidance, a completed agent response and prior use
 	let output='请核对两轮结果。';
 	const llm={async *stream(request){
 		assert.equal(request.tools,undefined);
-		if (request.messages[0].content[0].text.includes('exact span')) {
-			yield {type:'text-delta',text:'两轮结果存在差异'};yield {type:'finish',reason:{kind:'stop'}};return;
-		}
 		assert.match(request.messages[1].content[0].text,/AGENTS.md:1/);
 		assert.match(request.messages[1].content[0].text,/以后用中文/);
-		yield {type:'text-delta',text:output};yield {type:'finish',reason:{kind:'stop'}};
+		const report={state:output?'verification':'complete',done:'两轮已完成',gap:'需核对差异',evidence:anchor.body,planningOnly:false};
+		yield {type:'text-delta',text:request.messages[0].content[0].text.startsWith('Assess')?JSON.stringify(report):output};yield {type:'finish',reason:{kind:'stop'}};
 	}};
 	const options={runtime:{id:'p',service:{state},ledger:{events:[{id:'feedback',type:'stream/posted',payload:{kind:'human_message',body:'以后用中文'}}]}},llm,anchor,selection:{provider:'test',model:'fixture'}};
 	assert.equal(await predictInput(options),output);
-	output='NO_PREDICTION';
+	output=null;
 	assert.equal(await predictInput(options),null);
 });
 
@@ -126,7 +124,8 @@ test('retrieves nested project rules and older relevant human corrections with t
 		const data=JSON.parse(messages[1].content[0].text);
 		assert.ok(data.rules.some(rule=>rule.source==='pkg/AGENTS.md:1' && rule.value.includes('cedar')));
 		assert.equal(data.corrections[0].source,'event0');
-		yield {type:'text-delta',text:'Run cedar offline.'};yield {type:'finish',reason:{kind:'stop'}};
+		const report={state:'decision',done:'check identified',gap:'choose the check',evidence:anchor.body,planningOnly:false};
+		yield {type:'text-delta',text:data.assessment?'Run cedar offline.':JSON.stringify(report)};yield {type:'finish',reason:{kind:'stop'}};
 	}};
 	assert.equal(await predictInput({anchor,llm,runtime:{id:'p',service:{state},ledger:{events}}}),'Run cedar offline.');
 });
@@ -134,7 +133,7 @@ test('retrieves nested project rules and older relevant human corrections with t
 test('project documentation alone cannot turn a generic update into a user instruction',async()=>{
 	const anchor={kind:'milestone',body:'Progress update received.'};
 	const state={projects:{p:{}},tasks:{},stream:[anchor]};
-	const outputs=['Run all tests.','NONE'];
+	const outputs=[JSON.stringify({state:'no_handoff',done:anchor.body,gap:'',evidence:''})];
 	const llm={async *stream(){
 		yield {type:'text-delta',text:outputs.shift()};yield {type:'finish',reason:{kind:'stop'}};
 	}};

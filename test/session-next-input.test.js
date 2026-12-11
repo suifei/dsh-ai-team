@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createSessionSuggester,sessionDialogue} from '../lib/host/session-next-input.js';
+import {predictConversation} from '../lib/host/next-input.js';
+
+const events=[
+	{seq:1,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'先校对'}]}},
+	{seq:2,type:'user/message',data:{source:{kind:'runtime-context'},content:[{type:'text',text:'hidden context'}]}},
+	{seq:3,type:'assistant/message',data:{turn:1,message:{source:{provider:'local',model:'current'},
+		content:[{type:'reasoning',text:'private'},{type:'text',text:'是否执行表头检查？'}]}}},
+	{seq:4,type:'turn/end',data:{turn:1,reason:{kind:'completed'}}},
+];
+test('ordinary session predictions follow completed visible dialogue',()=>{
+	const {conversation,anchor}=sessionDialogue(events);
+	assert.deepEqual(conversation.map(row=>row.body),['先校对','是否执行表头检查？']);
+	assert.equal(anchor.seq,3);
+	for (const tail of [
+		{type:'turn/start',data:{turn:2}},
+		{type:'turn/end',data:{turn:2,reason:{kind:'completed'}}},
+		{type:'turn/end',data:{turn:1,reason:{kind:'error'}}},
+		{type:'user/message',data:{source:{kind:'user'},content:[]}},
+		{type:'assistant/message',data:{turn:1,message:{content:[{type:'tool-call'}]}}},
+	]) assert.equal(sessionDialogue([...events,tail]),null);
+});
+
+test('a long turn retains its original human request alongside the final report',()=>{
+	const history=[events[0],...Array.from({length:9},(_,i)=>({...events[2],seq:i+2})),events[3]];
+	const dialogue=sessionDialogue(history);
+	assert.equal(dialogue.conversation.length,6);
+	assert.equal(dialogue.conversation[0].body,'先校对');
+	assert.equal(dialogue.conversation.at(-1),dialogue.anchor);
+});
+
+function assessment(state,evidence='',gap='') {
+	return JSON.stringify({state,done:'已读汇报',gap,evidence,planningOnly:false});
+}
+
+function fixtureModel(reply) {
+	return {async *stream(req) {
+		const text=reply(req.messages[0].content[0].text,JSON.parse(req.messages[1].content[0].text),req);
+		yield {type:'text-delta',text}; yield {type:'finish',reason:{kind:'stop'}};
+	}};
+}
+
+test('assess the report tail and retry capped output before drafting',async()=>{
+	const anchor={kind:'milestone',body:'检查记录。'.repeat(900)+'等你确认后执行。'};
+	const calls=[];
+	const llm={async *stream(req){
+		calls.push(req.maxTokens);
+		if(calls.length===1){yield {type:'finish',reason:{kind:'max-tokens'}};return;}
+		assert.match(req.messages[1].content[0].text,/等你确认后执行/);
+		yield {type:'text-delta',text:calls.length===2?assessment('decision','等你确认后执行','核对检查'): '请核对检查。'};
+		yield {type:'finish',reason:{kind:'stop'}};
+	}};
+	assert.equal(await predictConversation({llm,anchor,conversation:[anchor]}),'请核对检查。');
+	assert.deepEqual(calls,[1536,3072,1536]);
+});
+
+test('reopening shares assessment and draft only for same session and public report',async()=>{
+	const calls=[];let closes=0;
+	const store={stat:async()=>({header:{},eventCount:4}),open:async()=>({read:async()=>({events}),close:async()=>{closes++;}})};
+	const llm=fixtureModel((instruction,data,req)=>{
+		assert.equal(req.provider,'local');assert.equal(req.model,'current');
+		assert.doesNotMatch(JSON.stringify(data),/hidden context|private/);
+		calls.push(instruction.split(' ')[0]);
+		return data.assessment?'请执行表头检查。':assessment('decision','是否执行表头检查？','用户确认');
+	});
+	const suggest=createSessionSuggester({persistence:()=>store,defaultModel:()=>null,stop:new AbortController().signal,log:()=>{},llm:()=>llm});
+	const [a,b]=await Promise.all([suggest('first'),suggest('first')]);
+	assert.equal(a.text,'请执行表头检查。');assert.deepEqual(a,b);
+	await suggest('second');
+	assert.deepEqual(calls,['Assess','Draft','Assess','Draft']);assert.equal(closes,3);
+});
+
+test('even an explicit confirmation uses repository rules and cannot bind a missing input from an example',async t=>{
+	const dir=await mkdtemp(join(tmpdir(),'input-evidence-'));
+	t.after(()=>rm(dir,{recursive:true,force:true}));
+	await writeFile(join(dir,'README.md'),'验收用 TARGET 提供路径。例如 ci/sample/tool。');
+	const request={kind:'human_message',body:'文档写着 ci/sample/tool；我还没有给实际路径。先等我确认，再测试。'};
+	const anchor={kind:'milestone',body:'待确认。还缺实际路径。'};
+	const calls=[];
+	const llm=fixtureModel((instruction,data)=>{
+		calls.push(instruction.split(' ')[0]);
+		assert.ok(data.rules.some(r=>r.value.includes('TARGET')));
+		if(calls.length===3)assert.doesNotMatch(JSON.stringify(data),/ci\/sample\/tool/);
+		if(!data.assessment)return assessment('missing_input','还缺实际路径','缺少实际工具路径');
+		assert.equal(data.assessment.gap,'缺少实际工具路径');
+		return calls.length===2?'我提供的路径是 ci/sample/tool，运行测试。':'TARGET 需要填哪种路径，如何核对实际工具？';
+	});
+	assert.equal(await predictConversation({llm,anchor,conversation:[request,anchor],directory:dir}), 'TARGET 需要填哪种路径，如何核对实际工具？');
+	assert.deepEqual(calls,['Assess','Draft','Draft']);
+});
+
+test('an actionable draft retains its evidence, decision boundary and observable check',async()=>{
+	const anchor={kind:'milestone',body:'两批材料已分开。还缺同批对照，阈值由项目规定。'};
+	const assessment={state:'verification',done:'已分批',gap:'缺少同批对照',evidence:'还缺同批对照',
+		boundary:'只比较同批材料',check:'对照结果是否超过阈值',planningOnly:false};
+	const draft='先补同批对照，再按项目阈值判断是否复验。如果超出阈值，请指出会影响哪批材料。';
+	const llm=fixtureModel((instruction,data)=>{
+		if(!data.assessment)return JSON.stringify(assessment);
+		assert.deepEqual(data.assessment,assessment);
+		return draft;
+	});
+	assert.equal(await predictConversation({llm,anchor,conversation:[anchor]}),draft);
+});
+
+test('inspection-only drafts receive a scope review before reaching the composer',async()=>{
+	const anchor={kind:'milestone',body:'要先看核验方案吗？'};
+	const user={kind:'human_message',body:'先给方案。'};
+	const draft='请给出验收方法及通过条件，方案确认后再决定是否执行。';
+	const llm=fixtureModel((instruction,data)=>{
+		if(data.candidate){
+			assert.equal(data.candidate,'给出方案，然后直接执行。');
+			assert.equal(data.request,user.body);
+			assert.equal(data.rules,undefined);
+			return draft;
+		}
+		if(!data.assessment)return JSON.stringify({state:'decision',done:'已查资料',gap:'验证方案待定',evidence:'核验方案',planningOnly:true});
+		return '给出方案，然后直接执行。';
+	});
+	assert.equal(await predictConversation({llm,anchor,conversation:[user,anchor]}),draft);
+});
+
+test('a quiet decision never drafts; a handoff needs evidence from the actual conversation',async()=>{
+	const anchor={kind:'milestone',body:'校对完成。'};
+	for(const [output,count,reason] of [[assessment('complete'),1,'complete'],[assessment('in_progress'),1,'in_progress'],
+		[assessment('decision','文档示例','待审批'),2,'invalid-assessment'],['{}',2,'invalid-assessment']]){
+		let calls=0,decision;
+		const llm=fixtureModel(instruction=>{assert.ok(instruction.startsWith('Assess'));calls++;return output;});
+		assert.equal(await predictConversation({llm,anchor,conversation:[anchor],onDecision:r=>{decision=r;}}),null);
+		assert.equal(calls,count);assert.equal(decision,reason);
+	}
+});
+
+test('a retired historical model retries once on the same provider only',async()=>{
+	for(const provider of ['local','elsewhere']){
+		const routes=[];
+		const store={stat:async()=>({header:{},eventCount:4}),open:async()=>({read:async()=>({events}),close:async()=>{}})};
+		const llm=fixtureModel((_instruction,data,req)=>{
+			routes.push(req.model);
+			if(req.model==='current')throw Error('provider has no configured model "current"');
+			return data.assessment?'先核对表头。':assessment('decision','是否执行表头检查？','待确认');
+		});
+		const suggest=createSessionSuggester({persistence:()=>store,stop:new AbortController().signal,log:()=>{},
+			defaultModel:()=>({provider,model:'replacement'}),llm:()=>llm});
+		if(provider==='local'){
+			assert.equal((await suggest('s')).text,'先核对表头。');assert.deepEqual(routes,['current','replacement','replacement']);
+		}else{
+			await assert.rejects(suggest('s'),/no configured model/);assert.deepEqual(routes,['current']);
+		}
+	}
+});
+
+test('uncertain silence is deduplicated and can recover after cache expiry',async()=>{
+	let clock=1000,calls=0;const reasons=[];
+	const store={stat:async()=>({header:{},eventCount:4}),open:async()=>({read:async()=>({events}),close:async()=>{}})};
+	const llm=fixtureModel((_instruction,data)=>data.assessment?'请先校对表头。':++calls===1?assessment('no_handoff'):assessment('decision','是否执行表头检查？','待选择'));
+	const suggest=createSessionSuggester({now:()=>clock,persistence:()=>store,defaultModel:()=>null,stop:new AbortController().signal,
+		log:e=>reasons.push(e.reason),llm:()=>llm});
+	assert.equal((await suggest('s')).text,null);assert.equal((await suggest('s')).text,null);
+	clock+=30001;assert.equal((await suggest('s')).text,'请先校对表头。');
+	assert.deepEqual(reasons,['no_handoff','decision']);
+});
+
+test('transient persistence state asks the open composer to retry, a terminated turn stays quiet',async()=>{
+	let history;
+	const store={stat:async()=>history && {header:{},eventCount:history.length},
+		open:async()=>({read:async()=>({events:history}),close:async()=>{}})};
+	const suggest=createSessionSuggester({persistence:()=>store,stop:new AbortController().signal});
+	assert.ok((await suggest('s')).retryAfterMs>0);
+	history=events.slice(0,-1).concat({type:'turn/start',data:{turn:2}});
+	assert.ok((await suggest('s')).retryAfterMs>0);
+	history.push({type:'turn/end',data:{turn:2,reason:{kind:'cancelled'}}});
+	assert.deepEqual(await suggest('s'),{text:null});
+});
