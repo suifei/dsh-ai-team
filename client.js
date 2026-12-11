@@ -24,6 +24,7 @@ window.__ModuleLoader__.load({
 		const PKG = '@suifei/dsh-ai-team';
 
 		const zh = {
+			acceptNextInput: '采纳下一步建议',
 			panel: '文渊阁',
 			sessionBoard: '打开文渊阁看板',
 			sessionProjectBoard: '打开「{project}」看板',
@@ -597,6 +598,7 @@ window.__ModuleLoader__.load({
 			doneNoInfo: '完成信息未记录',
 		};
 		const en = {
+			acceptNextInput: 'Use next suggestion',
 			panel: 'Wenyuan Pavilion',
 			sessionBoard: 'Open Wenyuan Pavilion board',
 			sessionProjectBoard: 'Open board for {project}',
@@ -1294,6 +1296,12 @@ window.__ModuleLoader__.load({
 		}
 
 		const CSS = `
+			[data-composer-card]:has(.at-session-suggestion) [data-composer-placeholder] { visibility:hidden; }
+			.at-session-ghost { position:absolute; z-index:1; inset:12px 14px auto; display:flex; align-items:center; gap:.5em; min-width:0; color:var(--dsw-alias-label-caption); pointer-events:none; font:inherit; }
+			.at-session-ghost > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+			.at-session-suggestion { flex:none; display:inline-flex; align-items:center; gap:.35em; padding:0 .45em; border:1px solid var(--dsw-alias-border-l2); border-radius:var(--dsw-radius-sm); background:var(--dsw-specific-input-major); color:var(--dsw-alias-label-secondary); font:inherit; font-size:.85em; cursor:pointer; pointer-events:auto; }
+			.at-session-suggestion kbd { font:inherit; }
+			.at-session-suggestion:hover, .at-session-suggestion:focus-visible { background:var(--dsw-alias-bg-layer-2); color:inherit; }
 			.at-taskcenter { overflow-y:auto; padding:12px; }
 			.at-centerinput { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
 			.at-centerinput input { flex:1; min-width:0; font:inherit; padding:8px; color:inherit; background:var(--dsw-alias-bg-layer-2); border:1px solid var(--dsw-alias-border-l2); border-radius:var(--dsw-radius-sm); }
@@ -7290,6 +7298,76 @@ window.__ModuleLoader__.load({
 			return h('span', { style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'inherit' } }, h(PavilionMark, { size: 18 }));
 		}
 
+		function SessionSuggestion({sessionId,useSession,useInput,inputActions,t}) {
+			const idle = useSession(s => s.openState === 'open' && !s.running && !s.blank && !s.removed
+				&& !s.awaitingFirstTurn && !s.pendingSubmissions.length);
+			const empty = useInput(s => s.phase === 'plain' && !s.draft && !s.attachmentIds.length && !s.occurrences.length);
+			const revision = useInput(s => s.draftRev);
+			const [hint,setHint] = React.useState(null);
+			const button = React.useRef(null);
+			const dismissed = React.useRef(null);
+			React.useEffect(()=>{
+				setHint(null);
+				if (!idle || !empty) return;
+				const controller = new AbortController();
+				const span = inputActions.captureInsertion();
+				let timer;
+				async function load(attempt) {
+					try {
+						const response=await fetch('/ai-team/api/session-next-input?session='+encodeURIComponent(sessionId),{
+							headers:{accept:'application/json'},cache:'no-store',signal:controller.signal,
+						});
+						const value=response.ok ? await response.json() : null;
+						if (controller.signal.aborted) return;
+						if (value?.text && value.seq!==dismissed.current)
+							setHint({text:value.text,seq:value.seq,revision,span});
+						else if (attempt<2 && (value?.retryAfterMs || response.status>=500))
+							timer=setTimeout(()=>load(attempt+1),500*(attempt+1));
+					} catch {
+						if (!controller.signal.aborted && attempt<2) timer=setTimeout(()=>load(attempt+1),500*(attempt+1));
+					}
+				}
+				load(0);
+				return ()=>{controller.abort();clearTimeout(timer);};
+			},[sessionId,idle,empty,revision,inputActions]);
+			const shown = idle && empty && hint?.revision===revision ? hint : null;
+			const accept = React.useCallback(()=>{
+				if (!shown || !inputActions.insertText(shown.text,shown.span)) return false;
+				dismissed.current=shown.seq;
+				setHint(null);
+				return true;
+			},[shown,inputActions]);
+			React.useLayoutEffect(()=>{
+				if (!shown) return;
+				const card=button.current?.closest('[data-composer-card]');
+				const overlay=button.current?.closest('[data-composer-overlay]');
+				const placeholder=card?.querySelector('[data-composer-placeholder]');
+				if (!card || !overlay || !placeholder) return;
+				const ghost=button.current.parentElement;
+				function align() {
+					const from=overlay.getBoundingClientRect();
+					const to=placeholder.getBoundingClientRect();
+					ghost.style.inset=(to.top-from.top)+'px '+(from.right-to.right)+'px auto '+(to.left-from.left)+'px';
+				}
+				align();
+				const size=new ResizeObserver(align);
+				size.observe(card);
+				size.observe(placeholder);
+				function key(event) {
+					if (event.key!=='Tab' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
+						|| event.isComposing || !event.target.closest?.('[contenteditable="true"]')) return;
+					if (accept()) {event.preventDefault();event.stopPropagation();}
+				}
+				card.addEventListener('keydown',key,true);
+				return ()=>{size.disconnect();card.removeEventListener('keydown',key,true);};
+			},[shown,accept]);
+			if (!shown) return null;
+			return h('div',{className:'at-session-ghost'},h('span',null,shown.text),
+				h('button',{ref:button,type:'button',className:'at-session-suggestion',title:t('acceptNextInput')+' · '+shown.text,
+				'aria-label':t('acceptNextInput')+' · '+shown.text,onMouseDown:e=>e.preventDefault(),onClick:accept},
+				h('span',{'aria-hidden':true},'↳'),h('kbd',{'aria-hidden':true},'Tab')));
+		}
+
 		function SessionBoardShortcut({ sessionId, useSession, t, openBoard }) {
 			const running = useSession((snapshot) => snapshot.running);
 			const [target, setTarget] = React.useState(null);
@@ -7355,6 +7433,9 @@ window.__ModuleLoader__.load({
 				name: 'sidebar.panellist', id: 'ai-team', order: 25, label: () => ctx.locale.bind(NS)('panel'),
 			}, PanelIcon));
 			ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'ai-team' }, () => h(TeamPanel)));
+			ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+				name:'conversation.input.overlay',id:'ai-team-next-input',order:10,
+			}, props=>props.sessionId && h(SessionSuggestion,{...props,key:props.sessionId,t})));
 			ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
 				name: 'conversation.session.header.actions', id: 'ai-team-board', order: 25,
 			}, (props) => typeof layout()?.selectPanel === 'function' && h(SessionBoardShortcut, { ...props, t, openBoard })));

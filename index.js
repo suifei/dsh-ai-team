@@ -60,6 +60,7 @@ import { reconcileJobs } from './lib/skillopt/job-runner.js';
 import { awaitActivationText } from './lib/skillopt/subagent-text.js';
 import { taskHistory } from './lib/host/task-history.js';
 import { predictInput, predictionAnchor } from './lib/host/next-input.js';
+import { createSessionSuggester } from './lib/host/session-next-input.js';
 import { HANDOFF_DIR, stepHandoff } from './lib/skillopt/handoff-answerer.js';
 import { execFile } from 'node:child_process';
 import { collectReview, startReview } from './lib/skillopt/review-runner.js';
@@ -749,6 +750,11 @@ export function apply(ctx, config = {}) {
 		// il2c 2997 次唤醒里 pmo_dispatch 为 0）。进程内状态，重启即清空——重启时本就没有回合在跑。
 		const turnsInFlight = new Map();
 		const predictionStop = new AbortController();
+		const suggestForSession = createSessionSuggester({
+			persistence:()=>serviceOf(ctx,'sessionPersistence'),llm:()=>serviceOf(ctx,'llm'),
+			defaultModel:()=>serviceOf(ctx,'agentDefaultModel')?.currentSelection?.(),
+			stop:predictionStop.signal,log:row=>diag.append(row),
+		});
 		const predicted = new WeakMap();
 		async function suggestAfterTurn(runtime, member) {
 			const state = runtime.service.state;
@@ -3417,6 +3423,11 @@ export function apply(ctx, config = {}) {
 									}),
 							},
 						});
+					}
+					if (req.method === 'GET' && url.pathname === '/ai-team/api/session-next-input') {
+						const sessionId = url.searchParams.get('session');
+						if (!sessionId || sessionId.length > 256) return send(res,{error:'invalid session'},400);
+						return send(res,await suggestForSession(sessionId));
 					}
 					if (req.method === 'GET' && url.pathname === '/ai-team/api/session-project') {
 						const sessionId = url.searchParams.get('session');
