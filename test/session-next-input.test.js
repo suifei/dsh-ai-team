@@ -34,6 +34,23 @@ test('a long turn retains its original human request alongside the final report'
 	assert.equal(dialogue.conversation.at(-1),dialogue.anchor);
 });
 
+test('historical task snapshots are tied to the reporting turn, its team calls and referenced items',()=>{
+	const task={id:'card-2',number:2,title:'New delivery',status:'pending_acceptance',resultDefinition:'check receipt',secret:'hidden'};
+	const result=(id,t)=>({type:'tool/result',data:{turn:1,message:{toolCallId:id,content:[{type:'text',text:JSON.stringify({ok:true,tasks:t})}]}}});
+	const history=[events[0],{type:'tool/call',data:{turn:1,callId:'tool-1',name:'team'}},result('tool-1',[task,{...task,id:'other',title:'Other'}]),
+		result('untrusted',[{...task,status:'done'}]),{...events[2],data:{turn:1,message:{content:[{type:'text',text:'card-2 is waiting for review.'}]}}},events[3]];
+	assert.deepEqual(sessionDialogue(history).tasks,[{number:2,title:'New delivery',status:'pending_acceptance',resultDefinition:'check receipt'}]);
+});
+
+test('user reopening a completed report gets a contextual draft even after a cached quiet turn verdict',async()=>{
+	const store={stat:async()=>({header:{},eventCount:4}),open:async()=>({read:async()=>({events}),close:async()=>{}})};
+	const llm=fixtureModel((_prompt,data)=>data.candidate??(data.assessment?'请核实表头的校对结果。':assessment('complete')));
+	const suggest=createSessionSuggester({persistence:()=>store,defaultModel:()=>null,stop:new AbortController().signal,log:()=>{},llm:()=>llm});
+	assert.equal((await suggest('same')).text,null);
+	assert.equal((await suggest('same',true)).text,'请核实表头的校对结果。');
+	assert.equal((await suggest('same')).text,null);
+});
+
 function assessment(state,evidence='',gap='') {
 	return JSON.stringify({state,done:'已读汇报',gap,evidence,planningOnly:false});
 }

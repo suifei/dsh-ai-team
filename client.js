@@ -7299,6 +7299,9 @@ window.__ModuleLoader__.load({
 		}
 
 		function SessionSuggestion({sessionId,useSession,useInput,inputActions,t}) {
+			const turnStarted = useSession(s=>s.openState==='open' && (s.running || s.blank || s.awaitingFirstTurn || s.pendingSubmissions.length>0));
+			const opening = React.useRef(true);
+			React.useEffect(()=>{if(turnStarted) opening.current=false;},[turnStarted]);
 			const idle = useSession(s => s.openState === 'open' && !s.running && !s.blank && !s.removed
 				&& !s.awaitingFirstTurn && !s.pendingSubmissions.length);
 			const empty = useInput(s => s.phase === 'plain' && !s.draft && !s.attachmentIds.length && !s.occurrences.length);
@@ -7314,7 +7317,7 @@ window.__ModuleLoader__.load({
 				let timer;
 				async function load(attempt) {
 					try {
-						const response=await fetch('/ai-team/api/session-next-input?session='+encodeURIComponent(sessionId),{
+						const response=await fetch('/ai-team/api/session-next-input?session='+encodeURIComponent(sessionId)+(opening.current?'&trigger=open':''),{
 							headers:{accept:'application/json'},cache:'no-store',signal:controller.signal,
 						});
 						const value=response.ok ? await response.json() : null;
