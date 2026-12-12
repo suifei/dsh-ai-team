@@ -119,7 +119,40 @@ function fixtureModel(reply) {
 	}};
 }
 
-test('first suggestion reads all human submissions across pages and only the current public report',async()=>{
+test('three recent submissions keep their own public reports across archive pages through the first suggestion',async()=>{
+	const archive=[];
+	const add=(type,data)=>archive.push({seq:archive.length+1,type,data});
+	for (let turn=1;turn<=4;turn++) {
+		add('turn/start',{turn});
+		add('user/message',{source:{kind:'user'},content:[{type:'text',text:'请求'+turn}]});
+		if(turn===4)break;
+		for(let i=0;i<130;i++)add('user/message',{source:{kind:'runtime-context'}});
+		add('assistant/message',{turn,message:{content:[{type:'text',text:'中途状态'},{type:'tool-call'}]}});
+		add('assistant/message',{turn,message:{content:[{type:'reasoning',text:'私有内容'},{type:'text',text:'报告'+turn}]}});
+		add('turn/end',{turn,reason:{kind:'completed'}});
+	}
+	add('assistant/message',{turn:3,message:{content:[{type:'text',text:'迟到的旧轮报告'}]}});
+	const {recentExchanges}=sessionDialogue(archive,true);
+	assert.deepEqual(recentExchanges.map(p=>[p.human.text,p.report?.text]),[['请求2','报告2'],['请求3','报告3'],['请求4',undefined]]);
+	archive.pop();
+	const store={stat:async()=>({header:{},eventCount:archive.length}),open:async()=>({
+		read:async(start,n)=>({events:archive.slice(start,n==null?undefined:start+n)}),close:async()=>{}})};
+	let inspected=false;
+	const llm=fixtureModel((_prompt,data)=>{
+		if(data.inputs && !data.phases)return JSON.stringify({phases:[{through:4,goal:'请求',quote:'请求1'}]});
+		if(data.phases)return JSON.stringify({objective:'请求4',evidence:'请求4',anchors:['请求4'],nextInput:'请处理请求4。'});
+		assert.deepEqual(data.recentExchanges.map(e=>[e.offset,e.human.text,e.report?.text]),[[-2,'请求2','报告2'],[-1,'请求3','报告3'],[0,'请求4',undefined]]);
+		assert.doesNotMatch(JSON.stringify(data),/中途状态|私有内容|报告1/);
+		inspected=true;
+		return '请结合报告3处理请求4。';
+	});
+	const result=await createSessionSuggester({persistence:()=>store,llm:()=>llm,defaultModel:()=>({provider:'local',model:'test'}),log:()=>{}})('multi-page',true);
+	assert.equal(inspected,true);
+	assert.equal(result.text,'请结合报告3处理请求4。');
+	assert.deepEqual(result.review.recentSources.map(p=>p.reportSeq),recentExchanges.map(p=>p.report?.seq??null));
+});
+
+test('first suggestion reads all human submissions across pages and the current public report',async()=>{
 	const user=(seq,body)=>({...events[0],seq,data:{...events[0].data,content:[{type:'text',text:body}]}});
 	const padding=Array.from({length:150},(_,i)=>({...events[1],seq:4+i}));
 	const archive=[user(1,'已废弃的旧要求'),user(2,'只读且保持空行'),...padding,user(154,'先看 Windows 预览'),
@@ -142,7 +175,7 @@ test('first suggestion reads all human submissions across pages and only the cur
 		}
 		assert.deepEqual(data.conversation.map(row=>row.text),['已废弃的旧要求','只读且保持空行','先看 Windows 预览','是否执行表头检查？']);
 		assert.equal(data.humanIntentPhases[0].changes,'旧要求已废弃');
-		assert.match(instruction,/three views/);
+		assert.match(instruction,/recentExchanges/);
 		seen.push(data.assessment?'draft':'assessment');
 		return data.assessment?'请先只读对照 Windows 预览中的空行。':assessment('decision','是否执行表头检查','先核实');
 	});
