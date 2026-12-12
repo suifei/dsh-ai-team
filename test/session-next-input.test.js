@@ -34,6 +34,42 @@ test('a long turn retains its original human request alongside the final report'
 	assert.equal(dialogue.conversation.at(-1),dialogue.anchor);
 });
 
+test('opening a stopped history uses public progress or the unanswered request without fabricating completion',()=>{
+	const start={seq:2,type:'turn/start',data:{turn:1}};
+	const call={...events[2],data:{turn:1,message:{content:[{type:'reasoning',text:'private'},{type:'tool-call'}]}}};
+	for(const outcome of ['interrupted','error']){
+		const end={seq:4,type:'turn/end',data:{turn:1,reason:{kind:outcome}}};
+		const partial=[events[0],start,events[2],end];
+		assert.equal(sessionDialogue(partial),null);
+		assert.equal(sessionDialogue(partial,true).anchor.body,'是否执行表头检查？');
+		const unanswered=sessionDialogue([events[0],start,call,end],true);
+		assert.equal(unanswered.anchor.kind,'human_message');
+		assert.equal(unanswered.anchor.body,'先校对');
+		assert.equal(unanswered.outcome,outcome);
+		assert.doesNotMatch(JSON.stringify(unanswered.conversation),/private/);
+	}
+	assert.equal(sessionDialogue([events[0],start,call],true).anchor.body,'先校对');
+	assert.equal(sessionDialogue([events[0]],true).outcome,'unknown');
+	assert.equal(sessionDialogue([...events,{...events[0],seq:5}],true).anchor.seq,5);
+});
+
+test('opening with public content immediately supplies a draft without calling a model',async()=>{
+	let history=events,calls=0;
+	const store={stat:async()=>({header:{},eventCount:history.length}),open:async()=>({read:async()=>({events:history}),close:async()=>{}})};
+	const suggest=createSessionSuggester({persistence:()=>store,defaultModel:()=>null,stop:new AbortController().signal,log:()=>{},llm:()=>{calls++;return null;}});
+	for(const tail of [events[3],{type:'turn/start',seq:4,data:{turn:2}},{type:'turn/end',seq:4,data:{reason:{kind:'interrupted'},turn:1}}]){
+		history=[events[0],events[2],tail];
+		const result=await suggest('example',true,true);
+		assert.match(result.text,/先校对/);
+		assert.equal(result.refine,true);
+	}
+	history=[{...events[0],data:{source:{kind:'user'},content:[{type:'image',data:'private-bytes'}]}}];
+	const attachment=await suggest('example',true,true);
+	assert.match(attachment.text,/image/);
+	assert.doesNotMatch(attachment.text,/private-bytes/);
+	assert.equal(calls,0);
+});
+
 test('historical task snapshots are tied to the reporting turn, its team calls and referenced items',()=>{
 	const task={id:'card-2',number:2,title:'New delivery',status:'pending_acceptance',resultDefinition:'check receipt',secret:'hidden'};
 	const result=(id,t)=>({type:'tool/result',data:{turn:1,message:{toolCallId:id,content:[{type:'text',text:JSON.stringify({ok:true,tasks:t})}]}}});

@@ -178,6 +178,46 @@ function makeReact() {
 	return React;
 }
 
+test('opening an active session shows an immediate suggestion and protects a restored draft',async()=>{
+	const source=await readFile(new URL('../client.js',import.meta.url),'utf8');
+	for (const draft of ['', '已有草稿']) {
+		const React=makeReact(), requests=[], inserts=[];
+		React.useCallback=fn=>fn;
+		let definition,overlay,revision=1;
+		vm.runInNewContext(source,{
+			window:{__ModuleLoader__:{load:v=>{definition=v;}}},
+			document:{createElement:()=>({dataset:{}}),head:{append(){}}},AbortController,clearTimeout,
+			fetch:(url,{signal})=>new Promise(resolve=>requests.push({url,signal,reply:v=>resolve({ok:true,json:async()=>v})})),
+		});
+		definition.factory(()=>React).apply({
+			effect(fn){fn();},locale:{register(){},bind:()=>key=>key},get:()=>undefined,
+			slots:{inject(name,fn){fn();},register(opts,fn){if(opts.id==='ai-team-next-input')overlay=fn;}},
+		});
+		const inputActions={captureInsertion:()=>({start:0,end:draft.length,draftRev:revision}),
+			insertText:(value,span)=>{inserts.push({value,start:span.start,end:span.end});return true;}};
+		const render=()=>overlay({sessionId:'s',inputActions,
+			useSession:s=>s({openState:'open',blank:false,running:true,pendingSubmissions:[]}),
+			useInput:s=>s({draft:revision===1?draft:'正在打字',draftRev:revision,phase:'plain',attachmentIds:[],occurrences:[]})}).children[0];
+		assert.equal(render(),null);
+		assert.match(requests[0].url,/trigger=open&quick=1/);
+		requests[0].reply({seq:3,text:'核对表头',refine:true});
+		await new Promise(resolve=>setImmediate(resolve));
+		const ghost=render();
+		assert.equal(ghost.children[0]?.children[0]??null,draft?null:'核对表头');
+		assert.match(ghost.children[1].props.title,/核对表头/);
+		if(draft) {
+			ghost.children[1].props.onClick();
+			assert.deepEqual(inserts,[{value:'核对表头',start:draft.length,end:draft.length}]);
+		}
+		revision++;
+		assert.equal(render(),null);
+		assert.equal(requests[1].signal.aborted,true);
+		requests[1].reply({seq:3,text:'迟到的建议'});
+		await new Promise(resolve=>setImmediate(resolve));
+		assert.equal(render(),null);
+	}
+});
+
 test('session header keeps the board shortcut scoped to the current session', async () => {
 	const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
 	const React = makeReact();
