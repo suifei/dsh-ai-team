@@ -29,9 +29,17 @@ test('ordinary session predictions follow completed visible dialogue',()=>{
 test('a long turn retains its original human request alongside the final report',()=>{
 	const history=[events[0],...Array.from({length:9},(_,i)=>({...events[2],seq:i+2})),events[3]];
 	const dialogue=sessionDialogue(history);
-	assert.equal(dialogue.conversation.length,6);
+	assert.equal(dialogue.conversation.length,2);
 	assert.equal(dialogue.conversation[0].body,'先校对');
 	assert.equal(dialogue.conversation.at(-1),dialogue.anchor);
+});
+
+test('a report can stand alone and a newer unanswered input never inherits an earlier report',()=>{
+	const alone=sessionDialogue([events[1],events[2],events[3]],true);
+	assert.deepEqual(alone.conversation.map(e=>e.kind),['milestone']);
+	const pending=sessionDialogue([...events,{...events[0],seq:5}],true);
+	assert.deepEqual(pending.conversation.map(e=>e.seq),[1,5]);
+	assert.equal(pending.anchor.kind,'human_message');
 });
 
 test('opening a stopped history uses public progress or the unanswered request without fabricating completion',()=>{
@@ -53,21 +61,20 @@ test('opening a stopped history uses public progress or the unanswered request w
 	assert.equal(sessionDialogue([...events,{...events[0],seq:5}],true).anchor.seq,5);
 });
 
-test('opening with public content immediately supplies a draft without calling a model',async()=>{
-	let history=events,calls=0;
+test('an unavailable model still leaves an editable local draft for open sessions',async()=>{
+	let history=events;
 	const store={stat:async()=>({header:{},eventCount:history.length}),open:async()=>({read:async()=>({events:history}),close:async()=>{}})};
-	const suggest=createSessionSuggester({persistence:()=>store,defaultModel:()=>null,stop:new AbortController().signal,log:()=>{},llm:()=>{calls++;return null;}});
+	const suggest=createSessionSuggester({persistence:()=>store,defaultModel:()=>null,stop:new AbortController().signal,log:()=>{}});
 	for(const tail of [events[3],{type:'turn/start',seq:4,data:{turn:2}},{type:'turn/end',seq:4,data:{reason:{kind:'interrupted'},turn:1}}]){
 		history=[events[0],events[2],tail];
-		const result=await suggest('example',true,true);
+		const result=await suggest('example',true);
 		assert.match(result.text,/先校对/);
-		assert.equal(result.refine,true);
+		assert.equal(result.source,'local');
 	}
 	history=[{...events[0],data:{source:{kind:'user'},content:[{type:'image',data:'private-bytes'}]}}];
-	const attachment=await suggest('example',true,true);
+	const attachment=await suggest('example',true);
 	assert.match(attachment.text,/image/);
 	assert.doesNotMatch(attachment.text,/private-bytes/);
-	assert.equal(calls,0);
 });
 
 test('opening a historical session uses its subject and last public progress when the request includes agent setup',async()=>{
@@ -78,7 +85,7 @@ test('opening a historical session uses its subject and last public progress whe
 	];
 	const store={stat:async()=>({header:{},eventCount:events.length}),open:async()=>({read:async()=>({events}),close:async()=>{}})};
 	const suggest=createSessionSuggester({persistence:()=>store,log:()=>{}});
-	const {text}=await suggest('s',true,true);
+	const {text}=await suggest('s',true);
 	assert.match(text,/核查仓库说明文件/);
 	assert.match(text,/待复核行数/);
 	assert.doesNotMatch(text,/角色设置|前期准备/);
@@ -111,6 +118,40 @@ function fixtureModel(reply) {
 		yield {type:'text-delta',text}; yield {type:'finish',reason:{kind:'stop'}};
 	}};
 }
+
+test('first suggestion reads all human submissions across pages and only the current public report',async()=>{
+	const user=(seq,body)=>({...events[0],seq,data:{...events[0].data,content:[{type:'text',text:body}]}});
+	const padding=Array.from({length:150},(_,i)=>({...events[1],seq:4+i}));
+	const archive=[user(1,'已废弃的旧要求'),user(2,'只读且保持空行'),...padding,user(154,'先看 Windows 预览'),
+		{...events[2],seq:155},{...events[3],seq:156}];
+	const reads=[];
+	const store={stat:async()=>({header:{},eventCount:archive.length}),open:async()=>({
+		read:async(start,n)=>{reads.push(start);return {events:archive.slice(start,n===undefined?undefined:start+n)};},close:async()=>{}})};
+	const seen=[];
+	const llm=fixtureModel((instruction,data)=>{
+		assert.doesNotMatch(JSON.stringify(data),/hidden context|private/);
+		if(data.inputs) {
+			assert.deepEqual(data.inputs,['已废弃的旧要求','只读且保持空行','先看 Windows 预览']);
+			if(data.phases) return JSON.stringify({objective:'核对 Windows 空行',evidence:'只读且保持空行',anchors:['Windows'],nextInput:'请先只读对照 Windows 预览中的空行。'});
+			return JSON.stringify({phases:[{through:3,goal:'只读核对预览',changes:'旧要求已废弃',quote:'只读且保持空行'}]});
+		}
+		if (data.candidate) {
+			assert.equal(data.activeHumanGoal.evidence,'只读且保持空行');
+			assert.equal(data.currentReport,'是否执行表头检查？');
+			return data.candidate;
+		}
+		assert.deepEqual(data.conversation.map(row=>row.text),['已废弃的旧要求','只读且保持空行','先看 Windows 预览','是否执行表头检查？']);
+		assert.equal(data.humanIntentPhases[0].changes,'旧要求已废弃');
+		assert.match(instruction,/three views/);
+		seen.push(data.assessment?'draft':'assessment');
+		return data.assessment?'请先只读对照 Windows 预览中的空行。':assessment('decision','是否执行表头检查','先核实');
+	});
+	const suggest=createSessionSuggester({persistence:()=>store,llm:()=>llm,log:()=>{}});
+	const first=await suggest('historical',true);
+	assert.equal(first.text,'请先只读对照 Windows 预览中的空行。');
+	assert.deepEqual(seen,[]);
+	assert.deepEqual(reads,[archive.length-128,0]);
+});
 
 test('assess the report tail and retry capped output before drafting',async()=>{
 	const anchor={kind:'milestone',body:'检查记录。'.repeat(900)+'等你确认后执行。'};

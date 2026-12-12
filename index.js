@@ -3427,7 +3427,7 @@ export function apply(ctx, config = {}) {
 					if (req.method === 'GET' && url.pathname === '/ai-team/api/session-next-input') {
 						const sessionId = url.searchParams.get('session');
 						if (!sessionId || sessionId.length > 256) return send(res,{error:'invalid session'},400);
-						return send(res,await suggestForSession(sessionId,url.searchParams.get('trigger')==='open',url.searchParams.get('quick')==='1'));
+						return send(res,await suggestForSession(sessionId,url.searchParams.get('trigger')==='open'));
 					}
 					if (req.method === 'GET' && url.pathname === '/ai-team/api/session-project') {
 						const sessionId = url.searchParams.get('session');
