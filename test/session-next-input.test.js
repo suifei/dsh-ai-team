@@ -141,14 +141,17 @@ test('three recent submissions keep their own public reports across archive page
 	const llm=fixtureModel((_prompt,data)=>{
 		if(data.inputs && !data.phases)return JSON.stringify({phases:[{through:4,goal:'请求',quote:'请求1'}]});
 		if(data.phases)return JSON.stringify({objective:'请求4',evidence:'请求4',anchors:['请求4'],nextInput:'请处理请求4。'});
+		assert.equal(data.candidate,undefined);
+		assert.match(_prompt,/in the chat/);
+		assert.match(_prompt,/Do not grant permission/);
 		assert.deepEqual(data.recentExchanges.map(e=>[e.offset,e.human.text,e.report?.text]),[[-2,'请求2','报告2'],[-1,'请求3','报告3'],[0,'请求4',undefined]]);
 		assert.doesNotMatch(JSON.stringify(data),/中途状态|私有内容|报告1/);
 		inspected=true;
-		return '请结合报告3处理请求4。';
+		return '请将报告3中的结果列入验收表。';
 	});
 	const result=await createSessionSuggester({persistence:()=>store,llm:()=>llm,defaultModel:()=>({provider:'local',model:'test'}),log:()=>{}})('multi-page',true);
 	assert.equal(inspected,true);
-	assert.equal(result.text,'请结合报告3处理请求4。');
+	assert.equal(result.text,'请将报告3中的结果列入验收表。');
 	assert.deepEqual(result.review.recentSources.map(p=>p.reportSeq),recentExchanges.map(p=>p.report?.seq??null));
 });
 
@@ -168,10 +171,10 @@ test('first suggestion reads all human submissions across pages and the current 
 			if(data.phases) return JSON.stringify({objective:'核对 Windows 空行',evidence:'只读且保持空行',anchors:['Windows'],nextInput:'请先只读对照 Windows 预览中的空行。'});
 			return JSON.stringify({phases:[{through:3,goal:'只读核对预览',changes:'旧要求已废弃',quote:'只读且保持空行'}]});
 		}
-		if (data.candidate) {
+		if (data.currentReport) {
 			assert.equal(data.activeHumanGoal.evidence,'只读且保持空行');
 			assert.equal(data.currentReport,'是否执行表头检查？');
-			return data.candidate;
+			return '请先只读对照 Windows 预览中的空行。';
 		}
 		assert.deepEqual(data.conversation.map(row=>row.text),['已废弃的旧要求','只读且保持空行','先看 Windows 预览','是否执行表头检查？']);
 		assert.equal(data.humanIntentPhases[0].changes,'旧要求已废弃');
