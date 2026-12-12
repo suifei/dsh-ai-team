@@ -25,6 +25,8 @@ window.__ModuleLoader__.load({
 
 		const zh = {
 			acceptNextInput: '采纳下一步建议',
+			preparingNextInput: '正在生成下一步建议…',
+			humanIntentReview:'会话阶段复盘', intentChanges:'调整', intentLimits:'约束', intentOpen:'待确认', intentExtract:'用户原文摘录',
 			panel: '文渊阁',
 			sessionBoard: '打开文渊阁看板',
 			sessionProjectBoard: '打开「{project}」看板',
@@ -599,6 +601,8 @@ window.__ModuleLoader__.load({
 		};
 		const en = {
 			acceptNextInput: 'Use next suggestion',
+			preparingNextInput: 'Preparing a suggestion…',
+			humanIntentReview:'Session review', intentChanges:'Revisions', intentLimits:'Constraints', intentOpen:'Unresolved', intentExtract:'Source excerpt',
 			panel: 'Wenyuan Pavilion',
 			sessionBoard: 'Open Wenyuan Pavilion board',
 			sessionProjectBoard: 'Open board for {project}',
@@ -1300,6 +1304,8 @@ window.__ModuleLoader__.load({
 			.at-session-ghost { position:absolute; z-index:1; inset:12px 14px auto; display:flex; align-items:center; gap:.5em; min-width:0; color:var(--dsw-alias-label-caption); pointer-events:none; font:inherit; }
 			.at-session-ghost > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 			.at-session-compact { inset:0 .5em auto auto; transform:translateY(-50%); }
+			.at-intent-review { position:fixed; margin:auto; width:min(34rem,85vw); max-height:65vh; overflow:auto; pointer-events:auto; padding:1rem; border:1px solid var(--dsw-alias-border-l1); border-radius:12px; background:var(--dsw-alias-bg-layer-2); color:var(--dsw-alias-label-primary); }
+			.at-intent-review article { border-top:1px solid var(--dsw-alias-border-l1); margin-top:.6rem; padding-top:.6rem; overflow-wrap:anywhere; }
 			.at-session-suggestion { flex:none; display:inline-flex; align-items:center; gap:.35em; padding:0 .45em; border:1px solid var(--dsw-alias-border-l2); border-radius:var(--dsw-radius-sm); background:var(--dsw-specific-input-major); color:var(--dsw-alias-label-secondary); font:inherit; font-size:.85em; cursor:pointer; pointer-events:auto; }
 			.at-session-suggestion kbd { font:inherit; }
 			.at-session-suggestion:hover, .at-session-suggestion:focus-visible { background:var(--dsw-alias-bg-layer-2); color:inherit; }
@@ -7316,33 +7322,41 @@ window.__ModuleLoader__.load({
 			const initialRevision = React.useRef(null);
 			const compact = !empty && plain && opening.current && (initialRevision.current===null || revision===initialRevision.current);
 			const [hint,setHint] = React.useState(null);
+			const [pending,setPending] = React.useState(false);
 			const button = React.useRef(null);
 			const dismissed = React.useRef(null);
+			const reviewPanel=React.useRef(null);
 			React.useEffect(()=>{
 				setHint(null);
+				setPending(false);
 				const historical=opening.current;
 				if (!loaded || !hasContent || (!empty && !compact) || (busy && !historical)) return;
 				if (initialRevision.current===null) initialRevision.current=revision;
 				const controller = new AbortController();
 				const span = inputActions.captureInsertion();
+				setPending(historical);
 				let timer;
-				async function load(attempt,quick) {
+				async function load(attempt) {
 					try {
-						const response=await fetch('/ai-team/api/session-next-input?session='+encodeURIComponent(sessionId)+(historical?'&trigger=open':'')+(quick?'&quick=1':''),{
+						const response=await fetch('/ai-team/api/session-next-input?session='+encodeURIComponent(sessionId)+(historical?'&trigger=open':''),{
 							headers:{accept:'application/json'},cache:'no-store',signal:controller.signal,
 						});
 						const value=response.ok ? await response.json() : null;
 						if (controller.signal.aborted) return;
 						if (value?.text && value.seq!==dismissed.current)
-							setHint({text:value.text,seq:value.seq,revision,span,busy});
-						else if (attempt<2 && (value?.retryAfterMs || response.status>=500))
-							timer=setTimeout(()=>load(attempt+1,quick),500*(attempt+1));
-						if (quick && value?.refine && value.seq!==dismissed.current) void load(0,false);
+							setHint({text:value.text,seq:value.seq,revision,span,busy,review:value.review});
+						else if (attempt<2 && (value?.retryAfterMs || response.status>=500)) {
+							timer=setTimeout(()=>load(attempt+1),500*(attempt+1));
+							return;
+						}
+						setPending(false);
 					} catch {
-						if (!controller.signal.aborted && attempt<2) timer=setTimeout(()=>load(attempt+1,quick),500*(attempt+1));
+						if (controller.signal.aborted) return;
+						if (attempt<2) timer=setTimeout(()=>load(attempt+1),500*(attempt+1));
+						else setPending(false);
 					}
 				}
-				load(0,historical);
+				load(0);
 				return ()=>{controller.abort();clearTimeout(timer);};
 			},[sessionId,loaded,hasContent,busy,empty,compact,revision,inputActions]);
 			const shown = loaded && hasContent && (empty || compact) && hint?.busy===busy && hint.revision===revision ? hint : null;
@@ -7378,11 +7392,21 @@ window.__ModuleLoader__.load({
 				card.addEventListener('keydown',key,true);
 				return ()=>{size.disconnect();card.removeEventListener('keydown',key,true);};
 			},[shown,compact,accept]);
-			if (!shown) return null;
+			if (!shown) return pending && loaded && hasContent && empty
+				? h('div',{className:'at-session-ghost at-session-compact',role:'status'},t('preparingNextInput')) : null;
 			return h('div',{className:'at-session-ghost'+(compact?' at-session-compact':'')},compact?null:h('span',null,shown.text),
 				h('button',{ref:button,type:'button',className:'at-session-suggestion',title:t('acceptNextInput')+' · '+shown.text,
 				'aria-label':t('acceptNextInput')+' · '+shown.text,onMouseDown:e=>e.preventDefault(),onClick:accept},
-				h('span',{'aria-hidden':true},'↳'),compact?null:h('kbd',{'aria-hidden':true},'Tab')));
+				h('span',{'aria-hidden':true},'↳'),compact?null:h('kbd',{'aria-hidden':true},'Tab')),
+				shown.review?.phases?.length && !compact ? h('button',{type:'button',className:'at-session-suggestion',
+					title:t('humanIntentReview'),onClick:()=>reviewPanel.current?.showPopover()},t('humanIntentReview')) : null,
+				shown.review?.phases?.length && !compact ? h('section',{ref:reviewPanel,popover:'auto',className:'at-intent-review','aria-label':t('humanIntentReview')},
+					h('strong',null,t('humanIntentReview')),shown.review.objective?h('p',null,shown.review.objective):null,
+					shown.review.phases.map((p,i)=>h('article',{key:i},
+						h('small',null,(p.extract?t('intentExtract')+' · ':'')+'#'+p.start+(p.start===p.end?'':' – #'+p.end)),
+						h('div',null,p.goal),...Object.entries({constraints:'intentLimits',changes:'intentChanges',unresolved:'intentOpen'}).filter(([k])=>p[k]).map(([k,label])=>h('div',{key:k},h('strong',null,t(label)+' '),p[k])),
+						p.quote?h('q',null,p.quote):null)),
+					h('button',{type:'button',onClick:()=>reviewPanel.current?.hidePopover()},t('close'))) : null);
 		}
 
 		function SessionBoardShortcut({ sessionId, useSession, t, openBoard }) {

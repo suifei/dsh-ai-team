@@ -178,7 +178,7 @@ function makeReact() {
 	return React;
 }
 
-test('opening an active session shows an immediate suggestion and protects a restored draft',async()=>{
+test('opening an active session only offers the composed suggestion and protects a restored draft',async()=>{
 	const source=await readFile(new URL('../client.js',import.meta.url),'utf8');
 	for (const draft of ['', '已有草稿']) {
 		const React=makeReact(), requests=[], inserts=[];
@@ -199,8 +199,9 @@ test('opening an active session shows an immediate suggestion and protects a res
 			useSession:s=>s({openState:'open',blank:false,running:true,pendingSubmissions:[]}),
 			useInput:s=>s({draft:revision===1?draft:'正在打字',draftRev:revision,phase:'plain',attachmentIds:[],occurrences:[]})}).children[0];
 		assert.equal(render(),null);
-		assert.match(requests[0].url,/trigger=open&quick=1/);
-		requests[0].reply({seq:3,text:'核对表头',refine:true});
+		assert.match(requests[0].url,/trigger=open$/);
+		if (!draft) assert.equal(render()?.props.role,'status');
+		requests[0].reply({seq:3,text:'核对表头'});
 		await new Promise(resolve=>setImmediate(resolve));
 		const ghost=render();
 		assert.equal(ghost.children[0]?.children[0]??null,draft?null:'核对表头');
@@ -211,8 +212,8 @@ test('opening an active session shows an immediate suggestion and protects a res
 		}
 		revision++;
 		assert.equal(render(),null);
-		assert.equal(requests[1].signal.aborted,true);
-		requests[1].reply({seq:3,text:'迟到的建议'});
+		assert.equal(requests.length,1);
+		assert.equal(requests[0].signal.aborted,true);
 		await new Promise(resolve=>setImmediate(resolve));
 		assert.equal(render(),null);
 	}
