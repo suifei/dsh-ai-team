@@ -1299,6 +1299,7 @@ window.__ModuleLoader__.load({
 			[data-composer-card]:has(.at-session-suggestion) [data-composer-placeholder] { visibility:hidden; }
 			.at-session-ghost { position:absolute; z-index:1; inset:12px 14px auto; display:flex; align-items:center; gap:.5em; min-width:0; color:var(--dsw-alias-label-caption); pointer-events:none; font:inherit; }
 			.at-session-ghost > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+			.at-session-compact { inset:0 .5em auto auto; transform:translateY(-50%); }
 			.at-session-suggestion { flex:none; display:inline-flex; align-items:center; gap:.35em; padding:0 .45em; border:1px solid var(--dsw-alias-border-l2); border-radius:var(--dsw-radius-sm); background:var(--dsw-specific-input-major); color:var(--dsw-alias-label-secondary); font:inherit; font-size:.85em; cursor:pointer; pointer-events:auto; }
 			.at-session-suggestion kbd { font:inherit; }
 			.at-session-suggestion:hover, .at-session-suggestion:focus-visible { background:var(--dsw-alias-bg-layer-2); color:inherit; }
@@ -7299,49 +7300,62 @@ window.__ModuleLoader__.load({
 		}
 
 		function SessionSuggestion({sessionId,useSession,useInput,inputActions,t}) {
-			const turnStarted = useSession(s=>s.openState==='open' && (s.running || s.blank || s.awaitingFirstTurn || s.pendingSubmissions.length>0));
+			const loaded = useSession(s=>s.openState==='open' && !s.removed);
+			const hasContent = useSession(s=>!s.blank);
+			const busy = useSession(s=>!!(s.running || s.awaitingFirstTurn || s.pendingSubmissions.length));
 			const opening = React.useRef(true);
-			React.useEffect(()=>{if(turnStarted) opening.current=false;},[turnStarted]);
-			const idle = useSession(s => s.openState === 'open' && !s.running && !s.blank && !s.removed
-				&& !s.awaitingFirstTurn && !s.pendingSubmissions.length);
+			const previousBusy = React.useRef(null);
+			React.useEffect(()=>{
+				if (!loaded) return;
+				if (previousBusy.current===false && busy) opening.current=false;
+				previousBusy.current=busy;
+			},[loaded,busy]);
 			const empty = useInput(s => s.phase === 'plain' && !s.draft && !s.attachmentIds.length && !s.occurrences.length);
+			const plain = useInput(s=>s.phase==='plain');
 			const revision = useInput(s => s.draftRev);
+			const initialRevision = React.useRef(null);
+			const compact = !empty && plain && opening.current && (initialRevision.current===null || revision===initialRevision.current);
 			const [hint,setHint] = React.useState(null);
 			const button = React.useRef(null);
 			const dismissed = React.useRef(null);
 			React.useEffect(()=>{
 				setHint(null);
-				if (!idle || !empty) return;
+				const historical=opening.current;
+				if (!loaded || !hasContent || (!empty && !compact) || (busy && !historical)) return;
+				if (initialRevision.current===null) initialRevision.current=revision;
 				const controller = new AbortController();
 				const span = inputActions.captureInsertion();
 				let timer;
-				async function load(attempt) {
+				async function load(attempt,quick) {
 					try {
-						const response=await fetch('/ai-team/api/session-next-input?session='+encodeURIComponent(sessionId)+(opening.current?'&trigger=open':''),{
+						const response=await fetch('/ai-team/api/session-next-input?session='+encodeURIComponent(sessionId)+(historical?'&trigger=open':'')+(quick?'&quick=1':''),{
 							headers:{accept:'application/json'},cache:'no-store',signal:controller.signal,
 						});
 						const value=response.ok ? await response.json() : null;
 						if (controller.signal.aborted) return;
 						if (value?.text && value.seq!==dismissed.current)
-							setHint({text:value.text,seq:value.seq,revision,span});
+							setHint({text:value.text,seq:value.seq,revision,span,busy});
 						else if (attempt<2 && (value?.retryAfterMs || response.status>=500))
-							timer=setTimeout(()=>load(attempt+1),500*(attempt+1));
+							timer=setTimeout(()=>load(attempt+1,quick),500*(attempt+1));
+						if (quick && value?.refine && value.seq!==dismissed.current) void load(0,false);
 					} catch {
-						if (!controller.signal.aborted && attempt<2) timer=setTimeout(()=>load(attempt+1),500*(attempt+1));
+						if (!controller.signal.aborted && attempt<2) timer=setTimeout(()=>load(attempt+1,quick),500*(attempt+1));
 					}
 				}
-				load(0);
+				load(0,historical);
 				return ()=>{controller.abort();clearTimeout(timer);};
-			},[sessionId,idle,empty,revision,inputActions]);
-			const shown = idle && empty && hint?.revision===revision ? hint : null;
+			},[sessionId,loaded,hasContent,busy,empty,compact,revision,inputActions]);
+			const shown = loaded && hasContent && (empty || compact) && hint?.busy===busy && hint.revision===revision ? hint : null;
 			const accept = React.useCallback(()=>{
-				if (!shown || !inputActions.insertText(shown.text,shown.span)) return false;
+				if (!shown) return false;
+				const span=compact?{...shown.span,start:shown.span.end}:shown.span;
+				if (!inputActions.insertText(shown.text,span)) return false;
 				dismissed.current=shown.seq;
 				setHint(null);
 				return true;
-			},[shown,inputActions]);
+			},[shown,compact,inputActions]);
 			React.useLayoutEffect(()=>{
-				if (!shown) return;
+				if (!shown || compact) return;
 				const card=button.current?.closest('[data-composer-card]');
 				const overlay=button.current?.closest('[data-composer-overlay]');
 				const placeholder=card?.querySelector('[data-composer-placeholder]');
@@ -7363,12 +7377,12 @@ window.__ModuleLoader__.load({
 				}
 				card.addEventListener('keydown',key,true);
 				return ()=>{size.disconnect();card.removeEventListener('keydown',key,true);};
-			},[shown,accept]);
+			},[shown,compact,accept]);
 			if (!shown) return null;
-			return h('div',{className:'at-session-ghost'},h('span',null,shown.text),
+			return h('div',{className:'at-session-ghost'+(compact?' at-session-compact':'')},compact?null:h('span',null,shown.text),
 				h('button',{ref:button,type:'button',className:'at-session-suggestion',title:t('acceptNextInput')+' · '+shown.text,
 				'aria-label':t('acceptNextInput')+' · '+shown.text,onMouseDown:e=>e.preventDefault(),onClick:accept},
-				h('span',{'aria-hidden':true},'↳'),h('kbd',{'aria-hidden':true},'Tab')));
+				h('span',{'aria-hidden':true},'↳'),compact?null:h('kbd',{'aria-hidden':true},'Tab')));
 		}
 
 		function SessionBoardShortcut({ sessionId, useSession, t, openBoard }) {

@@ -48,9 +48,26 @@ test('opening a stopped history uses public progress or the unanswered request w
 		assert.equal(unanswered.outcome,outcome);
 		assert.doesNotMatch(JSON.stringify(unanswered.conversation),/private/);
 	}
-	assert.equal(sessionDialogue([events[0],start,call],true),null);
+	assert.equal(sessionDialogue([events[0],start,call],true).anchor.body,'先校对');
 	assert.equal(sessionDialogue([events[0]],true).outcome,'unknown');
-	assert.equal(sessionDialogue([...events,{...events[0],seq:5}],true),null);
+	assert.equal(sessionDialogue([...events,{...events[0],seq:5}],true).anchor.seq,5);
+});
+
+test('opening with public content immediately supplies a draft without calling a model',async()=>{
+	let history=events,calls=0;
+	const store={stat:async()=>({header:{},eventCount:history.length}),open:async()=>({read:async()=>({events:history}),close:async()=>{}})};
+	const suggest=createSessionSuggester({persistence:()=>store,defaultModel:()=>null,stop:new AbortController().signal,log:()=>{},llm:()=>{calls++;return null;}});
+	for(const tail of [events[3],{type:'turn/start',seq:4,data:{turn:2}},{type:'turn/end',seq:4,data:{reason:{kind:'interrupted'},turn:1}}]){
+		history=[events[0],events[2],tail];
+		const result=await suggest('example',true,true);
+		assert.match(result.text,/先校对/);
+		assert.equal(result.refine,true);
+	}
+	history=[{...events[0],data:{source:{kind:'user'},content:[{type:'image',data:'private-bytes'}]}}];
+	const attachment=await suggest('example',true,true);
+	assert.match(attachment.text,/image/);
+	assert.doesNotMatch(attachment.text,/private-bytes/);
+	assert.equal(calls,0);
 });
 
 test('historical task snapshots are tied to the reporting turn, its team calls and referenced items',()=>{
