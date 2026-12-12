@@ -70,6 +70,20 @@ test('opening with public content immediately supplies a draft without calling a
 	assert.equal(calls,0);
 });
 
+test('opening a historical session uses its subject and last public progress when the request includes agent setup',async()=>{
+	const events=[
+		{type:'session/title',data:{title:'核查仓库说明文件'}},
+		{seq:2,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'角色设置。'.repeat(200)}]}},
+		{seq:3,type:'assistant/message',data:{turn:1,message:{content:[{type:'text',text:'前期准备。'.repeat(180)+'\n\n已经检查 README，待复核行数。'}]}}},
+	];
+	const store={stat:async()=>({header:{},eventCount:events.length}),open:async()=>({read:async()=>({events}),close:async()=>{}})};
+	const suggest=createSessionSuggester({persistence:()=>store,log:()=>{}});
+	const {text}=await suggest('s',true,true);
+	assert.match(text,/核查仓库说明文件/);
+	assert.match(text,/待复核行数/);
+	assert.doesNotMatch(text,/角色设置|前期准备/);
+});
+
 test('historical task snapshots are tied to the reporting turn, its team calls and referenced items',()=>{
 	const task={id:'card-2',number:2,title:'New delivery',status:'pending_acceptance',resultDefinition:'check receipt',secret:'hidden'};
 	const result=(id,t)=>({type:'tool/result',data:{turn:1,message:{toolCallId:id,content:[{type:'text',text:JSON.stringify({ok:true,tasks:t})}]}}});
