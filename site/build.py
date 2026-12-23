@@ -87,7 +87,7 @@ def home():
 <section class="wrap steps"><h2>在三个地方使用文渊阁</h2><div>
 <a href="start.html"><small>01</small><h3>DSH 桌面版 · 浏览器版{ARROW}</h3><p>完整工作台：交办、流程画布、并行验收、团队管理、协作回放与官网入口。</p></a>
 <a href="mobile.html"><small>02</small><h3>DSH Go 手机端{ARROW}</h3><p>配对主机安装兼容桥后，用原生概览、看板、任务中心和团队卡牌查看项目；可改派任务、调整成员参数与切换自动调度。</p></a>
-<a href="gallery.html#31"><small>03</small><h3>手机原生界面导览{ARROW}</h3><p>七张脱敏演示截图，从品牌入口到成员卡牌，查看 DSH Go 上实际渲染的文渊阁界面。</p></a>
+<a href="gallery.html#38"><small>03</small><h3>手机原生界面导览{ARROW}</h3><p>四屏总览与七张单屏截图：从品牌入口、项目工作台到真实脱敏对话，查看 DSH Go 上实际渲染的文渊阁。</p></a>
 </div></section>
 <section class="closing"><div class="wrap"><div><h2>把第一件事交给文渊阁</h2><p>开源 · MIT 许可 · 适用于 DSH 桌面版、浏览器版和 DSH Go 手机端</p></div>
 <div class="ctas"><a class="gold" href="start.html">安装指南 {ARROW}</a><a class="outline" href="{REPO}">{STAR} 去 GitHub 点 Star</a></div></div></section>'''

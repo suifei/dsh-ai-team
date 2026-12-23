@@ -202,7 +202,7 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
 
     add("mobile", "DSH Go 手机端",
         _section_with_children(root / "GUIDE.md", "在 DSH Go 手机端使用文渊阁"),
-        "[输入栏入口](gallery.html#31) · [项目概览](gallery.html#32) · [状态看板](gallery.html#33) · [任务中心](gallery.html#34) · [任务协同](gallery.html#35) · [团队成员](gallery.html#36) · [成员卡牌](gallery.html#37)")
+        "[四屏总览](gallery.html#38) · [输入栏入口](gallery.html#31) · [项目概览](gallery.html#32) · [状态看板](gallery.html#33) · [任务中心](gallery.html#34) · [任务协同](gallery.html#35) · [团队成员](gallery.html#36) · [成员卡牌](gallery.html#37)")
 
     changes = list(_sections(root / "CHANGELOG.md", "h2"))[:4]
     add("changes", "最近更新",

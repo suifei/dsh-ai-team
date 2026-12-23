@@ -27,11 +27,11 @@
 
 [![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.211/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
 
-**DSH Go 手机端 · 原生工作台**（Android 2.3.3 实测；下图是虚构演示项目“我的项目”，演示副本暂停派发）
+**DSH Go 手机端 · 原生工作台**（Android 2.3.3 实测；从左到右：项目概览、状态看板、任务协同、原生对话）
 
-[![DSH Go 原生项目概览：四项指标、25% 演示进度、团队和收件箱，待领取 4、进行中 1、待验收 1、已验收 2](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.211/site/screens/dshgo-overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#32)
+[![DSH Go 手机原生工作台四屏总览：项目概览、状态看板、任务协同与原生对话。前三屏是虚构演示，最右真实对话的项目名称与本地路径已打码](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.211/site/screens/dshgo-collage.png)](https://suifei.github.io/dsh-ai-team/gallery.html#38)
 
-上面是同一款文渊阁在 **PC 完整工作台** 与 **DSH Go 手机原生工作台** 的样子。PC 端从总览点指标查看对应的任务，按 **G** 再按 **F** 搜索项目、成员和卡片；DSH Go 端打开原生概览、看板、任务中心和团队卡牌（更多手机截图见[输入栏入口](https://suifei.github.io/dsh-ai-team/gallery.html#31)、[看板](https://suifei.github.io/dsh-ai-team/gallery.html#33)、[团队卡牌](https://suifei.github.io/dsh-ai-team/gallery.html#37)）。点击截图可看原图，左右方向键切换场景。
+上面是同一款文渊阁在 **PC 完整工作台** 与 **DSH Go 手机原生工作台** 的样子。四屏总览前三个场景来自虚构演示项目“我的项目”（演示副本暂停派发）；最右是真实 DSH Go 对话截图，项目名称与本地路径已做像素化打码。PC 端从总览点指标查看对应的任务，按 **G** 再按 **F** 搜索项目、成员和卡片；DSH Go 端打开原生概览、看板、任务中心和团队卡牌（更多手机截图见[输入栏入口](https://suifei.github.io/dsh-ai-team/gallery.html#31)、[看板](https://suifei.github.io/dsh-ai-team/gallery.html#33)、[团队卡牌](https://suifei.github.io/dsh-ai-team/gallery.html#37)）。点击截图可看原图，左右方向键切换场景。
 
 打开或离开文渊阁时，DSH 侧栏保持原样。想给工作区多留些空间，可以手动收起。对比[侧栏展开](https://suifei.github.io/dsh-ai-team/gallery.html#27)和[手动收起](https://suifei.github.io/dsh-ai-team/gallery.html#28)的效果（DSH Web 模拟 macOS 布局）。
 
@@ -320,7 +320,7 @@ dsh --profile web --no-open --port 33271
 
 手机原生工作台提供 **概览 / 看板 / 任务 / 团队** 标签：可折叠当前任务、在任务中心和状态看板里查全部任务、展开成员卡牌并直接打开他们已有的 DSH 会话、调整工作预设 / 最大输出 / 压缩阈值，以及切换自动调度、暂停派发或修改工作区。任务详情显示真实前置依赖，并可对合法状态的任务**改派执行人**或**转移负责人**；所有写入复用原有 Human 命令并校验 revision，不改变 Web / Desktop 工作台行为。
 
-DSH Go 的原生清单只接受内置图标名，所以入口使用内置 `team` 图标，不是自定义 SVG 位图；Android 端实测版本和协议边界见 [DSH Go 适配记录](./DSH-GO.md)。顶部展示的 DSH Go 截图来自虚构演示项目“我的项目”（暂停派发、脱敏数据，不含 il2c 真实项目、任务或本机目录）。
+DSH Go 的原生清单只接受内置图标名，所以入口使用内置 `team` 图标，不是自定义 SVG 位图；Android 端实测版本和协议边界见 [DSH Go 适配记录](./DSH-GO.md)。顶部四屏图的前三屏来自虚构演示项目“我的项目”；最右是真实 DSH Go 对话截图，项目名称和本地路径已像素化打码，其余对话正文保留。
 
 <a id="打开文渊阁后提示-503"></a>
 <a id="只读编制巡检试跑"></a>
