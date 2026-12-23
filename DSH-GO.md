@@ -1,7 +1,7 @@
-# DSH Go 适配记录与验收基线（dsh-ai-team 0.4.210 · il2c 安全隔离快照）
+# DSH Go 适配记录与验收基线（dsh-ai-team 0.4.211 · il2c 安全隔离快照）
 
-> 日期：2026-12-23  
-> 状态：**0.4.210 本地适配版；尚未发布 npm / 官网 / GitHub release**  
+> 日期：2026-12-23
+> 状态：**0.4.211 正式版发布树**；DSH Go 与 DSH Desktop 双端验收记录见下文与 `.ptc/rounds/` 证据
 > 适用对象：继续迭代 DSH Go 原生界面、成员/任务/协同能力，或复跑 DSH Go 模拟器验收的人
 
 ## 结论（先看证据）
@@ -10,19 +10,27 @@
 - 原有 **蜂巢** 按钮没有被改造、没有伪造蜂巢成员。它仍是 DSH Go 自带的 Agent Hive；顶栏的 **文渊阁** 是官方 `chat.header.actions` 另一个按钮，与蜂巢并列。详见“入口与蜂巢”。
 - 原生面板已升级为 **v2 多标签工作台**：`概览 / 看板 / 任务 17 / 团队 9`。当前任务默认折叠，展开只列前 5 项并指向“任务”页；看板按状态分卡；任务中心按状态折叠分组并可进详情；团队 9 位成员各有卡牌，提供 **直接对话**、**调整参数**；概览有 **刷新 / 继续派发 / 自动调度**。
 - **0.4.210 新增任务协同**：任务详情显示真实前置任务，并对可执行状态显示 **改派执行人**（待领取任务，复用 `task.assign`）与 **转移负责人**（进行中/待领取/待验收，复用 `task.reassign`）。真实 il2c 快照上完成 4 次写入—回读—恢复闭环（#539 执行人、负责人各往返一次），全部只改隔离副本。
+- **0.4.211 正式发布**：同一份适配代码以正式版本进入 npm、GitHub main / v0.4.211 / Release、官网与插件商店；README/GUIDE/官网首页与手册新增 PC + DSH Go 优先展示和七张脱敏演示截图。原 Web / Desktop 工作台、账本和权限实现不变。
 - 这些不是静态样稿：本轮用隔离 DSH_HOME 里的 **il2c 真实账本快照** 在 DSH Go 2.3.3 Android 模拟器实际点开。**不是 Desktop 实时直连**；验证副本被有意冻结为 `runState=stopped, pmoAuto=false`，以免克隆账本触发真实模型工作。详情见“安全隔离与数据边界”。
 
-## 当前版本与验证环境（0.4.210）
+## 当前版本与验证环境（0.4.211）
 
 | 部件 | 值 | 说明 |
 |---|---|---|
-| 适配版本 | `@suifei/dsh-ai-team@0.4.210` | 本地源码；工作区未提交。0.4.209 是 v2 工作台基线，0.4.208 是 v1 il2c 看板基线 |
+| 适配版本 | `@suifei/dsh-ai-team@0.4.211` | 正式发布版；代码与 0.4.210 验证候选相同，仅正式版本号与发布文档/截图更新。0.4.209 是 v2 工作台基线，0.4.208 是 v1 il2c 看板基线 |
 | DSH Go App | `2.3.3` / versionCode `12231739` | Android 16 / API 36，x86_64 AVD `DSHGo_API36_x86_64`，模拟器 `emulator-5554` |
 | DSH Go Agent Host | `0.1.0` | 本地 `E:/works/dsh-Go/runtime/agent-host`，HTTP `127.0.0.1:44024` |
 | dsh-go-bridge | `0.5.0` | 本地源码 link；inventory/contributions/views/invoke 实测可用 |
 | 隔离验证 DSH | `0.3.0-rc.4` | `dsh web`，`DSH_HOME=E:/works/dsh-ai-team/.ptc/android-env/dsh-home-isolated`，`DSH_PROFILE=web` |
 | 原官方 Desktop | 进程 `19648` 仍运行 | 官方 Desktop/profile/会话未由本验证停或写；Desktop 自己仍在正常活动（验证期间 live ledger 追加 seq29934 `stream/posted` actor agent，与本验证 seq29945–29948 的 human 任务事件不是同一文件）。本轮未把验证 Host 指向真实 `~/.dsh` |
 | 唯一 data source | Desktop il2c 的只读复制 | 项目 id `prj_01M742TSJEQ455QZHP241D`，工作区 `E:\works\il2c` |
+
+## DSH Desktop 双端验收（正式发布前）
+
+- **活动官方 Desktop 基线**：PID `19648` 的 DeepSeek Harness Desktop 真实窗口正在运行并显示侧栏 **文渊阁**；`plugin_manager list_plugins` 回读 `include:ai-team` = `@suifei/dsh-ai-team`，`enabled:true, fiberPhase:active`；`list_bundles` 回读已发布 `0.4.206` enabled。按 AGENTS「桌面端安装与发布分开」没有改/重启用户的真实 Desktop profile 或窗口。
+- **候选版本的官方 Desktop-profile 实测**：复制已初始化的 Desktop profile 到独立验收 home、仅在隔离内改名 `desktopqa`，用官方 CLI 安装当前本地 link；用官方 `DeepSeek Harness.exe → dsh-desktop-host/lib/cli.js --profile desktopqa --no-open --port 0` 起宿主，用真实官方 Web 客户端（无头 Edge/Playwright 1600×1000 zh-CN）访问。结果：`/ai-team/api/health` 返回 `version:"0.4.211", ok:true, activeProjectId:"prj_main"`；点击侧栏 **文渊阁** 后出现「收件箱 / 团队管理 / 6 人 / 我的项目 / 设置项目工作目录」与 `Project 的成员会在这个目录里执行 Task` 等原版工作台内容；**pageerror/console error = 0**；截图 `desktop-wenyuan.png`。
+- 证据在 `.ptc/rounds/dsh-ai-team-desktop-accept-20261224/desktop-acceptance.json`、`probe-045211.log`、`desktop-wenyuan.png`。隔离候选宿主已停，真实 Desktop profile 仍为 `0.4.206`（发布后由用户按需手动更新；本发布不替他安装/重启桌面端）。
+- 全量 `node --test` 在正式候选（含桌面现有测试与 DSH Go 测试）**879/879** 通过；没有新增顶层 dshGo 依赖，无桥时 Desktop/Web 原版路径不受影响。原 Web/Desktop 页面截图/核心交互逻辑未修改，更新的只有 README/GUIDE/官网/CHANGELOG 和 DSH Go 可选适配代码。
 
 ## 安全隔离与数据边界（重要）
 
@@ -46,7 +54,7 @@
 5. 只把 ai-team 状态引用的 **1 个 host session + 9 个成员 session**（共 10 个目录，约 30 MB）复制进隔离 `sessions/--E-works-il2c--/`。真实 session 文件只读，未修改。
 6. 之后所有 DSH Go 的读/写都打到隔离 `DSH_HOME`。验证完成后再次检查隔离 DSH 日志无 `already owned` / `wake planner failed` / `PMO tick failed` / `boot.fail`。
 
-**数据读数（复制时）**：原快照 `runState=running, pmoAuto=true`；账本 29,129,005 字节、完整行至 head `29933`；554 任务 = done 536 / pending 16 / in_progress 1 / cancelled 1；9 个非退休 Agent；17 个活跃任务；16 个受阻任务；收件箱 34，未读 0。冻结副本写入 seq 29934（pmo false）与 29935（runState stopped）后到 head `29935`。  
+**数据读数（复制时）**：原快照 `runState=running, pmoAuto=true`；账本 29,129,005 字节、完整行至 head `29933`；554 任务 = done 536 / pending 16 / in_progress 1 / cancelled 1；9 个非退休 Agent；17 个活跃任务；16 个受阻任务；收件箱 34，未读 0。冻结副本写入 seq 29934（pmo false）与 29935（runState stopped）后到 head `29935`。
 **冻结后的隔离副本**：`runState=stopped, pmoAuto=false`；任务数/计数不变；没启动模型回合（验证中 `working=0, in_progress=1` 不变）。
 
 > 因此截图里的“已暂停 / 自动调度关闭”是**隔离验证副本的安全冻结状态**，不是对官方 Desktop il2c 当前状态的断言。要 live 看/控官方项目，需把 DSH Go 接到已经运行的 Desktop 引擎或经授权代理；不能用两个 writer 抢一个账本，也不能共享真实会话写入句柄。
@@ -72,7 +80,7 @@
 - `docs/design/agent-hive.md`：蜂巢成员来自可调度的 Agent 会话/后端；DSH 侧通过 hive 插件把被邀请的 DSH 会话注册成成员。`dshGo` 协议没有“插件向蜂巢注册 Agent/成员”的贡献字段；文渊阁成员是项目内部子会话。
 - 本轮没有改造蜂巢、没有创建群、没有发送蜂巢消息。**不抢原按钮**，用官方 `chat.header.actions` 并列新增文渊阁按钮。若还要把 9 位成员放进蜂巢，需要上游蜂巢接入点或专门 adapter，另行评估。
 
-## 0.4.210 新增：任务协同（真实回读，可逆）
+## 0.4.210 起具备的任务协同（真实回读，可逆）
 
 ### 任务详情与状态感知动作
 
@@ -166,7 +174,7 @@
 - 没有 dsh-go 桥时，顶层 `inject` 不含 `dshGo`；`ctx.inject(['dshGo'])` 可选注入不进入，不报错、不影响原 Web/Desktop 工作台。单测含无桥注册。
 - `package.json` 的 `engines.dsh` 仍保持 `>=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`；未改客户端 `client.js`、核心 service/账本/权限实现，只增加 DSH Go 适配层和可选回调。
 
-## 验证结果（0.4.210 最新）
+## 验证结果（0.4.211 发布候选）
 
 | 验证 | 结果 | 证据 |
 |---|---|---|
@@ -229,7 +237,7 @@ node --test *> .ptc\rounds\dshgo-ai-team-20261223\node-test-045209-full.log
 3. 成员卡是只读摘要 + 三字段调参；人格/工作法目前只显示压缩摘要，没有全文/知识库/技能编辑。
 4. 看板是状态卡+任务行，不是拖拽式 kanban；任务中心分组有 50 条/组上限、概览只展示前 5 条。
 5. DSH Go 自定义 logo/bitmap 仍未支持；目前是 `team` 内置图标+文字。原生设置页仍显示“暂不支持在这里设置”。
-6. 仍是本地 0.4.210 源码，**未提交、未发布**；真实 web profile 仅留作上一轮验证历史，原版 Web/Desktop 完整功能继续由既有代码/全量测试覆盖。
+6. `0.4.211` 是正式发布版本；0.4.207–0.4.210 是随该版本交付的本地迭代记录。真实 web profile 仅留作上一轮验证历史，原版 Web/Desktop 完整功能继续由既有代码/全量测试覆盖。
 
 ## 原始依据
 
