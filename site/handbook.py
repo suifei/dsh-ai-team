@@ -110,6 +110,7 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
         "[打开工作流画布](gallery.html#13) · [查看大图](gallery.html#14) · [缩小看全局](gallery.html#15)",
         "## 安排并行步骤",
         _part(readme["哪些步骤能一起做？"], "用 **＋ 派任务**").split("下图")[0],
+        _part(readme["哪些步骤能一起做？"], "新建的独立任务").split("\n\n![")[0],
         _part(readme["哪些步骤能一起做？"], "成员共用"),
         "## 为什么有的任务要等",
         "七张独立任务卡共用六个名额时，第一位成员释放名额，队首就能补上。如果第七张卡要汇总前六份结果，就需要等六项都通过验收。即使有空闲成员，依赖关系也依然生效。",

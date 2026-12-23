@@ -357,6 +357,7 @@ async function boot(diag, config = {}, persistence) {
 			workspacePath: project.workspacePath ?? '',
 			diag,
 			pmoMaxRounds: config.pmoMaxRounds,
+			autoDecompose: true,
 			teamPreset: teamPresetFor(config, diag),
 		});
 		runtimes.set(project.id, runtime);
@@ -1042,6 +1043,12 @@ export function apply(ctx, config = {}) {
 					else if (event?.type === 'tool/call' && turnsInFlight.has(session.id)) {
 						const args = teamCallArguments(event);
 						if (typeof args?.taskId === 'string') turnsInFlight.set(session.id, args.taskId);
+					}
+					if (event?.type === 'turn/start' || event?.type === 'turn/end') {
+						const activityRuntime = runtimeForAgent(session.id);
+						// 成员忙碌不写账本；沿用 change 帧让前端重读 bootstrap 中的 working，
+						// 并继续经过 250ms 合帧，避免新增一套旁路状态。
+						if (activityRuntime !== null) broadcast(undefined, activityRuntime);
 					}
 				}
 				// 成员输出探针：直接观察成员回合产出了什么（判定「成员是否真的在
@@ -3250,6 +3257,7 @@ export function apply(ctx, config = {}) {
 					resumeInitialRoster,
 					blueprint,
 					pmoAuto,
+					autoDecompose: true,
 				});
 				// 登记后工作台和启动恢复才可见。先落地确认过的成员和首发任务。
 				try {

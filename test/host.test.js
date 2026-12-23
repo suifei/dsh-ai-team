@@ -652,6 +652,8 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		});
 		assert.equal(createSecond.status, 200);
 		const createdSecond = (await createSecond.json()).task;
+		const idlePresence = (await (await fetch(`${base}/ai-team/api/bootstrap`)).json()).agents.find(agent => agent.id === 'a1').working;
+		assert.equal(idlePresence, false, '账本里的 running 不会把空闲成员标成工作中');
 		// A queued member update can arrive between ready and the task write.
 		let changed;
 		do {
@@ -661,6 +663,16 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		} while (!changed.board.columns.todo.some(task => task.id === createdSecond.id));
 		assert.ok(changed.rev > initial.rev);
 		assert.equal(changed.board.counts.todo, 3);
+		await sessionEventListeners[0]({ id: reseatedSessionId }, { type: 'turn/start', data: { turn: 101 } });
+		let activityFrame;
+		do { activityFrame = await nextFrame(); } while (activityFrame.type !== 'change');
+		const busy = await (await fetch(`${base}/ai-team/api/bootstrap`)).json();
+		assert.equal(busy.agents.find(agent => agent.id === 'a1').working, true, 'turn/start 立即可读到工作中');
+		await sessionEventListeners[0]({ id: reseatedSessionId }, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+		do { activityFrame = await nextFrame(); } while (activityFrame.type !== 'change');
+		const settled = await (await fetch(`${base}/ai-team/api/bootstrap`)).json();
+		assert.equal(settled.agents.find(agent => agent.id === 'a1').working, false, 'turn/end 后恢复空闲');
+		assert.equal(settled.agents.find(agent => agent.id === 'a1').status, 'running', '实时回合不写回或篡改账本状态');
 		controller.abort();
 
 		// 首次激活还在准备技能时，用户又发私信并撤销了原任务。私信必须独立投递一次。

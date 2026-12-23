@@ -62,8 +62,8 @@ def home():
                    for i, label in tabs)
     intro = [
         ("dispatch", "说清目标", "从一句话开始，补上验收要求。截图和文件可以直接拖进输入框。"),
-        ("workflow", "交给团队", "主理人拆分任务，独立的步骤同时推进。沿着画布上的连线，找到还在等待的环节。"),
-        ("reviews", "核对结果", "按任务查看原始指令、实物和验收结论。讨论和回放支持 Markdown，便于阅读分项结果和代码。"),
+        ("workflow", "交给团队", "独立任务先拆成连通流程，再按依赖并行推进。成员忙闲和失败状态在侧栏实时更新。"),
+        ("reviews", "核对结果", "失败可直达模型设置或重试任务，讨论和回放支持 Markdown。按任务核对原始指令、实物和验收结论。"),
     ]
     steps = "".join(f'<a href="{slug}.html"><small>0{i}</small><h3>{title}{ARROW}</h3><p>{body}</p></a>'
                     for i, (slug, title, body) in enumerate(intro, 1))
@@ -73,7 +73,7 @@ def home():
   <div class="wrap"><div class="intro">
     <a class="version" href="changes.html"><span>v{VERSION}</span>DeepSeek Harness 插件 {ARROW}</a>
     <h1>一句话，调动<br><em>一支 AI 团队。</em></h1>
-    <p>多位 Agent 并行执行、独立验收。<br class="wide">在同一个工作区看进度、与成员对话、核对交付。</p>
+    <p>多位 Agent 并行执行、独立验收。<br class="wide">在同一个工作区拆解流程、看谁在工作、核对交付。</p>
     <div class="ctas"><a class="gold" href="start.html">快速开始 {ARROW}</a><a class="outline" href="gallery.html#5">浏览界面</a></div>
   </div></div>
 </section>

@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,36 @@ import { TeamService } from '../lib/host/service.js';
 const human = { kind: 'human', memberId: 'h1' };
 const a1 = { kind: 'agent', memberId: 'a1' };
 const a2 = { kind: 'agent', memberId: 'a2' };
+
+test('bootstrap reports live working separately from durable member status', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'ai-team-presence-'));
+	const ledger = openLedger({ dir: join(root, 'ledger'), projectId: 'prj_presence', fsync: false });
+	const service = new TeamService({ ledger });
+	try {
+		await service.dispatch({ type: 'member.add', actor: human, payload: { id: 'h1', name: 'Human', kind: 'human' } });
+		for (const id of ['a1', 'a2']) await service.dispatch({ type: 'member.add', actor: human, payload: { id, name: id, kind: 'agent', status: 'idle' } });
+		await service.dispatch({ type: 'member.bind', actor: human, payload: { memberId: 'a1', sessionId: 's1' } });
+		await service.dispatch({ type: 'member.bind', actor: human, payload: { memberId: 'a2', sessionId: 's2' } });
+		await service.dispatch({ type: 'project.create', actor: human, payload: { workspacePath: process.cwd(), name: 'Presence', ownerId: 'a1' } });
+		const statusOf = (id) => {
+			const agent = service.bootstrap('prj_presence').agents.find((row) => row.id === id);
+			return { status: agent.status, working: agent.working };
+		};
+		service.inTurn = id => id === 's1';
+		assert.deepEqual([statusOf('a1'), statusOf('a2')], [
+			{ status: 'running', working: true },
+			{ status: 'running', working: false },
+		], 'running records binding, working reports the currently active host turn');
+		service.inTurn = () => false;
+		assert.deepEqual([statusOf('a1'), statusOf('a2')], [
+			{ status: 'running', working: false },
+			{ status: 'running', working: false },
+		], 'a finished turn leaves the durable binding intact while clearing working');
+	} finally {
+		ledger.close();
+		await rm(root, { recursive: true, force: true });
+	}
+});
 
 test('TeamService blocks duplicate tasks and a second claim while QA is pending', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'ai-team-guards-'));

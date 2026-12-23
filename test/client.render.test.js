@@ -456,6 +456,18 @@ function byClass(tree, className) {
 	return found;
 }
 
+function byType(tree, type) {
+	const found = [];
+	const visit = (node) => {
+		if (Array.isArray(node)) { node.forEach(visit); return; }
+		if (node === null || typeof node !== 'object') return;
+		if (node.type === type) found.push(node);
+		visit(node.children);
+	};
+	visit(tree);
+	return found;
+}
+
 async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,markdown=true}={}) {
 	const source=await readFile(new URL('../client.js',import.meta.url),'utf8');
 	const data=structuredClone(BOOTSTRAP),React=makeReact(),commands=[],uploads=[];
@@ -475,6 +487,7 @@ async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,
 		fetch:async(url,options)=>{
 			const ok=body=>({ok:true,json:async()=>body});
 			if (url.startsWith('/ai-team/api/bootstrap')) return bootstrap ? bootstrap(url,data) : ok(data);
+			if (url==='/ai-team/api/models') return ok(MODELS);
 			if (history && url.includes('/members/') && url.includes('/history')) return history(url,options);
 			if (url.startsWith('/ai-team/api/risks') && onRiskRequest) { onRiskRequest(url); return ok(RISKS); }
 			if (url==='/ai-team/api/teams' && teams) return ok({teams:await teams});
@@ -1195,6 +1208,150 @@ test('live activity stays visible above backlogs and counts only unfinished memb
 	assert.ok(history.find(history.render(),'at-teampulsehint'));
 });
 
+test('当前协作可切换全部或仅工作中，按实时回合更新徽标和排序',async()=>{
+	const frames={};
+	const {data,render,find,tick}=await dispatchHarness({
+		browser:{EventSource:class {addEventListener(key,fn){frames[key]=fn;} close(){}}},
+		setup(data){
+			data.agents=[
+				{id:'a1',name:'青岚',role:'执行',status:'running',working:false,sessionId:'s1'},
+				{id:'a2',name:'墨渊',role:'复核',status:'running',working:true,sessionId:'s2'},
+				{id:'a3',name:'白砚',role:'验收',status:'failed',working:false,sessionId:'s3'},
+				{id:'a4',name:'知微',role:'文档',status:'running',working:false,sessionId:'s4'},
+				{id:'a5',name:'旧成员',role:'归档',status:'retired',working:false},
+			];
+			data.tasks=[
+				{id:'t1',number:1,title:'实现',status:'in_progress',ownerId:'a1',assigneeId:'a1',blockedBy:[]},
+				{id:'t2',number:2,title:'复核',status:'in_progress',ownerId:'a2',assigneeId:'a2',blockedBy:[]},
+				{id:'t3',number:3,title:'复验',status:'in_progress',ownerId:'a3',assigneeId:'a3',blockedBy:[]},
+				{id:'t4',number:4,title:'文档',status:'done',ownerId:'a4',assigneeId:'a4',blockedBy:[]},
+			];
+			data.threads={};
+		},
+	});
+	const rows=()=>byClass(find(render(),'at-member-shortcuts'),'at-agent').filter(row=>row.type==='div');
+	const filter=()=>find(render(),'at-memberfilter');
+	const filterButton=mode=>byType(filter(),'button').find(button=>button.props['data-member-filter']===mode);
+	const choose=mode=>filterButton(mode).props.onClick();
+	assert.equal(find(render(),'at-members-head').type,'div');
+	const summary=()=>rows().map(row=>{
+		const badge=find(row,'at-agentstatus');
+		return {
+			name:find(row,'at-agentname').children[0],
+			key:row.props['data-agent-status'],
+			label:byClass(badge,'at-agentstatuslabel')[0]?.children[0],
+			badge:badge?.props['data-agent-status'],
+			emoji:byClass(badge,'at-agentstatusemoji')[0]?.children[0] ?? '',
+			spinner:byClass(badge,'at-agentstatusspin').length,
+			dot:byClass(row,'at-dot')[0]?.props.className,
+		};
+	});
+	assert.deepEqual(summary(),[
+		{name:'墨渊',key:'running',label:'运行中',badge:'running',emoji:'⚡',spinner:1,dot:'at-dot at-dot-running'},
+		{name:'青岚',key:'idle',label:'空闲',badge:'idle',emoji:'',spinner:0,dot:'at-dot at-dot-idle'},
+		{name:'白砚',key:'failed',label:'失败',badge:'failed',emoji:'',spinner:0,dot:'at-dot at-dot-failed'},
+		{name:'知微',key:'idle',label:'空闲',badge:'idle',emoji:'',spinner:0,dot:'at-dot at-dot-idle'},
+	]);
+	assert.equal(filterButton('all').props['aria-pressed'],true);
+	assert.equal(filterButton('working').props['aria-pressed'],false);
+	assert.equal(rows().some(row=>find(row,'at-agentname').children[0]==='旧成员'),false,'全部不包含已退役成员');
+	assert.equal(find(rows()[0],'at-agentstatus').type,'button','状态徽标是独立按钮，不嵌套在主按钮里');
+	assert.equal(find(find(rows()[0],'at-agentmain'),'at-agentstatus'),undefined);
+	assert.match(find(rows()[0],'at-agentmain').props['aria-label'],/运行中/);
+	assert.equal(byClass(find(rows()[0],'at-agentconfig'),'at-agentfail').length,0,'实时徽标不重复显示旧的失败文案');
+
+	choose('working');
+	assert.equal(filterButton('working').props['aria-pressed'],true);
+	assert.equal(filterButton('all').props['aria-pressed'],false);
+	assert.deepEqual(summary().map(row=>row.name),['墨渊'],'仅工作中只显示有实时回合的成员');
+
+	data.agents[0].working=true;
+	data.agents[1].working=false;
+	data.agents[3].working=true;
+	frames.change({data:'{}'});
+	await tick();
+	assert.deepEqual(summary().map(row=>[row.name,row.key,row.label]),[
+		['青岚','running','运行中'],['知微','running','运行中'],
+	],'开启或结束回合后，仅工作列表无需刷新即可更新');
+	assert.equal(summary().filter(row=>row.spinner===1).length,2);
+
+	choose('all');
+	assert.deepEqual(summary().map(row=>[row.name,row.key]),[
+		['青岚','running'],['知微','running'],['墨渊','idle'],['白砚','failed'],
+	],'全部显示所有在职成员，仍把工作中的成员排在前面');
+	filterButton('all').props.onClick();
+	assert.equal(summary().length,4,'筛选按钮保留状态，重复点击当前视图不丢失成员');
+
+	data.agents[0].working=false;
+	data.agents[3].working=false;
+	frames.change({data:'{}'});
+	await tick();
+	assert.deepEqual(summary().map(row=>row.name),['青岚','墨渊','白砚','知微'],'无人在工作时，全部列表仍按原顺序显示空闲与失败成员');
+
+	choose('working');
+	assert.deepEqual(summary(),[]);
+	assert.match(JSON.stringify(find(render(),'at-memberempty')),/暂无正在工作的成员/);
+	choose('all');
+	assert.equal(summary().length,4,'从空的工作列表切回全部即可恢复展示');
+	const legacy=await dispatchHarness();
+	assert.equal(find(legacy.render(),'at-agentstatus').props['data-agent-status'],'running','旧宿主没有 working 字段时沿用原有状态');
+});
+
+test('失败徽标直达成员模型设置，可切换模型并重试任务',async()=>{
+	const {data,render,find,tick,commands}=await dispatchHarness({
+		setup(data){
+			Object.assign(data.agents[0],{
+				status:'failed',working:false,config:{provider:'old',model:'stopped'},
+				lastFailure:{category:'billing',attempt:2,message:'quota exhausted'},
+			});
+			data.agents[1].working=false;
+		},
+		async post(command){
+			const member=data.agents[0];
+			if(command.type==='member.config.update') Object.assign(member,{config:{...member.config,...command.payload.patch}});
+			if(command.type==='member.retry') member.status='provisioning';
+			if(command.type==='member.activate') { member.status='running'; member.working=true; }
+			return {ok:true,json:async()=>({member})};
+		},
+	});
+	const row=byClass(find(render(),'at-member-shortcuts'),'at-agent').find(node=>node.type==='div'&&find(node,'at-agentname').children[0]==='青岚');
+	const recover=find(row,'at-agentstatus-action');
+	assert.equal(recover.type,'button');
+	assert.equal(recover.props['data-agent-status'],'failed');
+	assert.match(recover.props['aria-label'],/切换模型或重试任务/);
+	assert.equal(find(find(row,'at-agentmain'),'at-agentstatus-action'),undefined,'徽标在主会话按钮之外，点击不会被主按钮接管');
+	recover.props.onClick({stopPropagation(){}});
+	const profile=()=>find(render(),'at-profile-editor');
+	assert.ok(profile(),'失败徽标打开成员资料');
+	assert.ok(find(profile(),'at-modelfields'),'直接进入模型设置页');
+	assert.match(JSON.stringify(profile()),/账户余额或配额不足/);
+	assert.ok(find(profile(),'at-recoverynote'),'失败原因和恢复提示在模型页可见');
+	const retry=()=>byClass(profile(),'at-btn-warn').find(node=>node.type==='button');
+	assert.match(JSON.stringify(retry()),/重试任务/);
+
+	const selectControl=find(find(profile(),'at-modelfields'),'select');
+	assert.equal(selectControl.props.value,'old');
+	selectControl.props.onChange({target:{value:'prov'}});
+	render();
+	assert.equal(find(find(profile(),'at-modelfields'),'select').props.value,'prov');
+	profile().props.onSubmit({preventDefault(){}});
+	for(let i=0;i<4;i++) await tick();
+	assert.equal(profile(),undefined);
+	assert.deepEqual(commands.find(command=>command.type==='member.config.update').payload,{
+		memberId:'a1',patch:{provider:'prov',model:'m1'},reason:'workbench config',
+	});
+	assert.equal(data.agents[0].config.model,'m1');
+
+	byClass(find(render(),'at-member-shortcuts'),'at-agentstatus-action')[0].props.onClick({});
+	assert.ok(find(profile(),'at-modelfields'),'再次点击失败徽标仍直达模型设置');
+	assert.deepEqual(byType(find(profile(),'at-modelfields'),'select').slice(0,2).map(select=>select.props.value),['prov','m1'],'重新读取成员资料时保留刚保存的模型');
+	retry().props.onClick();
+	for(let i=0;i<4;i++) await tick();
+	assert.deepEqual(commands.slice(-2).map(command=>command.type),['member.retry','member.activate']);
+	assert.equal(commands.at(-1).payload.memberId,'a1');
+	assert.match(commands.at(-1).payload.prompt,/继续未完成的工作/);
+});
+
 test('workspace keeps one full member roster, team tabs and a project return path',async()=>{
 	const {render,find,tick,update}=await dispatchHarness({setup(data){
 		for (let n=3;n<=8;n++) data.agents.push({id:'a'+n,name:'协作者'+n,role:'设计',status:n===8?'retired':'running'});
@@ -1208,7 +1365,12 @@ test('workspace keeps one full member roster, team tabs and a project return pat
 	assert.equal(website.props.target,'_blank');
 	assert.equal(website.props.rel,'noopener noreferrer');
 	assert.equal(current('at-pending').children[0],'未读 · 1');
-	assert.equal(byClass(current('at-member-shortcuts'),'at-agent').length,3);
+	assert.equal(byClass(current('at-member-shortcuts'),'at-agent').length,7,'默认全部显示所有在职成员');
+	const memberFilter=mode=>byType(current('at-memberfilter'),'button').find(button=>button.props['data-member-filter']===mode);
+	memberFilter('working').props.onClick();
+	assert.equal(byClass(current('at-member-shortcuts'),'at-agent').length,6,'只显示当前运行中的成员');
+	memberFilter('all').props.onClick();
+	assert.equal(byClass(current('at-member-shortcuts'),'at-agent').length,7);
 	assert.equal(current('at-roster'),undefined);
 	assert.equal(current('at-talented'),undefined);
 	assert.equal(current('at-mobilepop'),undefined);
@@ -1315,6 +1477,60 @@ test('the workflow preview assigns independent steps, clears stale links and rej
 	assert.deepEqual(commands[0].payload.goals[0].steps.map(s=>[s.assigneeId,s.after]),[
 		['a1',[]],['a3',[]],['a1',[1,2]],['a1',[3]],
 	]);
+});
+
+test('任务中心可手动把未开工的独立任务编辑成流程，确认后调用原子拆解命令',async()=>{
+	let updated;
+	const {render,find,commands,data,update,tick}=await dispatchHarness({
+		setup(data){
+			data.planOptions={active:true,limits:{title:200,steps:16,result:400,bytes:4096},assignees:['a1','a2']};
+			data.tasks.push({id:'ind',number:6,title:'数据导出',resultDefinition:'输出异常记录和复验结果',status:'pending',blockedBy:[],revision:1,ownerId:'a1',assigneeId:'a1'});
+		},
+		async post(command){
+			if(command.type!=='task.decompose') throw new Error('unexpected '+command.type);
+			assert.equal(command.payload.taskId,'ind');
+			assert.equal(command.payload.expectedRevision,1);
+			assert.deepEqual(command.payload.goals[0].steps.map(step=>step.resultDefinition),['实现导出','复验导出']);
+			data.tasks=data.tasks.filter(task=>task.id!=='ind');
+			data.tasks.push(
+				{id:'f1',number:6,title:'实现导出',resultDefinition:'可复核的导出',status:'pending',blockedBy:[],goalPath:{title:'数据导出',firstNumber:6},revision:1},
+				{id:'f2',number:7,title:'复验导出',resultDefinition:'独立复验',status:'pending',blockedBy:['f1'],goalPath:{title:'数据导出',firstNumber:6},revision:1},
+			);
+			updated=command.payload;
+			return {ok:true,json:async()=>({tasks:data.tasks.slice(-2),replacedTaskId:'ind'})};
+		},
+	});
+	find(render(),'at-tab-center').props.onClick();
+	const center=()=>find(render(),'at-taskcenter');
+	const link=byClass(center(),'at-decompose-link').find(node=>node.type==='button');
+	assert.ok(link,'独立待办提供拆解入口');
+	assert.equal(link.props['aria-label'],'拆解为流程 #6');
+	byClass(center(),'at-mode')[0].children[1].props.onClick();
+	const mapNode=id=>byClass(find(render(),'at-mapgrid'),'at-mapnode').find(node=>node.props['data-task-id']===id);
+	assert.equal(byClass(mapNode('ind'),'at-decompose-link').length,1,'依赖图里的独立节点也提供手动拆解入口');
+	assert.equal(byClass(mapNode('t3'),'at-decompose-link').length,0,'已完成任务不提供拆解入口');
+	byClass(center(),'at-mode')[0].children[0].props.onClick();
+	link.props.onClick();
+	const flow=()=>find(render(),'at-flow-editor');
+	assert.match(JSON.stringify(flow()),/#6/);
+	const input=()=>find(flow(),'textarea').props;
+	assert.equal(input().value,'数据导出\n输出异常记录和复验结果');
+	const next=()=>find(flow(),'at-flow-footer').children.at(-1).props;
+	update(input(),'数据导出\n只写一步');
+	next().onClick();
+	assert.match(JSON.stringify(flow()),/下面至少写两步/);
+	assert.equal(commands.length,0);
+	update(input(),'数据导出\n实现导出\n复验导出');
+	next().onClick();
+	await next().onClick();
+	for(let i=0;i<3;i++) await tick();
+	assert.ok(updated, JSON.stringify(flow()));
+	assert.equal(updated.goals.length,1);
+	assert.equal(updated.goals[0].title,'数据导出');
+	assert.deepEqual(updated.goals[0].steps.map(step=>step.assigneeId),['a1','a1']);
+	assert.equal(find(render(),'at-flow-editor'),undefined);
+	assert.match(JSON.stringify(center()),/#6 实现导出/);
+	assert.match(JSON.stringify(center()),/#7 复验导出/);
 });
 
 test('the goal list surfaces concurrent tasks and opens the selected branch',async()=>{
@@ -2197,7 +2413,7 @@ test('headless render: workbench main path evaluates every component without ref
 		assert.ok(source.includes(`${key}: '${zh}'`), `${key} 中文为「${zh}」`);
 	}
 
-	// 「恢复 墨渊」直接打开成员资料窗，「重试」就在窗里（用户 2026-11-20：恢复白砚要先找到资料窗才看得到「重试」）。
+	// 「恢复 墨渊」直接打开成员资料窗的模型页，「重试任务」就在窗里。
 	let recover = null;
 	const findRecover = (node) => {
 		if (recover !== null || node === null || typeof node !== 'object') return;
@@ -2222,7 +2438,8 @@ test('headless render: workbench main path evaluates every component without ref
 	};
 	gatherProfile(mainRender());
 	assert.ok(profileStrings.includes('agentTeam.memberProfileTitleName'), 'the member profile dialog opens');
-	assert.ok(profileStrings.includes('agentTeam.retry'), 'the failed member profile shows 重试');
+	assert.ok(profileStrings.includes('agentTeam.retryTask'), 'the failed member profile shows 重试任务');
+	assert.ok(byClass(mainRender(),'at-modelfields').length > 0, '恢复失败成员时直接进入模型设置');
 
 	// #103: actually enter the dedicated page, rather than checking only source strings.
 	const find = (node, pred) => {

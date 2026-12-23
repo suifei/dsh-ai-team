@@ -153,6 +153,7 @@ window.__ModuleLoader__.load({
 			agentFailure: 'LLM 失败：{category} · 第 {n} 次',
 			agentFailureShort: '失败',
 			agentProvisioning: '正在准备记忆',
+			agentPreparing: '准备中',
 			agentFailed: '失败',
 			agentRetired: '已退役',
 			groupCreated: '新建 {n} 个任务',
@@ -306,7 +307,11 @@ window.__ModuleLoader__.load({
 			memberDiscard: '资料有未保存的修改。放弃修改并继续？',
 			memberStart: '和 {name} 开始对话', memberStartHint: '直接提问或交代工作，发送后才会唤醒这位成员。',
 			memberEmpty: '这段会话还没有可显示的对话。', memberReadError: '暂时读不到会话记录，请重试。',
-			memberFailed: '成员当前不可用，请在成员资料中重试。', memberPaused: '项目已暂停，发送只会唤醒这位成员。',
+			memberFailed: '成员当前不可用。点击上方「成员资料」切换模型，或重试任务。', memberPaused: '项目已暂停，发送只会唤醒这位成员。',
+			memberRecoveryAction: '处理 {name} 的失败：切换模型或重试任务',
+			memberRecoveryTitle: '成员暂时不可用',
+			memberRecoveryReason: '失败原因：{reason}',
+			memberRecoveryHint: '可切换到可用模型后保存，或点「重试任务」让成员继续未完成的工作。',
 			memberLimit: '消息长度不能超过 16,000 个字符。', memberSettings: '成员管理',
 			memberDelivery_queued: '等待投递', memberDelivery_delivered: '已送达', memberDelivery_failed: '未送达，请检查成员状态后重发',
 			agentChatUnavailable: '宿主没有可用的 Session 打开能力。',
@@ -322,6 +327,7 @@ window.__ModuleLoader__.load({
 			teamPulseWorking: '成员正在工作',
 			teamPulseStarting: '正在处理请求，有新任务时会显示在这里。',
 			memberShortcuts:'当前协作', memberAll:'{n} 人', memberOpenWork:'在手 {n} 项', memberSearch:'搜索成员姓名或职责', memberEmpty:'没有匹配的成员',
+			memberFilterLabel:'成员显示范围', memberFilterAll:'全部', memberFilterWorking:'工作中', memberNoWorking:'暂无正在工作的成员',
 			newProject: '新建项目',
 			addAgent: '添加成员',
 			newProjectTitle: '新建项目',
@@ -360,6 +366,9 @@ window.__ModuleLoader__.load({
 			flowGuide: '第一行写目标，下面每行写一步要交付的结果。预览后可以调整顺序和执行人。',
 			flowExample: '改进新用户注册\n列出注册失败的原因和复现步骤\n修复问题并补充回归测试\n用新账号验证注册，附测试记录',
 			flowCheck: '第一行写目标（最多 {title} 字），至少再写一步。', flowAssign: '选择执行人',
+			decomposeTask: '拆解为流程', decomposeShort: '拆解', taskDecomposing: '待拆解', decomposeDone: '已拆解为流程。',
+			decomposeGuide: '把独立任务 #{number}「{title}」拆成工作协同流程。第一行写流程目标，下面每行写一步；至少两步且有真实前后依赖。预览后确认执行人，确认后原任务卡会被新流程步骤替换。',
+			decomposeFlowCheck: '第一行写流程目标（最多 {title} 字），下面至少写两步，并保留真实的前后依赖。',
 			flowLimit: '请拆分流程，每次最多 {steps} 步，每步最多 {result} 字。', flowDuplicate: '有两个相同的步骤，请写清各自要交付的结果。',
 			flowReview: '默认依次执行。只有互不依赖、不会改动同一文件的步骤才选并行。下一组会等上一组全部验收通过。',
 			flowParallel: '并行执行', flowTogether: '让第 {range} 步并行', flowSplit: '从第 {n} 步拆开', flowNeed: '并行需 {n} 名成员',
@@ -595,6 +604,7 @@ window.__ModuleLoader__.load({
 			addNote: '加备忘',
 			addSkill: '加技能',
 			retry: '重试',
+			retryTask: '重试任务',
 			retried: '已重试并重新激活。',
 			save: '保存',
 			saving: '保存中…',
@@ -852,6 +862,7 @@ window.__ModuleLoader__.load({
 			agentFailure: 'LLM failure: {category} · attempt {n}',
 			agentFailureShort: 'failed',
 			agentProvisioning: 'Preparing memory',
+			agentPreparing: 'Preparing',
 			agentFailed: 'Failed',
 			agentRetired: 'Retired',
 			groupCreated: '{n} tasks created',
@@ -1005,7 +1016,11 @@ window.__ModuleLoader__.load({
 			memberDiscard: 'Discard unsaved profile changes and continue?',
 			memberStart: 'Chat with {name}', memberStartHint: 'Ask a question or give instructions. Sending your message wakes this teammate.',
 			memberEmpty: 'No visible messages in this session yet.', memberReadError: 'Could not load this conversation. Please retry.',
-			memberFailed: 'This member is unavailable. Retry from their profile.', memberPaused: 'Project paused. Sending wakes only this member.',
+			memberFailed: 'This member is unavailable. Open Profile above to switch models, or retry tasks.', memberPaused: 'Project paused. Sending wakes only this member.',
+			memberRecoveryAction: 'Resolve {name} failure: switch model or retry tasks',
+			memberRecoveryTitle: 'Member temporarily unavailable',
+			memberRecoveryReason: 'Failure reason: {reason}',
+			memberRecoveryHint: 'Switch to an available model and save, or retry tasks so the member can continue unfinished work.',
 			memberLimit: 'Messages cannot exceed 16,000 characters.', memberSettings: 'Manage member',
 			memberDelivery_queued: 'Queued', memberDelivery_delivered: 'Delivered', memberDelivery_failed: 'Not delivered. Check member status before resending.',
 			agentChatUnavailable: 'This host cannot open a Session.',
@@ -1020,7 +1035,8 @@ window.__ModuleLoader__.load({
 			teamPulseTitle: 'Team activity',
 			teamPulseWorking: 'Members are working',
 			teamPulseStarting: 'Work is in progress. New tasks will appear here.',
-			memberShortcuts:'Working now', memberAll:'{n} members', memberOpenWork:'{n} open', memberSearch:'Search by name or role', memberEmpty:'No matching members',
+			memberShortcuts:'Team members', memberAll:'{n} members', memberOpenWork:'{n} open', memberSearch:'Search by name or role', memberEmpty:'No matching members',
+			memberFilterLabel:'Member list filter', memberFilterAll:'All', memberFilterWorking:'Working', memberNoWorking:'No members working now',
 			newProject: 'New project',
 			addAgent: 'Add member',
 			newProjectTitle: 'New project',
@@ -1059,6 +1075,9 @@ window.__ModuleLoader__.load({
 			flowGuide: 'Write the goal on the first line, then one deliverable per line. Preview to reorder steps and assign members.',
 			flowExample: 'Improve registration\nDocument the failure and reproduction steps\nFix it and add regression tests\nVerify with a new account and attach the results',
 			flowCheck: 'Add a goal of up to {title} characters and at least one step.', flowAssign: 'Choose a member',
+			decomposeTask: 'Decompose into workflow', decomposeShort: 'Split', taskDecomposing: 'Awaiting plan', decomposeDone: 'Decomposed into a workflow.',
+			decomposeGuide: 'Split task #{number} “{title}” into a collaborative workflow. Put the goal on the first line and one deliverable per line below; use at least two connected steps. Review assignees, then confirm to replace the original task with these steps.',
+			decomposeFlowCheck: 'Add a workflow goal of up to {title} characters and at least two steps with real dependencies.',
 			flowLimit: 'Split this workflow into at most {steps} steps of up to {result} characters each.', flowDuplicate: 'Two steps are identical. Give each one a distinct deliverable.',
 			flowReview: 'Steps run in order by default. Only run independent steps in parallel if they edit different files. All steps in a group must pass review before the next group starts.',
 			flowParallel: 'Parallel', flowTogether: 'Run steps {range} in parallel', flowSplit: 'Split before step {n}', flowNeed: 'Needs {n} members',
@@ -1294,6 +1313,7 @@ window.__ModuleLoader__.load({
 			addNote: 'Add note',
 			addSkill: 'Add skill',
 			retry: 'Retry',
+			retryTask: 'Retry tasks',
 			retried: 'Retried and re-activated.',
 			save: 'Save',
 			saving: 'Saving…',
@@ -1450,6 +1470,14 @@ window.__ModuleLoader__.load({
 			failed: 'agentFailed',
 			retired: 'agentRetired',
 		};
+		// New hosts report a live turn with working. Older payloads do not carry
+		// that field and keep presenting their durable status as before.
+		function agentStatusKey(agent) {
+			const status = agent?.status ?? 'idle';
+			if (status === 'failed' || status === 'retired' || status === 'provisioning') return status;
+			if (typeof agent?.working === 'boolean') return agent.working ? 'running' : 'idle';
+			return status;
+		}
 		const QUADRANTS = [
 			{ key: 'q1', name: 'q1Title', def: 'q1Def', empty: 'q1Empty', tone: 'warn', icon: 'alert' },
 			{ key: 'q2', name: 'q2Title', def: 'q2Def', empty: 'q2Empty', tone: 'business', icon: 'dot' },
@@ -1568,6 +1596,9 @@ window.__ModuleLoader__.load({
 			return groups?.[key] ?? [];
 		}
 		const taskMembers = task => [task.ownerId, task.assigneeId, task.reviewerId, task.reviewTargetId];
+		const canDecomposeTask = (task, tasks) => task?.status === 'pending' && task.tombstone !== true && !task.goalPath
+			&& !task.blueprintRun && !(task.blockedBy?.length)
+			&& !tasks.some(other => other.id !== task.id && other.blockedBy?.includes(task.id));
 		const memberOfTask = (task, id) => id && taskMembers(task).includes(id);
 		const reviewBucket = task => task.status !== 'pending_acceptance' ? null : task.needsHumanQa ? 'stHumanQa'
 			: task.reviewTargetId ? 'reviewAssigned' : task.reviewQueued ? 'reviewWaiting' : null;
@@ -1902,6 +1933,13 @@ window.__ModuleLoader__.load({
 			.at-count { margin-left: auto; color: var(--dsw-alias-label-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 			.at-h { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 16px 8px 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 			.at-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+			.at-members-head { gap: 4px; justify-content: space-between; }
+			.at-memberfilter { display:inline-flex; align-items:center; gap:2px; flex:none; padding:2px; border-radius:var(--dsw-radius-sm); background:var(--dsw-alias-bg-layer-2); letter-spacing:normal; text-transform:none; }
+			.at-memberfilter button { border:0; border-radius:calc(var(--dsw-radius-sm) - 1px); padding:1px 6px; background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:10px; font-weight:500; line-height:16px; white-space:nowrap; cursor:pointer; }
+			.at-memberfilter button:hover { color:var(--dsw-alias-label-primary); }
+			.at-memberfilter button[aria-pressed=true] { background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); box-shadow:0 0 0 1px var(--dsw-alias-border-l1); }
+			.at-memberfilter button:focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:1px; }
+			.at-memberempty { margin:2px 8px 4px; color:var(--dsw-alias-label-caption); font-size:11px; line-height:16px; white-space:normal; }
 
 
 			.at-project-list { min-width:0; margin-block-start:10px; border-block-start:1px solid var(--dsw-alias-border-l1); }
@@ -1966,6 +2004,17 @@ window.__ModuleLoader__.load({
 			.at-dot-failed { background: var(--dsw-alias-state-error-primary); }
 			.at-dot-retired { background: var(--dsw-alias-label-caption); opacity: .5; }
 			.at-agentmeta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+			.at-agentstatus { display:inline-flex; align-items:center; align-self:center; gap:3px; flex:0 0 auto; max-width:100%; min-height:18px; padding:0 6px; border:0; border-radius:999px; font:inherit; font-size:10px; line-height:18px; white-space:nowrap; }
+			.at-agentstatus-action { cursor:pointer; }
+			.at-agentstatus-action:hover { filter:brightness(.97); }
+			.at-agentstatus-action:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
+			.at-agentstatusmark { display:inline-grid; place-items:center; flex:none; width:11px; height:11px; }
+			.at-agentstatusspin { width:9px; height:9px; box-sizing:border-box; border-radius:50%; border:1.5px solid currentColor; border-right-color:transparent; }
+			.at-agentstatusemoji { flex:none; font-size:10px; line-height:1; }
+			.at-agentstatus-running { color:var(--dsw-alias-state-business-primary); background:var(--dsw-alias-state-business-tertiary); }
+			.at-agentstatus-idle { color:var(--dsw-alias-label-caption); background:var(--dsw-alias-bg-layer-2); }
+			.at-agentstatus-provisioning { color:var(--dsw-alias-state-warn-label); background:var(--dsw-alias-state-warn-tertiary); }
+			.at-agentstatus-failed { color:var(--dsw-alias-state-error-primary); background:var(--dsw-alias-state-warn-tertiary); }
 			.at-agentname { align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 18px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 			.at-agentname:hover { text-decoration: underline; }
 			.at-agentrole { min-width: 0; color: var(--dsw-alias-label-caption); font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2653,6 +2702,8 @@ window.__ModuleLoader__.load({
 			.at-fieldgrid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; }
 			.at-fieldgrid3 .at-modelfields, .at-fieldgrid3 .at-modelfields > .at-fieldrow { display: contents; }
 			.at-fieldgrid3 .at-modelfields > :not(.at-fieldrow) { grid-column: 1 / -1; }
+			.at-recoverynote { display:flex; flex-direction:column; gap:2px; padding:8px 10px; border-left:2px solid var(--dsw-alias-state-error-primary); border-radius:var(--dsw-radius-sm); background:var(--dsw-alias-state-warn-tertiary); color:var(--dsw-alias-label-primary); font-size:12px; line-height:18px; }
+			.at-recoverynote > span { color:var(--dsw-alias-label-secondary); }
 			.at-notesbox { max-height: 200px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 			.at-split { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 1.7fr); gap: 16px; align-items: start; }
 			.at-teamcomposer { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 1.4fr) minmax(240px, 1.1fr); gap: 14px; align-items: start; }
@@ -2883,6 +2934,7 @@ window.__ModuleLoader__.load({
 			@keyframes at-detail-enter { from { opacity:.45; transform:translateX(12px); } }
 			@keyframes at-count-change { from { opacity:.35; transform:translateY(2px); } }
 			@keyframes at-highlight { from { background:var(--dsw-alias-state-business-tertiary); } }
+			@keyframes at-agentstatus-spin { to { transform:rotate(360deg); } }
 			@media (prefers-reduced-motion:no-preference) {
 				.at-root :is(.at-agent,.at-prow,.at-card,.at-mapnode,.at-overview-tile,.at-tab,.at-btn,.at-navrow,.at-tasklink,.at-slices button,.at-recordnav button,.at-centertable tr), [data-at-control] {
 					transition:background-color .15s ease,color .15s ease,border-color .15s ease,box-shadow .18s ease;
@@ -2893,6 +2945,7 @@ window.__ModuleLoader__.load({
 				.at-right { animation:at-detail-enter .18s ease-out; }
 				.at-memberview,.at-taskstage > [role=tabpanel],.at-tabcount,.at-slices button span,.at-historyitem[open] > p,.at-taskchecks[open] > div { animation:at-count-change .18s ease-out; }
 				.at-statusjump,.at-replaysteps [aria-current=step],.at-historyitem[open] summary { animation:at-highlight .55s ease-out; }
+				.at-agentstatus-running .at-agentstatusspin { animation:at-agentstatus-spin 1.1s linear infinite; }
 			}
 			@media (prefers-reduced-motion: reduce) {
 				.at-session-board svg, .at-session-board[data-running]::after { animation: none; transition: none; }
@@ -3633,8 +3686,8 @@ window.__ModuleLoader__.load({
 					path, actions.filter(action=>open!=='extra' || !action.pinned).map(action => renderAction(action, true))) : null);
 		}
 
-		function FlowEditor({ t, project, agents, options, active, onPlan, onClose }) {
-			const [text, setText] = React.useState('');
+		function FlowEditor({ t, project, agents, options, active, onPlan, onClose, sourceTask = null, initialText = '' }) {
+			const [text, setText] = React.useState(initialText);
 			const [title, setTitle] = React.useState('');
 			const [steps, setSteps] = React.useState([]);
 			// 仅记录用户亲自合并的相邻边。调整顺序或改写步骤后不可沿用旧编号。
@@ -3692,7 +3745,7 @@ window.__ModuleLoader__.load({
 			function review() {
 				if (text.length > limits.bytes) { setError(tf(t,'flowLimit',limits)); return; }
 				const [goal, ...lines] = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-				if (!goal || goal.length > limits.title || !lines.length) { setError(tf(t,'flowCheck',limits)); return; }
+				if (!goal || goal.length > limits.title || lines.length < (sourceTask ? 2 : 1)) { setError(tf(t, sourceTask ? 'decomposeFlowCheck' : 'flowCheck', limits)); return; }
 				if (lines.length > limits.steps || lines.some(line=>line.length > limits.result)) { setError(tf(t,'flowLimit',limits)); return; }
 				if (new Set(lines).size !== lines.length) { setError(t('flowDuplicate')); return; }
 				setTitle(goal);
@@ -3732,7 +3785,9 @@ window.__ModuleLoader__.load({
 			return h(Modal, { open:true, onClose:()=>{ if (!sending.current) onClose(); }, title:t('flowPlan'), closeLabel:t('close'),
 				className:'at-workbench-dialog at-flow-dialog', contentClassName:'at-dialog-content' },
 				h('div', {className:'at-flow-editor'},
-					h('p', null, t(preview ? 'flowReview' : 'flowGuide')),
+					h('p', null, sourceTask && !preview
+						? tf(t, 'decomposeGuide', { number: taskNo(sourceTask), title: sourceTask.title })
+						: t(preview ? 'flowReview' : 'flowGuide')),
 					!preview ? areaControl({rows:6, value:text, 'aria-label':t('flowGuide'), placeholder:t('flowExample'),
 						onChange:e=>{ setText(e.target.value); setError(''); }})
 					: h('div', null,
@@ -4240,7 +4295,7 @@ window.__ModuleLoader__.load({
 			});
 		}
 
-		function DependencyMap({ t, tasks, rows, selectedId, decisions, onOpen, onMember, anchor, onAnchor }) {
+		function DependencyMap({ t, tasks, rows, selectedId, decisions, onOpen, onMember, onDecompose, anchor, onAnchor }) {
 			const graph=React.useMemo(()=>dependencyLayout(tasks),[tasks]);
 			const {byId}=graph;
 			const scene=React.useMemo(()=>mapScene(rows,graph),[rows,graph]);
@@ -4359,6 +4414,7 @@ window.__ModuleLoader__.load({
 							(point.x+mapWidth)*z+tx>size.width || (point.y+mapHeight)*z+ty>size.height-38)) setPose(locate(point));
 					},onBlur:()=>setHighlight(null)},
 					h('div',{className:'at-nodehead'},h('span',{className:'at-num'},'#'+taskNo(task)),
+						task.awaitingDecomposition ? h(Tag,{tone:'info'},t('taskDecomposing')) : null,
 						note ? h(Tag,{tone:'warning'},t(note)) : null, h(StatusPill,{t,status:task.status,needsHumanQa:task.needsHumanQa})),
 					h('button',{type:'button',className:'at-ct',title:task.title,onClick:e=>open(task,e)},task.title),
 					h(TaskLinks,{t,task,byId,onOpen:open,limit:compare?undefined:3}),
@@ -4371,7 +4427,8 @@ window.__ModuleLoader__.load({
 							onClick:e=>{close();onMember(task.assigneeId,e);}}) : h('span',null,t('unassigned')),
 						!compare ? h('button',{type:'button',className:'at-tasklink','aria-pressed':pinned,
 							onClick:()=>anchor && !pinned ? setSecond(task.id) : onAnchor(pinned?null:task.id)},withIco('board',t(pinned?'mapRemove':'mapCompare'))) : null,
-						h('button',{type:'button',className:'at-tasklink',onClick:e=>open(task,e,'replay')},withIco('clock',t('mapReplay')))));
+						h('button',{type:'button',className:'at-tasklink',onClick:e=>open(task,e,'replay')},withIco('clock',t('mapReplay'))),
+						!compare && onDecompose && canDecomposeTask(task,tasks) ? h('button',{type:'button',className:'at-tasklink at-decompose-link','aria-label':tf(t,'decomposeTask')+' #'+taskNo(task),title:t('decomposeTask'),onClick:e=>onDecompose(task,e)},withIco('flow',t('decomposeShort'))) : null));
 			}
 			return h(React.Fragment,null,
 				picks.length===2 ? h(Modal,{open:true,onClose:close,title:t('mapCompare')+'  #'+taskNo(picks[0])+' / #'+taskNo(picks[1]),
@@ -4414,11 +4471,12 @@ window.__ModuleLoader__.load({
 						:t(overview?'mapOverview':'mapHint'))) : null);
 		}
 
-		function TaskCenter({ t, tasks, agents, stream, decisions, onAnswer, selectedId, onOpen:open, onSend, onMember, initialIds, initialLabel, onClear, hidden }) {
+		function TaskCenter({ t, tasks, agents, stream, decisions, onAnswer, selectedId, onOpen:open, onSend, onMember, onDecompose, flowOptions, project, initialIds, initialLabel, onClear, hidden }) {
 			const [query, setQuery] = React.useState('');
 			const [slice,setSlice] = React.useState('all');
 			const [map,setMap] = React.useState(false);
 			const [anchor,setAnchor] = React.useState(null);
+			const [decomposeSource,setDecomposeSource] = React.useState(null);
 			const [context, setContext] = React.useState(null);
 			const [receipt, setReceipt] = React.useState('');
 			const [answers, setAnswers] = React.useState(null);
@@ -4474,6 +4532,8 @@ window.__ModuleLoader__.load({
 			}));
 			if(!map) rows.sort(recentFirst); // found 是筛选副本，保留原任务顺序和流程编排。
 			const outside=!!text && !rows.length && (found.length>0 || selection && tasks.some(matches));
+			const decomposable=task=>Boolean(onDecompose && flowOptions && project && canDecomposeTask(task,tasks));
+			const startDecompose=task=>{ if (decomposable(task)) setDecomposeSource(task); };
 			const clearFilters=()=>{setSlice('all');if(selection)onClear();};
 			function links(task){
 				const at=activityAt(task);
@@ -4488,6 +4548,8 @@ window.__ModuleLoader__.load({
 					chip('centerInputs',task.originRefs?.length,e=>open(task,e,'sources')),
 					chip('centerReplies',task.replies,e=>open(task,e,'discussions')),
 					related('centerDepends',before),related('centerAfter',after),
+					decomposable(task) ? h('button',{type:'button',className:'at-tasklink at-decompose-link',title:t('decomposeTask'),'aria-label':tf(t,'decomposeTask')+' #'+taskNo(task),onClick:()=>startDecompose(task)},withIco('flow',t('decomposeTask'))) : null,
+					task.awaitingDecomposition ? h(Tag,{tone:'info'},t('taskDecomposing')) : null,
 					at ? h('button',{type:'button',className:'at-tasklink at-rowtime',title:t('centerUpdated')+' · '+fmtDateTime(at),onClick:e=>open(task,e,'timeline')},
 						h(Ico,{name:'clock',size:12}),fmtDateTime(at)) : null);
 			}
@@ -4564,7 +4626,7 @@ window.__ModuleLoader__.load({
 				initialIds ? h('div',{className:'at-scopebar'},
 					h('span',null,initialLabel||t('centerRelated'),' · ',tf(t,'mapCount',{n:candidates.length})),
 					h('button',{type:'button',className:'at-tasklink',onClick:clearFilters},withIco('close',t('filterClear')))) : null,
-				map ? h(DependencyMap,{key:slice+':'+text,t,tasks,rows,selectedId,decisions,onOpen:open,onMember,anchor:tasks.some(task=>task.id===anchor)?anchor:null,onAnchor:setAnchor}) :
+				map ? h(DependencyMap,{key:slice+':'+text,t,tasks,rows,selectedId,decisions,onOpen:open,onMember,onDecompose:decomposable?startDecompose:null,anchor:tasks.some(task=>task.id===anchor)?anchor:null,onAnchor:setAnchor}) :
 				h('div',{className:'at-centerresults'},h('table', { className:'at-centertable' },
 					h('thead', null, h('tr', null, ['taskDetail','centerAgent','centerProgress','centerReview','centerEvidence'].map(k=>h('th',{key:k,scope:'col'},t(k))))),
 					h('tbody', null, rows.map(task => {
@@ -4585,7 +4647,10 @@ window.__ModuleLoader__.load({
 									h('button',{type:'button',className:'at-tasklink at-review-history',onClick:e=>open(task,e,'reviews')},t(review))) : '—'),
 							h('td',{'data-label':t('centerEvidence')},task.evidenceCount?h('button',{type:'button',className:'at-tasklink at-evidence-count',title:t('centerEvidence'),onClick:e=>open(task,e,'evidence')},task.evidenceCount):'—'));
 					})))),!rows.length ? h('p',{className:'at-filternote'},outside || !text && (initialIds || slice!=='all') ?
-						[t('centerFiltered'),' ',h('button',{key:'clear',type:'button',className:'at-tasklink',onClick:clearFilters},t('filterClear'))] : t(text?'centerDispatchHint':'emptyBoardTitle')) : null);
+						[t('centerFiltered'),' ',h('button',{key:'clear',type:'button',className:'at-tasklink',onClick:clearFilters},t('filterClear'))] : t(text?'centerDispatchHint':'emptyBoardTitle')) : null,
+				decomposeSource ? h(FlowEditor,{ key:'decompose:'+decomposeSource.id+':'+decomposeSource.revision, t, project, agents, options:flowOptions, active:false, sourceTask:decomposeSource,
+					initialText:[decomposeSource.title,...String(decomposeSource.resultDefinition ?? '').split(/\r?\n/).map(line=>line.trim()).filter(Boolean)].join('\n'),
+					onPlan:payload=>onDecompose(decomposeSource,payload), onClose:()=>setDecomposeSource(null) }) : null);
 		}
 		function BoardColumn({ t, status, items, tasks, selected, follows, doneOpen, onToggleDone, onOpen, onToggleFollow, board }) {
 			const meta = statusMeta(status);
@@ -4811,24 +4876,47 @@ window.__ModuleLoader__.load({
 			active ? h(Ico, { name:'check', size:13 }) : null);
 		}
 
-		function AgentRow({ t, agent, selected, onAgentMore, onAgentChat, onMember, taskCount }) {
-			const statusText = t(AGENT_STATUS[agent.status] ?? 'agentIdle');
+		function AgentStatusBadge({ t, status, onClick, actionTitle }) {
+			const label = t(status === 'provisioning' ? 'agentPreparing' : AGENT_STATUS[status] ?? 'agentIdle');
+			const props = { className: cx('at-agentstatus', 'at-agentstatus-' + status, onClick && 'at-agentstatus-action'), 'data-agent-status': status, title: actionTitle ?? label };
+			const children = [
+				status === 'running'
+					? h('span', { className: 'at-agentstatusmark', 'aria-hidden': 'true' }, h('span', { className: 'at-agentstatusspin' }))
+					: status === 'failed'
+						? h('span', { className: 'at-agentstatusmark', 'aria-hidden': 'true' }, h(Ico, { name: 'alert', size: 11 }))
+						: status === 'provisioning'
+							? h('span', { className: 'at-agentstatusmark', 'aria-hidden': 'true' }, h(Ico, { name: 'clock', size: 11 }))
+							: h('span', { className: 'at-agentstatusmark', 'aria-hidden': 'true' }, h(Ico, { name: 'dot', size: 8 })),
+				h('span', { className: 'at-agentstatuslabel' }, label),
+				status === 'running' || status === 'provisioning'
+					? h('span', { className: 'at-agentstatusemoji', 'aria-hidden': 'true' }, status === 'running' ? '⚡' : '⏳')
+					: null,
+				onClick && status === 'failed' ? h(Ico, { name: 'chevron', size: 11 }) : null,
+			];
+			return onClick
+				? h('button', { ...props, type: 'button', 'aria-label': actionTitle ?? label, onClick }, children)
+				: h('span', props, children);
+		}
+
+		function AgentRow({ t, agent, selected, onAgentMore, onAgentChat, onAgentRecover, onMember, taskCount }) {
+			const status = agentStatusKey(agent);
+			const statusText = t(AGENT_STATUS[status] ?? 'agentIdle');
 			const config = agent.config ?? null;
 			const model = config?.model ? config.model : t('agentDefaultModel');
 			const context = Number.isFinite(config?.contextWindow) ? ' · ctx ' + Math.round(config.contextWindow / 1000) + 'k' : '';
 			const version = Number.isFinite(agent.configVersion) && agent.configVersion > 0 ? ' · v' + agent.configVersion : '';
 			const failure = agent.status === 'failed' ? (agent.lastFailure ?? null) : null;
-			return h('div', { className: 'at-agent at-agent-session', role: 'listitem' },
+			return h('div', { className: 'at-agent at-agent-session', role: 'listitem', 'data-agent-status': status },
 				h('button', {
 					className: 'at-agentmain',
 					type: 'button',
-					'aria-label': tf(t, 'agentOpen', { name: agent.name }),
+					'aria-label': tf(t, 'agentOpen', { name: agent.name }) + ' · ' + statusText,
 					title: [tf(t,'agentOpen',{name:agent.name}),statusText,model+context+version].join(' · '),
 					'aria-current': selected ? 'true' : undefined,
 					onClick: (event) => onAgentChat(agent, event),
 				},
 					h('span',{className:'at-agentphoto'},h(Avatar, { name: agent.name, avatar:agent.avatar, size:onMember?38:30 }),
-						h('span', { className: 'at-dot at-dot-' + (agent.status ?? 'idle'), 'aria-hidden': 'true' })),
+						h('span', { className: 'at-dot at-dot-' + status, 'aria-hidden': 'true' })),
 					h('span', { className: 'at-agentmeta' },
 						h('span', { className: 'at-agentname', title: agent.name }, agent.name),
 						h('span', { className: 'at-agentrole', title: agent.role ?? '' },
@@ -4838,12 +4926,13 @@ window.__ModuleLoader__.load({
 							className: 'at-agentconfig',
 							title: [model + context + version, failure ? tf(t, 'agentFailure', { category: failure.category, n: failure.attempt }) : ''].filter(Boolean).join(' · '),
 						},
-							h('span', null, model + context + version),
-							failure && !onMember ? h('span', { className: 'at-agentfail' }, t('agentFailureShort')) : null))),
+							h('span', null, model + context + version)))),
 				onMember ? h('button',{type:'button', className:'at-tasklink at-agent-work',onClick:e=>onMember(agent,e),
 					'title':tf(t,'memberDetail',{name:agent.name}),'aria-label':tf(t,'memberDetail',{name:agent.name})+' · '+statusText+' · '+tf(t,'memberOpenWork',{n:taskCount})},
-					h('span',{className:agent.status==='failed'?'at-agentfail':undefined},statusText),h('span',null,tf(t,'memberOpenWork',{n:taskCount})))
-					: h('span', { className: 'at-sr' }, statusText),
+					h('span',{className:status==='failed'?'at-agentfail':undefined},statusText),h('span',null,tf(t,'memberOpenWork',{n:taskCount})))
+					: h(AgentStatusBadge, { t, status, actionTitle: status === 'failed'
+						? tf(t, 'memberRecoveryAction', { name: agent.name }) : tf(t, 'agentOpen', { name: agent.name }) + ' · ' + statusText,
+						onClick: event => status === 'failed' && onAgentRecover ? onAgentRecover(agent, event) : onAgentChat(agent, event) }),
 				h('button', {
 					className: 'at-agentmore',
 					type: 'button',
@@ -4853,16 +4942,16 @@ window.__ModuleLoader__.load({
 				}, h(Ico, { name:'pen', size:14 })));
 		}
 
-		function AgentList({t,agents,tasks,activeId,onAgentChat,onAgentMore,onMember}) {
+		function AgentList({t,agents,tasks,activeId,onAgentChat,onAgentMore,onAgentRecover,onMember}) {
 			const open = onMember ? tasks.filter(openWork) : [];
 			return h('div',{className:onMember?'at-roster':'at-member-shortcuts',role:'list','aria-label':t(onMember?'agentsAria':'memberShortcuts')},
-				agents.map(agent=>h(AgentRow,{key:agent.id,t,agent,selected:activeId===agent.id,onAgentChat,onAgentMore,onMember,
+				agents.map(agent=>h(AgentRow,{key:agent.id,t,agent,selected:activeId===agent.id,onAgentChat,onAgentMore,onAgentRecover,onMember,
 					taskCount:onMember ? open.filter(task=>memberOfTask(task,agent.id)).length : undefined})));
 		}
 
 		function TeamPulse({ t, agents, tasks, onOpen, onCancelAllPending, cancelBusy, onStatus, onMember }) {
 			const active = tasks.filter(openWork).sort((a,b)=>workOrder.indexOf(a.status)-workOrder.indexOf(b.status) || recentFirst(a,b));
-			if (!active.length && !agents.some(agent=>agent.status==='running')) return null;
+			if (!active.length && !agents.some(agent=>agentStatusKey(agent)==='running')) return null;
 			const pendingTasks = active.filter(task=>task.status==='pending');
 			const counts = { in_progress: 0, pending: 0, pending_acceptance: 0 };
 			for (const task of active) counts[task.status] += 1;
@@ -5213,12 +5302,12 @@ window.__ModuleLoader__.load({
 			const filtered = tasks.filter(task=>status==='all' || task.status===status).sort(recentFirst);
 			const roles = task => [task.ownerId===agent.id && t('taskOwner'),task.assigneeId===agent.id && t('taskAssignee'),
 				(task.reviewTargetId===agent.id || task.reviewerId===agent.id) && t('centerReviewer')].filter(Boolean).join(' · ');
-			const meta = [project?.name,agent.role,agent.qa && 'QA',t(AGENT_STATUS[agent.status] ?? 'agentIdle'),agent.config?.model].filter(Boolean).join(' · ');
+			const meta = [project?.name,agent.role,agent.qa && 'QA',t(AGENT_STATUS[agentStatusKey(agent)] ?? 'agentIdle'),agent.config?.model].filter(Boolean).join(' · ');
 			return h('div', { className: 'at-memberview' },
 				h('div', { className: 'at-memberviewhead' },
 					h('button', { className:'at-btn at-btn-small at-memberback',type:'button',autoFocus:page!=='chat' || !!chat.blocked,onClick:onBack,'aria-label':t('back'),title:t('back') },h(Ico,{name:'back'})),
 					h('span',{className:'at-agentphoto'},h(Avatar,{name:agent.name,avatar:agent.avatar,size:36}),
-						h('span',{className:'at-dot at-dot-'+(agent.status ?? 'idle'),'aria-hidden':'true'})),
+						h('span',{className:'at-dot at-dot-'+agentStatusKey(agent),'aria-hidden':'true'})),
 					h('div', { className: 'at-memberviewid' },
 						h('strong',{title:agent.name},agent.name),h('span',{title:meta},meta)),
 					h('div',{className:'at-mode at-membernav',role:'group','aria-label':agent.name},
@@ -5252,18 +5341,16 @@ window.__ModuleLoader__.load({
 						: h(EmptyState, { t, title: t('memberNoTasks'), body: t('memberNoTasksBody'), compact: true })));
 		}
 
-		function LeftPanel({ t, data, projectId, activeId, scope, inboxUnread, onInbox, teamActive, onTeam, onProject, onNewProject, onFindOpen, onAgentMore, onAgentChat }) {
+		function LeftPanel({ t, data, projectId, activeId, scope, inboxUnread, onInbox, teamActive, onTeam, onProject, onNewProject, onFindOpen, onAgentMore, onAgentChat, onAgentRecover, memberListMode, onMemberListMode }) {
 			const projects = data.projects.filter((project) => !project.archived);
 			// 完整名册和人才池只在团队管理。项目内保留正在协作的成员直达会话。
 			const local = scope==='project' && projectId && data.project?.id===projectId && !data.project.archived;
 			const activeAgents = local ? data.agents.filter(agent=>agent.status!=='retired') : [];
-			const involved = new Set();
-			if (local) for (const task of data.tasks) {
-				if (!openWork(task)) continue;
-				for (const id of taskMembers(task)) if (id) involved.add(id);
-			}
-			const shortcuts = activeAgents.filter(agent=>involved.has(agent.id) || agent.status==='running' || agent.status==='failed')
-				.sort((a,b)=>Number(b.status==='running')-Number(a.status==='running')).slice(0,3);
+			const workingAgents = activeAgents.filter(agent=>agentStatusKey(agent)==='running');
+			const mode = memberListMode === 'working' ? 'working' : 'all';
+			// Both views put live workers first. "全部" contains every non-retired
+			// member; "工作中" only contains members with a live host turn.
+			const shortcuts = mode === 'working' ? workingAgents : [...workingAgents, ...activeAgents.filter(agent=>agentStatusKey(agent)!=='running')];
 			const archived = data.projects.filter((project) => project.archived);
 			return h('div', null,
 				h('nav', { className: 'at-nav', 'aria-label': t('navAria') },
@@ -5285,8 +5372,15 @@ window.__ModuleLoader__.load({
 						h(Ico, { name:'external' }), h('span', null, t('websiteGuide'))),
 				),
 				h(ProjectList, { t, projects, archived, activeId:projectId, onProject, onNewProject, onFindOpen }),
-				shortcuts.length ? h('div', { className:'at-h' }, t('memberShortcuts')) : null,
-				shortcuts.length ? h(AgentList,{t,agents:shortcuts,activeId,onAgentMore,onAgentChat}) : null);
+				local && activeAgents.length ? h('div', { className:'at-h at-members-head' },
+					h('span', null, t('memberShortcuts')),
+					h('div', { className:'at-memberfilter', role:'group', 'aria-label':t('memberFilterLabel') },
+						[['all','memberFilterAll'],['working','memberFilterWorking']].map(([value,label]) => h('button', {
+							key:value, type:'button', 'data-member-filter':value, 'aria-pressed':mode===value,
+							onClick:() => onMemberListMode?.(value),
+						}, t(label))))) : null,
+				local && activeAgents.length && !shortcuts.length ? h('div', { className:'at-memberempty', role:'status' }, t('memberNoWorking')) : null,
+				shortcuts.length ? h(AgentList,{t,agents:shortcuts,activeId,onAgentMore,onAgentChat,onAgentRecover}) : null);
 		}
 
 		function PromptEditor({ t, onClose }) {
@@ -7254,6 +7348,7 @@ window.__ModuleLoader__.load({
 				return () => { workspacePickRequest.current += 1; };
 			}, [newOpen, workspaceOpen]);
 			const [memberView, setMemberView] = React.useState(null);
+			const [memberListMode, setMemberListMode] = React.useState('all');
 			// 人员池（全局层）：进入该 scope 时拉取一次聚合视图。
 			const [peopleData, setPeopleData] = React.useState(null);
 			const [peopleError, setPeopleError] = React.useState('');
@@ -8554,11 +8649,13 @@ window.__ModuleLoader__.load({
 				}
 				void openAgentChat(agent);
 			}
-			function openProfile(agent) {
+			function openProfile(agent, tab) {
 				if (!isCurrentProject()) return;
 				setProfile({projectId,agent,token:Symbol()});
 				setPEvolve('');
-				setPTab('basic');
+				// A failed member needs a model decision or a retry first; open that
+				// tab directly instead of making the user find it in the profile.
+				setPTab(tab ?? (agentStatusKey(agent) === 'failed' ? 'model' : 'basic'));
 				setPName(agent.name ?? '');
 				setPRole(agent.role ?? '');
 				setPAvatar({ ...memberAvatarOf(agent, talents) });
@@ -9154,7 +9251,7 @@ window.__ModuleLoader__.load({
 			const quickBlock=blueprintProgress ? {reason:'quickPilot',label:'blueprintViewRecord',action:()=>setBlueprintOpen(projectId)}
 				: runStopped ? {reason:'quickPaused',label:'quickResume',action:toggleRunState}
 				: !project?.workspacePath ? {reason:'workspaceRequired',label:'workspaceChoose',action:openWorkspaceEditor}
-				: quickOwner?.status==='failed' ? {reason:'delivery_failed',label:'memberProfileTitle',action:()=>openProfile(quickOwner)}
+				: quickOwner?.status==='failed' ? {reason:'delivery_failed',label:'memberProfileTitle',action:()=>openProfile(quickOwner, 'model')}
 				: quickOwner?.status==='retired' || !data.agents.some(a=>a.status!=='retired') ? {reason:'flowNoAgent',label:'addAgent',action:openAddAgent}
 				: data.heapPressure ? {reason:'heapPressure'}
 				: data.planOptions?.active && !quickDraft?.correlationId ? {reason:'quickPlanBusy', label:'taskDetail',
@@ -9171,6 +9268,8 @@ window.__ModuleLoader__.load({
 				t,
 				data,
 				projectId,
+				memberListMode,
+				onMemberListMode: setMemberListMode,
 				scope,
 				inboxUnread,
 				onInbox: switchInbox,
@@ -9185,8 +9284,10 @@ window.__ModuleLoader__.load({
 				onProject: next=>next.id===projectId ? returnToProject() :
 					switchProject(next, scope==='team' && !next.archived ? 'team' : 'project'),
 				onNewProject: projectId ? () => { closeMobile(); openNewProject(); } : null,
-				onAgentMore: (agent) => { closeMobile(); openProfile(agent); },
-				onAgentChat: openAgentChat, activeId:memberViewAgent?.id,
+				onAgentMore: (agent) => { closeMobile(); openProfile(agent, agentStatusKey(agent)==='failed' ? 'model' : 'basic'); },
+				onAgentChat: openAgentChat,
+				onAgentRecover: (agent) => { closeMobile(); openProfile(agent, 'model'); },
+				activeId:memberViewAgent?.id,
 			};
 
 			function renderInbox() {
@@ -9346,7 +9447,12 @@ window.__ModuleLoader__.load({
 				})
 				: inInbox ? renderInbox() : null;
 			// Keep the search draft, table position and canvas transform across management visits.
-			const body = project && tab === 'center' ? h(TaskCenter, { key:projectId, hidden:scope!=='project', t, tasks, agents:data.agents, stream:data.stream, selectedId:scope==='project' && threadOpen ? selected : null, onOpen:(task,event,focus)=>{ openTask(task,event); openTaskEvents(task.id,focus); },
+			const body = project && tab === 'center' ? h(TaskCenter, { key:projectId, hidden:scope!=='project', t, tasks, agents:data.agents, stream:data.stream, project:teamProject, flowOptions:data.planOptions, selectedId:scope==='project' && threadOpen ? selected : null, onOpen:(task,event,focus)=>{ openTask(task,event); openTaskEvents(task.id,focus); },
+					onDecompose:async (task,payload)=>{
+						await runCommand('task.decompose',{ taskId:task.id, expectedRevision:task.revision, goals:payload.goals },projectId);
+						if (isCurrentProject(projectId)) say(t('decomposeDone'));
+						refreshAfterSubmit();
+					},
 					decisions:inboxItems.filter(item=>item.requiresDecision && ['read','unread'].includes(item.state) && (!item.projectId || item.projectId===projectId)),
 					onAnswer:async (itemId,answers)=>{await runCommand('decision.answer',{itemId,answers});await reloadData();},
 					initialIds:drillTasks(data,centerScope), initialLabel:centerScope?.label, onClear:()=>setCenterFilter(null),
@@ -9682,9 +9788,9 @@ window.__ModuleLoader__.load({
 							h('div', { className: 'at-profile-tools' },
 								h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', disabled: pBusy, onClick: () => profilePage('chat') }, withIco('chat', t('agentChat'), 14)),
 								h('button', { className: 'at-btn at-btn-small', type: 'button', disabled: pBusy, onClick: () => profilePage('tasks') }, withIco('board', t('memberTasks'), 14)),
-								profileAgent.status === 'failed' ? h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', onClick: retryProfile, disabled: pBusy }, withIco('sync', t('retry'), 12)) : null,
+								agentStatusKey(profileAgent) === 'failed' ? h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', onClick: retryProfile, disabled: pBusy }, withIco('sync', t('retryTask'), 12)) : null,
 								h('span', { className:'at-modalmeta' }, tf(t, 'memberProfileMeta', {
-									status:t(AGENT_STATUS[profileAgent.status] ?? 'agentIdle'),
+									status:t(AGENT_STATUS[agentStatusKey(profileAgent)] ?? 'agentIdle'),
 									version:profileAgent.profileVersion ?? 1, distill:profileAgent.distillVersion ?? 0,
 								}))),
 							h('div', { className: 'at-modalactions' },
@@ -9694,6 +9800,10 @@ window.__ModuleLoader__.load({
 							h('div', { className: 'at-permbadge', title: t('permissionNote') },
 								t('permissionBadge') + ' @ ' + (project?.workspacePath || '—')),
 							pError ? h('div', { className: 'at-modalerror', role: 'alert' }, pError) : null,
+							agentStatusKey(profileAgent) === 'failed' ? h('div', { className: 'at-recoverynote', role: 'status' },
+								h('strong', null, t('memberRecoveryTitle')),
+								profileAgent.lastFailure ? h('span', null, tf(t, 'memberRecoveryReason', { reason: failureHuman(t, profileAgent.lastFailure.category) })) : null,
+								h('span', null, t('memberRecoveryHint'))) : null,
 							// 仿系统设置：按用途分页签，一页只放一类设置。
 							h('div', { className: 'at-mode at-addtabs', role: 'tablist', 'aria-label': t('memberProfileTitle') },
 								[['basic', 'user', 'profileTabBasic'], ['model', 'layers', 'profileTabModel'], ['skills', 'spark', 'profileTabSkills'], ['collab', 'reply', 'profileTabCollab']].map(([id, icon, key]) => h('button', {
