@@ -39,6 +39,14 @@ def _part(text, start, before=None):
         raise ValueError(f"手册段落顺序已变化 {start!r} → {before!r}")
     return "\n\n".join(paragraphs[first:end])
 
+def _section_with_children(path, title):
+    """取一个二级标题直到下一个二级标题的全文（包含它的三级子标题）。"""
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    marker = "## " + title
+    start = next(i for i, line in enumerate(lines) if line.strip() == marker)
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return "\n".join(lines[start + 1:end]).strip()
+
 
 def _render(text, root, version):
     # 站点不复制仓库目录，也不加载 Markdown 里的外部图片。仅允许站内页和本仓库。
@@ -191,6 +199,10 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
         "先看交办回执，再检查项目是否已经指定工作目录、项目运行开关是否打开。已送达表示消息进入了负责人会话。进入「并发」可以区分正在等待运行名额的成员和正在等待验收人的任务。",
         "## 长时间运行时的内存保护", readme["长时间运行时的内存保护"],
         f"[提交问题]({REPO}/issues/new/choose) · [查看最近更新](changes.html)")
+
+    add("mobile", "DSH Go 手机端",
+        _section_with_children(root / "GUIDE.md", "在 DSH Go 手机端使用文渊阁"),
+        "[输入栏入口](gallery.html#31) · [项目概览](gallery.html#32) · [状态看板](gallery.html#33) · [任务中心](gallery.html#34) · [任务协同](gallery.html#35) · [团队成员](gallery.html#36) · [成员卡牌](gallery.html#37)")
 
     changes = list(_sections(root / "CHANGELOG.md", "h2"))[:4]
     add("changes", "最近更新",

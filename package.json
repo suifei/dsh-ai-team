@@ -1,8 +1,8 @@
 {
   "name": "@suifei/dsh-ai-team",
-  "version": "0.4.206",
+  "version": "0.4.210",
   "type": "module",
-  "description": "文渊阁 (Wenyuan Pavilion) — AI Team mode for DeepSeek Harness: concurrent projects, owned tasks, threads, inbox and an append-only team ledger",
+  "description": "文渊阁 (Wenyuan Pavilion) — AI Team mode for DeepSeek Harness Desktop, Web and DSH Go: concurrent projects, owned tasks, threads, inbox and an append-only team ledger",
   "license": "MIT",
   "author": "suifei",
   "homepage": "https://suifei.github.io/dsh-ai-team/",
@@ -17,6 +17,7 @@
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
+    "dsh-go",
     "ai-team",
     "multi-agent",
     "agent-team",
@@ -58,6 +59,7 @@
     "teams/**/*",
     "README.md",
     "GUIDE.md",
+    "DSH-GO.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
@@ -73,5 +75,69 @@
       "immediately": true,
       "inject": []
     }
+  },
+  "dshGo": {
+    "v": 1,
+    "minApp": "2.3.0",
+    "title": {
+      "zh": "文渊阁",
+      "en": "Wenyuan Pavilion"
+    },
+    "icon": "team",
+  "contributes": {
+    "composer.actions": [
+      {
+        "id": "open-home",
+        "label": {
+          "zh": "文渊阁",
+          "en": "Wenyuan"
+        },
+        "icon": "team",
+        "effect": {
+          "type": "open",
+          "page": "panel:home"
+        }
+      }
+    ],
+    "chat.header.actions": [
+      {
+        "id": "ai-team-header",
+        "label": {
+          "zh": "文渊阁",
+          "en": "Wenyuan"
+        },
+        "icon": "team",
+        "panel": "home"
+      }
+    ],
+    "drawer.shortcuts": [
+        {
+          "id": "ai-team-home",
+          "label": {
+            "zh": "文渊阁",
+            "en": "Wenyuan"
+          },
+          "icon": "team",
+          "panel": "home"
+        }
+      ],
+      "panels": [
+        {
+          "id": "home",
+          "title": {
+            "zh": "文渊阁",
+            "en": "Wenyuan Pavilion"
+          },
+          "icon": "team",
+          "placement": [
+            "features"
+          ]
+        }
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=22.19",
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0"
   }
 }

@@ -23,7 +23,7 @@
   <a href="https://suifei.github.io/dsh-ai-team/changes.html">更新记录</a>
 </p>
 
-把一句话交给团队，在同一张任务卡里看谁在做、交了什么、凭什么通过。主理人拆任务，执行人提交实物，验收人按约定复核。
+把一句话交给团队，在同一张任务卡里看谁在做、交了什么、凭什么通过。主理人拆任务，执行人提交实物，验收人按约定复核。支持 **DSH 桌面版、浏览器版和 DSH Go 手机端**。
 
 [![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.206/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
 
@@ -312,6 +312,14 @@ dsh --profile web --no-open --port 33271
 
 点侧栏 **文渊阁**，选择工作目录并创建项目。第一张卡先写明要交付什么、谁来验收，以及用什么证据判断完成。
 
+**DSH Go（Android 手机端）**　文渊阁现在正式支持 DSH Go。主机装好兼容的 `dsh-go-bridge`（本次验收 0.5.0）并在 DSH Go 2.3.3 配对连接后，输入栏会直接显示带 `team` 图标和 **文渊阁** 文字的品牌入口，聊天顶栏也有独立的文渊阁按钮（不占用原蜂巢），抽屉仍保留快捷入口。
+
+手机原生工作台提供 **概览 / 看板 / 任务 / 团队** 标签：可折叠当前任务、在任务中心和状态看板里查全部任务、展开成员卡牌并直接打开他们已有的 DSH 会话、调整工作预设 / 最大输出 / 压缩阈值，以及切换自动调度、暂停派发或修改工作区。任务详情显示真实前置依赖，并可对合法状态的任务**改派执行人**或**转移负责人**；所有写入复用原有 Human 命令并校验 revision，不改变 Web / Desktop 工作台行为。
+
+DSH Go 的原生清单只接受内置图标名，所以入口使用内置 `team` 图标，不是自定义 SVG 位图；Android 端实测版本和协议边界见 [DSH Go 适配记录](./DSH-GO.md)。下面是**虚构演示项目“我的项目”**的原生概览截图（演示副本暂停派发，不含 il2c 真实项目、任务或本机目录）：
+
+[![DSH Go 原生项目概览：四项指标、25% 演示进度、团队和收件箱，待领取 4、进行中 1、待验收 1、已验收 2](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.206/site/screens/dshgo-overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#32)
+
 <a id="打开文渊阁后提示-503"></a>
 <a id="只读编制巡检试跑"></a>
 
@@ -342,6 +350,8 @@ dsh --profile web --no-open --port 33271
 <!-- readme: contributors -end -->
 
 ## 最近更新
+
+**0.4.210**　本地适配迭代：DSH Go 任务协同，详情显示真实前置依赖；待领取任务可在手机改派执行人，活跃任务可转移负责人，两者都用原生选人表单、复用原 Human 命令并按 revision 防并发覆盖；已用 il2c 隔离副本真实读写恢复。
 
 **0.4.206**　成员状态实时可见、可筛选，失败可直接换模型或重试，独立任务自动拆解为协同流程。
 
