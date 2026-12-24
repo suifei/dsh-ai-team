@@ -34,12 +34,13 @@
 | 项目 | `dsh-go-bridge` | `dsh-harness-remote` |
 |---|---|---|
 | 职责 | DSH Go 原生插件宿主桥：读取 `package.json` 的 `dshGo` 清单，提供 `/dsh-go/v1/{contributions,views,invoke,stream,assets,...}`，供 App 渲染胶囊、顶栏、面板与任务协同等。 | 第三方 DSH 远程访问方案：主机插件提供账号 / 扫码、设备授权和自适应局域网 / P2P / TURN / Relay；DSH Go 的 `HostKind.relay` / DSH Remote 用它连接异地主机。 |
+| 怎么拿到 | `dsh-go-bridge@0.5.0` 在 DSH-Go 仓库 `runtime/bridge/dsh-go-bridge/`；官方指南称本机引擎自带；公共 npm 查无此包（404），也不在 DSH 插件市场。本仓库验收时由开发者把该目录 link 到隔离 DSH 的 `web` profile；任意 Desktop 主机不会因此自动获得桥。 | 可从 DSH 插件渠道安装；主机 DSH profile 启用并登录，DSH Go 远程账号 / 扫码连接。 |
 | 是否提供网络连通性 | **不提供**。它是主机 DSH 里的本地 HTTP/WS 桥，不做登录、NAT 穿透或账号中继。原生 UI 还需要 App 所走的载体能访问桥。 | 主要价值就是远程连通与账号 / 中继；原生对话端到端加密，另有需要远程插件 0.6.6+ 与 DSH Web 的网页版隧道（由服务端解 HTTPS，不等同原生端到端）。 |
 | 原生界面 | 主机装好兼容桥且载体为 `DshHttpCarrier`（本机、直连 HTTP、SSH 隧道等）时可用。官方 FAQ 说明本机引擎自带桥，远程主机一般没有。 | **不会显示**。DSH Go 2.3.3 `dsh_go_api.dart`：`canReachDshGo => carrier is DshHttpCarrier`；`remote/carrier/tunnel_carrier.dart`：`RemoteTunnelCarrier extends DshCarrier`，所以为 false；`plugins/native/native_state.dart`：桥为 null，原生贡献不拉取、不挂载。 |
 | 异地 / 外网 | 桥自身不穿透。需走能到桥的网络路径：DSH Go 自己的电脑 AgentHost 网关（含它自己的加密局域网网关、自建盲中继 / WebRTC P2P）或 SSH / VPN 等；本仓库只实机验收隔离本机 AgentHost，未验收公网段。 | 适合不在同一网络且不想配置端口 / VPN 的电脑；DSH Go 可自动尝试局域网 / P2P / TURN 后回落 Relay，连接参数与路径标签由 App 展示。目标主机的工作台可另切网页版查看完整 Web UI。 |
 | 常见误判 | 主机只装 ai-team 和 dsh-harness-remote，见 DSH Go 已连上就以为原生 UI 应出现。 | 截图顶部出现 `Relay 中继` 或 `对话同步…`，电脑插件卡为 `dsh-harness-remote v0.6.x`；这时无原生入口是预期边界。 |
 
-处置：需要手机原生文渊阁时，确认 DSH Go 是经它自己的本机 / 电脑 / SSH 载体连接，且主机 DSH 实际加载了兼容 `dsh-go-bridge`（本版实测 0.5.0），重开该会话；只装 `dsh-ai-team` 与 `dsh-harness-remote` 不足。继续用 DSH Remote 时可在 DSH Go 的「切换模式 / 打开网页版」查看 Web 工作台，但那是网页隧道而非手机原生面板。用户截图中反复出现的「本轮已被拦截」不是文渊阁造成：本插件没有注册 `before-send` 或其他拦截 hook，需另查 Remote 会话或模型侧。
+处置：需要手机原生文渊阁时，确认 DSH Go 是经它自己的本机 / 电脑 / SSH 载体连接，且主机 DSH 实际加载了兼容 `dsh-go-bridge`（本版实测 0.5.0），重开该会话；只装 `dsh-ai-team` 与 `dsh-harness-remote` 不足，插件市场也搜不到 `dsh-go-bridge`。普通用户目前只有 DSH Go 本机引擎自带桥这条路径可直接使用；其他主机需管理员先从 DSH-Go 源码安装本地桥，或等待上游独立分发。继续用 DSH Remote 时可在 DSH Go 的「切换模式 / 打开网页版」查看 Web 工作台，但那是网页隧道而非手机原生面板。用户截图中反复出现的「本轮已被拦截」不是文渊阁造成：本插件没有注册 `before-send` 或其他拦截 hook，需另查 Remote 会话或模型侧。
 
 ## DSH Desktop 双端验收（正式发布前）
 

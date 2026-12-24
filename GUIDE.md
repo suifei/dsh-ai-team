@@ -320,12 +320,14 @@ DSH Go（Android）的文渊阁原生工作台已经通过模拟器实测。它�
 | 项目 | `dsh-go-bridge` | `dsh-harness-remote` |
 |---|---|---|
 | 是什么 | DSH Go 的原生插件宿主桥，在 DSH 主机里把 `package.json` 的 `dshGo` 贡献、视图、调用、实时流和配置暴露给 App。没有它，App 只能显示通用 DSH 对话与工具结果。 | 第三方远程访问插件：让 DSH Go 从异地连接一台已登录或已配对的 DSH 电脑，提供账号 / 扫码、设备授权、自适应局域网 / P2P / TURN / Relay，以及可选的网页隧道等。 |
-| 谁提供 / 怎么装 | DSH Go 本机引擎自带；远程 / 电脑主机须单独装兼容桥（本版实测 0.5.0）。 | 主机 DSH profile 里另装 `dsh-harness-remote`；DSH Go 里通过远程账号 / 扫码选择这台主机。 |
+| 谁提供 / 怎么装 | **不在 DSH 插件市场，也未发布到公共 npm。** DSH-Go 仓库 `runtime/bridge/dsh-go-bridge/` 的宿主组件（本版实测 0.5.0）；DSH Go 官方指南说明 Android 本机引擎自带桥，远程 / 电脑主机一般没有。开发者可以把 DSH-Go 的桥目录作为本地包装进目标 DSH profile（隔离验收用的是 `dsh plugin --profile web add <DSH-Go>/runtime/bridge/dsh-go-bridge`）；普通用户不能在市场搜到它。 | 可从 DSH 插件渠道装 `dsh-harness-remote`；主机 DSH profile 启用并登录后，DSH Go 里用远程账号 / 扫码选择这台主机。 |
 | 原生插件界面（胶囊、顶栏、面板） | 提供 `/dsh-go/v1/*` 后才可渲染；本机 / SSH / DSH Go 自己的电脑网关是不同载体，须确认桥的 HTTP 与 WebSocket 可达。 | **不显示。** DSH Go 的 Remote 载体不是 HTTP carrier，`canReachDshGo` 为 false，原生桥直接不挂载；普通对话和工具卡仍可用。 |
 | 异地 / 外网访问 | 桥本身不做登录、账号、NAT 穿透或中继。要外网用原生 UI，需通过 DSH Go 自己的电脑网关（包括它自己的自建盲中继 / WebRTC P2P）或 SSH / VPN 等让桥可达。本版实机验收是隔离本机 AgentHost，公网段未实机验收。 | 专为异地 / 外网“不需要配置网络”的连接，可自动从局域网 / P2P / TURN 回落到 Relay，原生对话默认走端到端加密。适配器和传输由 DSH Go 与远程插件负责，不提供我们的原生插件插槽。 |
 | 想查看完整 Web 工作台 | 走 DSH Web 原生页面；没有 DSH Go 原生 UI 时不影响 Web 工作台。 | 可在 DSH Go 的「切换模式 / 打开网页版」进入 Remote 主机网页版，条件：远程插件 0.6.6+ 且主机 DSH Web 已启动。网页隧道由服务端解开 HTTPS，**不是**端到端加密；它是 Web 页面，不是手机原生面板。 |
 
 如果 DSH Go 顶部显示 **`Relay 中继`**，或主机插件列表里是 `dsh-harness-remote`，看不到文渊阁原生入口是连接的预期边界，不是插件 0.4.x 未加载。请在 DSH Go 自己的电脑 / SSH / 本机连接里确认主机已装 `dsh-go-bridge` 并重启会话；若只能走 DSH Remote，请改用 Remote 主机的网页版。DSH Go 的 FAQ 也写明“原生界面需要主机带 dsh-go 桥接……DSH Remote 下不显示”。
+
+**现实可用范围要说清楚：** 目前在普通用户可获得的路径里，Android DSH Go 本机引擎自带桥；其他远程主机若没有预装兼容桥，市场不能补齐。本仓库的 0.4.211 双端验收使用的是隔离 AgentHost 中手动 link 的 DSH-Go 源码桥，不代表任意官方 Desktop 主机安装 `@suifei/dsh-ai-team` 后就会自动出现原生 UI。需要异地查看完整团队工作台时，DSH Remote 主机的网页版是可用的交互入口；原生 UI 的普及还依赖 DSH Go / DSH-Go 后续把桥独立发布或随宿主分发。
 
 ### 准备与入口
 

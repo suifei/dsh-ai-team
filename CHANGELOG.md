@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.213 - 2026-12-24
+
+### DSH Go 连接方式与支持边界
+
+- README 与使用手册新增 `dsh-go-bridge` 与 `dsh-harness-remote` 的职责对比：前者是主机 DSH 中面向 DSH Go 的原生插件宿主桥，不负责登录、NAT 穿透或公网中继；后者是第三方远程访问插件，负责账号 / 扫码、设备授权与自适应局域网 / P2P / TURN / Relay。
+- 补充分发现实：`dsh-go-bridge` **不在 DSH 插件市场，也未发布到公共 npm（查询 404）**；它是 DSH-Go 仓库 `runtime/bridge/dsh-go-bridge/` 的宿主组件。DSH Go 官方指南说明 Android 本机引擎自带桥，其他电脑 / 服务器一般没有；开发者可从 DSH-Go 源码作为本地包装进目标 DSH profile，普通用户不能从市场搜装。本仓库验收是隔离 AgentHost 手动 link 源码桥，不代表任意 Desktop 自动获得原生 UI。
+- 明确 **DSH Remote / Relay 不显示 DSH Go 原生 UI**：RemoteTunnelCarrier 不是 HTTP carrier，客户端 `canReachDshGo` 为 false 时不挂载原生桥，胶囊、顶栏按钮、面板与任务协同均不会出现。仅安装 `dsh-harness-remote` 不能代替 `dsh-go-bridge`。
+- 增加连接方式支持矩阵：DSH Go 本机引擎、配对电脑 / AgentHost 网关、SSH、DSH Go 自建盲中继 / WebRTC P2P、DSH Remote 分列；写清各自需要的桥、原生 UI 前提与异地访问差异。普通用户当前可直接使用的是 DSH Go 本机引擎（官方指南称桥随引擎自带）；其他主机没有预装桥时市场补不齐。本版仅实机验收隔离本机 AgentHost，未实机验收公网段。
+- 写明 DSH Remote 的替代查看方式：在 DSH Go 切换或打开 Remote 主机的网页版，可看完整 Web 工作台；需主机远程插件 0.6.6+ 且 DSH Web 已启动，网页隧道由服务端解开 HTTPS，不是端到端加密，也不是手机原生面板。
+- DSH-GO 记录新增通道证据与排障结论。用户截图中反复出现的「本轮已被拦截」不是文渊阁导致：插件没有注册 before-send 或其他拦截 hook，应另查 Remote 会话或模型侧。
+
+### 升级说明
+
+- 运行时代码、账本、权限、`dshGo` 清单与 0.4.211 / 0.4.212 相同，双端验收基线沿用；仅文档、README / GUIDE / DSH-GO 记录与版本号更新，不需要重新验收模拟器，也不需要迁移数据。
+- 若 DSH Go 经 DSH Remote 连接，请预期原生 UI 不显示；需要原生 UI 时改用带兼容 `dsh-go-bridge` 的 DSH Go 自己的主机连接，或使用 Remote 主机网页版查看完整 Web 工作台。
+
 ## 0.4.212 - 2026-12-24
 
 ### README 首屏
