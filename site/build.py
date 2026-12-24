@@ -34,7 +34,7 @@ def layout(slug, title, content, kind):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)} · 文渊阁</title>
-<meta name="description" content="文渊阁是 DeepSeek Harness 的 AI 团队工作台，支持 DSH 桌面版、浏览器版和 DSH Go 手机端。用一句话交办任务，跟进分工、交付和独立验收。">
+<meta name="description" content="文渊阁是 DeepSeek Harness 的 AI 团队工作台，支持 DSH 桌面版、浏览器版和经 DSH Remote 连接的 DSH Go 手机端。用一句话交办任务，跟进分工、交付和独立验收。">
 <meta name="theme-color" content="#08182b">
 <link rel="canonical" href="{URL}{slug+'.html' if slug!='index' else ''}">
 <meta property="og:title" content="文渊阁 · {escape(title)}">
@@ -86,8 +86,8 @@ def home():
 <section class="wrap steps"><h2>从交办到验收</h2><div>{steps}</div></section>
 <section class="wrap steps"><h2>在三个地方使用文渊阁</h2><div>
 <a href="start.html"><small>01</small><h3>DSH 桌面版 · 浏览器版{ARROW}</h3><p>完整工作台：交办、流程画布、并行验收、团队管理、协作回放与官网入口。</p></a>
-<a href="mobile.html"><small>02</small><h3>DSH Go 手机端{ARROW}</h3><p>配对主机安装兼容桥后，用原生概览、看板、任务中心和团队卡牌查看项目；可改派任务、调整成员参数与切换自动调度。</p></a>
-<a href="gallery.html#38"><small>03</small><h3>手机原生界面导览{ARROW}</h3><p>四屏总览与七张单屏截图：从品牌入口、项目工作台到真实脱敏对话，查看 DSH Go 上实际渲染的文渊阁。</p></a>
+<a href="mobile.html"><small>02</small><h3>DSH Go · Remote-only{ARROW}</h3><p>通过 DSH Remote 连接主机后，在普通会话里用 /ai-team 概览；问团队进展，wenyuan_overview 返回原生只读卡片。</p></a>
+<a href="gallery.html#32"><small>03</small><h3>手机上的只读工具卡{ARROW}</h3><p>命令直接读取项目、成员、任务和收件箱摘要；真实 Remote 实测中，模型调用概览后 DSH Go 原生渲染只读卡片。</p></a>
 </div></section>
 <section class="closing"><div class="wrap"><div><h2>把第一件事交给文渊阁</h2><p>开源 · MIT 许可 · 适用于 DSH 桌面版、浏览器版和 DSH Go 手机端</p></div>
 <div class="ctas"><a class="gold" href="start.html">安装指南 {ARROW}</a><a class="outline" href="{REPO}">{STAR} 去 GitHub 点 Star</a></div></div></section>'''

@@ -28,7 +28,7 @@ import { ProjectRegistry } from './lib/host/project-registry.js';
 import { resolveDefaultWorkspace } from './lib/host/default-workspace.js';
 import { hostPlatform, requireWorkspaceDirectory, workspaceExample } from './lib/host/workspace-path.js';
 import { sessionTeamCommand } from './lib/host/session-team-command.js';
-import { registerDshGoUi } from './lib/host/dsh-go-native.js';
+import { createWenyuanOverviewTool, formatWenyuanOverview, wenyuanOverviewSnapshot } from './lib/host/wenyuan-overview.js';
 import { createSessionRoster } from './lib/host/session-roster.js';
 import { createSessionTasks } from './lib/host/session-tasks.js';
 import { migrateLegacyNamespace, resolveProfile } from './lib/ledger/namespace.js';
@@ -252,6 +252,18 @@ function serviceOf(ctx, name) {
 		if (direct !== undefined && direct !== null) return direct;
 	} catch { /* not injected: fall back to ctx.get */ }
 	return ctx?.get?.(name);
+}
+
+// DSH 0.3.0-rc.5 replaced the old definitions() list with getAll(scope).
+// Keep diagnostics working on both sides of that boundary: a missing method
+// must not be mistaken for "no tools were registered".
+function toolDefinitions(service) {
+	for (const method of ['getAll', 'definitions']) {
+		try {
+			if (typeof service?.[method] === 'function') return Array.from(service[method]());
+		} catch { /* no selected root or old host: try the next shape */ }
+	}
+	return [];
 }
 
 function lazyShellService(ctx) {
@@ -802,7 +814,7 @@ export function apply(ctx, config = {}) {
 					if (runtime === null) return; // 只关注成员会话
 					const presets = serviceOf(ctx, 'agentPresets');
 					const tools = agent?.ctx?.tools ?? presets?.serviceFor?.(agent, 'tools');
-					const names = (tools?.definitions?.() ?? []).map((definition) => definition.name);
+					const names = toolDefinitions(tools).map((definition) => definition.name);
 					let preset = null;
 					try { preset = presets?.composedPreset?.(agent.ctx) ?? null; } catch { /* preset is optional */ }
 					diag.append({
@@ -2671,6 +2683,19 @@ export function apply(ctx, config = {}) {
 			diag.append({ ev: 'team.tool.fail', message: error?.message ?? String(error) });
 			console.warn('[ai-team] team tool registration failed:', error?.message ?? error);
 		}
+		// Bridge-free Human entry: available to the root conversation on every
+		// DSH carrier, including ds-harness-remote. The card travels with the
+		// ordinary tool result; no /dsh-go route or native bridge is involved.
+		let disposeOverviewTool = () => {};
+		try {
+			if (tools?.register) {
+				disposeOverviewTool = tools.register(createWenyuanOverviewTool({ readBooted: () => booted, diag }));
+				diag.append({ ev: 'overview.tool.registered' });
+			}
+		} catch (error) {
+			diag.append({ ev: 'overview.tool.fail', message: error?.message ?? String(error) });
+			console.warn('[ai-team] overview tool registration failed:', error?.message ?? error);
+		}
 		// 成员 shell 风险守卫：实机事故是「成员写 serve.ps1 + Start-Process -WindowStyle
 		// Hidden」被杀软报毒。默认只记录（warn），配置 shellGuard='block' 才拒绝。
 		let disposeShellGuard = () => {};
@@ -3318,6 +3343,7 @@ export function apply(ctx, config = {}) {
 			actor: { kind: 'human', memberId: HUMAN_ID },
 		};
 		const nativeTeamCommand = sessionTeamCommand({
+			overview: () => formatWenyuanOverview(wenyuanOverviewSnapshot(booted)),
 			prepare(input) {
 				const project = projectInput(input);
 				const catalog = talentCatalog(diag);
@@ -3952,17 +3978,17 @@ export function apply(ctx, config = {}) {
 								services: {
 									tools: typeof serviceOf(ctx, 'tools')?.register === 'function',
 									shell: Boolean(serviceOf(ctx, 'shell')),
-									skilloptTools: (serviceOf(ctx, 'tools')?.definitions?.() ?? []).map((definition) => definition.name).filter((toolName) => String(toolName).startsWith('skillopt_')),
+									skilloptTools: toolDefinitions(serviceOf(ctx, 'tools')).map((definition) => definition.name).filter((toolName) => String(toolName).startsWith('skillopt_')),
 								},
 								defaultModel: serviceOf(ctx, 'agentDefaultModel')?.currentSelection?.() ?? null,
 								llmProviders: serviceOf(ctx, 'llm')?.listProviders?.() ?? [],
 								...describeSubagentProviders(serviceOf(ctx, 'subagents'), config?.subagentProviderName),
-								teamTool: serviceOf(ctx, 'tools')?.definitions?.().some((definition) => definition.name === 'team') ?? null,
+								teamTool: toolDefinitions(serviceOf(ctx, 'tools')).some((definition) => definition.name === 'team') || null,
 								skillsService: skillsService !== null && skillsService !== undefined,
 								skillNames: skillsService?.list
 									? await Promise.resolve(skillsService.list({})).then((rows) => rows.map((skill) => skill.name).filter((skillName) => !isSkillExcluded(skillName))).catch(() => [])
 									: [],
-								skilloptTools: tools?.definitions?.().map((definition) => definition.name).filter((name) => name.startsWith('skillopt_')) ?? [],
+								skilloptTools: toolDefinitions(tools).map((definition) => definition.name).filter((name) => name.startsWith('skillopt_')),
 								presets: await Promise.resolve(serviceOf(ctx, 'agentPresets')?.list?.()).catch(() => []),
 								members: Object.values(booted.service.state.members ?? {})
 									.filter((member) => member.kind === 'agent')
@@ -4489,121 +4515,6 @@ export function apply(ctx, config = {}) {
 			},
 		});
 
-		const updateDshGoWorkspace = async (projectId, workspacePath) => {
-			await ready;
-			if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
-			const runtime = projectRuntime(projectId);
-			if (runtime === null) fail(ERRORS.NOT_FOUND, 'project not found');
-			// Reuse the exact Human command and host validation used by the Web
-			// workbench: no second persistence path and no client-supplied bypass.
-			const result = await runtime.service.dispatch({
-				type: 'project.workspace.update',
-				payload: { workspacePath },
-				actor: { kind: 'human', memberId: HUMAN_ID },
-				projectId,
-			});
-			const saved = typeof result?.project?.workspacePath === 'string' ? result.project.workspacePath : workspacePath;
-			try { booted.registry.setWorkspace(projectId, saved); } catch { /* ledger already authoritative */ }
-			diag.append({ ev: 'dshgo.workspace.updated', projectId, workspacePath: saved });
-			return saved;
-		};
-		const updateDshGoRunState = async (projectId, runState) => {
-			await ready;
-			if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
-			const runtime = projectRuntime(projectId);
-			if (runtime === null) fail(ERRORS.NOT_FOUND, 'project not found');
-			// Same reversible Human command as the Web workbench's pause/resume.
-			const result = await runtime.service.dispatch({
-				type: 'project.runState',
-				payload: { runState },
-				actor: { kind: 'human', memberId: HUMAN_ID },
-				projectId,
-			});
-			const saved = result?.project?.runState === 'stopped' ? 'stopped' : 'running';
-			diag.append({ ev: 'dshgo.run-state.updated', projectId, runState: saved });
-			return saved;
-		};
-		const updateDshGoPmo = async (projectId, pmoAuto) => {
-			await ready;
-			if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
-			const runtime = projectRuntime(projectId);
-			if (runtime === null) fail(ERRORS.NOT_FOUND, 'project not found');
-			// Same Human command as the Web workbench's auto-dispatch toggle.
-			const result = await runtime.service.dispatch({
-				type: 'project.pmo.update',
-				payload: { pmoAuto, reason: 'DSH Go native panel' },
-				actor: { kind: 'human', memberId: HUMAN_ID },
-				projectId,
-			});
-			const saved = result?.project?.pmoAuto !== false;
-			diag.append({ ev: 'dshgo.pmo.updated', projectId, pmoAuto: saved });
-			return saved;
-		};
-		const updateDshGoMemberConfig = async (projectId, memberId, patch, expectedConfigVersion) => {
-			await ready;
-			if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
-			const runtime = projectRuntime(projectId);
-			if (runtime === null) fail(ERRORS.NOT_FOUND, 'project not found');
-			// The native card edits only the same member config fields as the Web
-			// workbench. The service validates policy, model bounds and revision.
-			const allowed = new Set(['preset', 'maxTokens', 'compactionThreshold']);
-			if (Object.keys(patch ?? {}).some((key) => !allowed.has(key))) fail(ERRORS.INVALID_ARGUMENT, 'unsupported member config field');
-			const payload = { memberId, patch, reason: 'DSH Go native member card' };
-			if (Number.isSafeInteger(expectedConfigVersion)) payload.expectedConfigVersion = expectedConfigVersion;
-			const result = await runtime.service.dispatch({
-				type: 'member.config.update',
-				payload,
-				actor: { kind: 'human', memberId: HUMAN_ID },
-				projectId,
-			});
-			diag.append({ ev: 'dshgo.member-config.updated', projectId, memberId, changed: result?.changed === true });
-			return { changed: result?.changed === true, configVersion: result?.config?.configVersion ?? null };
-		};
-		const updateDshGoTaskAssignee = async (projectId, taskId, assigneeId, expectedRevision) => {
-			await ready;
-			if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
-			const runtime = projectRuntime(projectId);
-			if (runtime === null) fail(ERRORS.NOT_FOUND, 'project not found');
-			// Reuse the Web workbench / CLI task.assign command with its Human
-			// authorization, task-state guard and expectedRevision check.
-			if (!Number.isSafeInteger(expectedRevision)) fail(ERRORS.INVALID_ARGUMENT, 'expectedRevision is required');
-			const result = await runtime.service.dispatch({
-				type: 'task.assign',
-				payload: { taskId, assigneeId, expectedRevision },
-				actor: { kind: 'human', memberId: HUMAN_ID },
-				projectId,
-			});
-			const saved = result?.task?.assigneeId ?? null;
-			diag.append({ ev: 'dshgo.task.assign', projectId, taskId, assigneeId: saved, revision: result?.task?.revision ?? null });
-			return { assigneeId: saved, revision: result?.task?.revision ?? null };
-		};
-		const transferDshGoTaskOwner = async (projectId, taskId, ownerId, expectedRevision) => {
-			await ready;
-			if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
-			const runtime = projectRuntime(projectId);
-			if (runtime === null) fail(ERRORS.NOT_FOUND, 'project not found');
-			// task.reassign transfers accountability only; the executor, status and
-			// task contents stay untouched. Service enforces Human/owner + revision.
-			if (!Number.isSafeInteger(expectedRevision)) fail(ERRORS.INVALID_ARGUMENT, 'expectedRevision is required');
-			const result = await runtime.service.dispatch({
-				type: 'task.reassign',
-				payload: { taskId, ownerId, expectedRevision, reason: 'DSH Go native task detail' },
-				actor: { kind: 'human', memberId: HUMAN_ID },
-				projectId,
-			});
-			const saved = result?.task?.ownerId ?? null;
-			diag.append({ ev: 'dshgo.task.reassign', projectId, taskId, ownerId: saved, revision: result?.task?.revision ?? null });
-			return { ownerId: saved, revision: result?.task?.revision ?? null };
-		};
-		const dshGoScope = registerDshGoUi(ctx, {
-			readBooted: () => booted,
-			updateWorkspace: updateDshGoWorkspace,
-			updateRunState: updateDshGoRunState,
-			updatePmo: updateDshGoPmo,
-			updateMemberConfig: updateDshGoMemberConfig,
-			updateTaskAssignee: updateDshGoTaskAssignee,
-			transferTaskOwner: transferDshGoTaskOwner,
-		});
 		heap.sample();
 		return () => {
 			// Teardown must fully settle before the loader activates the next
@@ -4629,7 +4540,7 @@ export function apply(ctx, config = {}) {
 			// 先收完建队和会话编制操作，再关闭账本。
 			const closeRuntimes = Promise.allSettled([ready, ...projectOperations, ...hostPromises.values()]).then(() =>
 				Promise.allSettled([...(booted?.runtimes?.values() ?? [])].map(async (runtime) => runtime.close())));
-			const cleanup = [closeRuntimes, Promise.resolve().then(disposeSessionCommand), Promise.resolve().then(() => dshGoScope?.dispose?.())];
+			const cleanup = [closeRuntimes, Promise.resolve().then(disposeSessionCommand)];
 			for (const client of sseClients) {
 				try { client.res.end(); } catch { /* socket already gone */ }
 			}
@@ -4667,6 +4578,7 @@ export function apply(ctx, config = {}) {
 			offSubagentEnd?.();
 			offConcurrency?.();
 			offHostLimit?.();
+			try { disposeOverviewTool(); } catch { /* already disposed */ }
 			disposeTool();
 			dispose();
 			return Promise.allSettled(cleanup).then(() => undefined);

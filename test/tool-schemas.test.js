@@ -67,8 +67,16 @@ test('every tool the plugin registers has an object JSON Schema for parameters (
 		'skillopt_status', 'skillopt_dry_run', 'skillopt_run', 'skillopt_adopt',
 		'skillopt_harvest', 'skillopt_schedule', 'skillopt_unschedule',
 		'skillopt_rubric', 'skillopt_judge', 'skillopt_optimize', 'skillopt_jobs',
+		'wenyuan_overview',
 	]) assert.ok(registered.has(name), `${name} was not registered (got ${names.join(', ')})`);
-	for (const [name, definition] of registered) assertObjectSchema(name, definition.parameters);
+	for (const [name, definition] of registered) {
+		assertObjectSchema(name, definition.parameters);
+		// DSH 0.3.0-rc.5 validates ToolDefinition.output at register(): a legacy
+		// parameters+execute-only definition throws and the tool silently disappears.
+		assert.ok(definition.output?.schema && typeof definition.output.schema === 'object', `${name}: output.schema must be declared`);
+		assert.ok(['object', 'string', 'array', 'number', 'boolean', 'null'].includes(definition.output.schema.type), `${name}: output.schema needs a supported JSON type`);
+		assert.equal(typeof definition.output?.render, 'function', `${name}: output.render must be a function`);
+	}
 });
 
 test('the four index.js SkillOpt tools keep their exact argument names', (t) => {

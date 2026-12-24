@@ -201,8 +201,8 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
         f"[提交问题]({REPO}/issues/new/choose) · [查看最近更新](changes.html)")
 
     add("mobile", "DSH Go 手机端",
-        _section_with_children(root / "GUIDE.md", "在 DSH Go 手机端使用文渊阁"),
-        "[四屏总览](gallery.html#38) · [输入栏入口](gallery.html#31) · [项目概览](gallery.html#32) · [状态看板](gallery.html#33) · [任务中心](gallery.html#34) · [任务协同](gallery.html#35) · [团队成员](gallery.html#36) · [成员卡牌](gallery.html#37)")
+        _section_with_children(root / "GUIDE.md", "在 DSH Go 手机端经 DSH Remote 使用文渊阁"),
+        "经 DSH Remote 使用 `/ai-team 概览`、`wenyuan-overview` 技能和原生只读工具卡；完整工作台仍在 DSH Web / Desktop。 [命令概览](gallery.html#31) · [只读工具卡](gallery.html#32)")
 
     changes = list(_sections(root / "CHANGELOG.md", "h2"))[:4]
     add("changes", "最近更新",

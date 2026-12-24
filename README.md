@@ -23,15 +23,11 @@
   <a href="https://suifei.github.io/dsh-ai-team/changes.html">更新记录</a>
 </p>
 
-把一句话交给团队，在同一张任务卡里看谁在做、交了什么、凭什么通过。主理人拆任务，执行人提交实物，验收人按约定复核。支持 **DSH 桌面版、浏览器版和 DSH Go 手机端**。
+把一句话交给团队，在同一张任务卡里看谁在做、交了什么、凭什么通过。主理人拆任务，执行人提交实物，验收人按约定复核。支持 **DSH 桌面版、浏览器版，以及经 DSH Remote 连接的 DSH Go 手机端**。
 
-[![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
+[![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
 
-**DSH Go 手机端 · 原生工作台**（Android 2.3.3 实测；从左到右：项目概览、状态看板、任务协同、原生对话）
-
-[![DSH Go 手机原生工作台四屏总览：项目概览、状态看板、任务协同与原生对话。前三屏是虚构演示，最右真实对话的项目名称与本地路径已打码](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/dshgo-collage.png)](https://suifei.github.io/dsh-ai-team/gallery.html#38)
-
-上面是同一款文渊阁在 **PC 完整工作台** 与 **DSH Go 手机原生工作台** 的样子。四屏总览前三个场景来自虚构演示项目“我的项目”（演示副本暂停派发）；最右是真实 DSH Go 对话截图，项目名称与本地路径已做像素化打码。PC 端从总览点指标查看对应的任务，按 **G** 再按 **F** 搜索项目、成员和卡片；DSH Go 端打开原生概览、看板、任务中心和团队卡牌（更多手机截图见[输入栏入口](https://suifei.github.io/dsh-ai-team/gallery.html#31)、[看板](https://suifei.github.io/dsh-ai-team/gallery.html#33)、[团队卡牌](https://suifei.github.io/dsh-ai-team/gallery.html#37)）。点击截图可看原图，左右方向键切换场景。
+上图是 **PC 完整工作台**：从总览点指标查看对应任务，按 **G** 再按 **F** 搜索项目、成员和卡片。**DSH Go 经 DSH Remote** 连接主机时使用普通会话里的 `/ai-team` 命令和只读工具卡，详见[DSH Go Remote-only 指南](https://github.com/suifei/dsh-ai-team/blob/main/DSH-GO.md)。
 
 打开或离开文渊阁时，DSH 侧栏保持原样。想给工作区多留些空间，可以手动收起。对比[侧栏展开](https://suifei.github.io/dsh-ai-team/gallery.html#27)和[手动收起](https://suifei.github.io/dsh-ai-team/gallery.html#28)的效果（DSH Web 模拟 macOS 布局）。
 
@@ -45,7 +41,7 @@
 
 | 侧栏收起 · 宽窗口 | 侧栏展开 · 项目名完整显示 |
 | --- | --- |
-| [![宽窗口下消息区和输入框随工作区展开](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/conversation.png)](https://suifei.github.io/dsh-ai-team/gallery.html#5) | [![侧栏展开后仍完整显示项目名和常用操作](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/mac-main-expanded.png)](https://suifei.github.io/dsh-ai-team/gallery.html#29) |
+| [![宽窗口下消息区和输入框随工作区展开](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/conversation.png)](https://suifei.github.io/dsh-ai-team/gallery.html#5) | [![侧栏展开后仍完整显示项目名和常用操作](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/mac-main-expanded.png)](https://suifei.github.io/dsh-ai-team/gallery.html#29) |
 
 也可查看[窄窗布局](https://suifei.github.io/dsh-ai-team/gallery.html#30)。在插件左侧点 **官网与手册** 即可打开官网，窄窗下从 **目录** 进入。三张图来自隔离的 DSH Web，使用 macOS 布局模拟和虚构数据。
 
@@ -55,14 +51,14 @@
 
 在项目的主对话、看板、任务中心或总览，点右上角 **＋ 派任务**。写一句「修复订单导出乱码，用中文和英文订单各验一次，附上结果」，可直接粘贴截图或拖入文件。点 **派任务** 或按 **Ctrl / ⌘ + Enter**，项目负责人会收到交办，无需 @ 成员。回执里可以打开原消息，团队关联任务后可直接点卡号跟进。
 
-[![快速派任务，在一个输入框里说明修复目标和中英文验收标准，附上两份演示文件](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/dispatch.png)](https://suifei.github.io/dsh-ai-team/gallery.html#22)
+[![快速派任务，在一个输入框里说明修复目标和中英文验收标准，附上两份演示文件](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/dispatch.png)](https://suifei.github.io/dsh-ai-team/gallery.html#22)
 
 **跟进时打开任务中心。** 搜索任务名、成员或进度，点状态筛选。点「来源」找回附件，点「进度」看协作回放，点「审查」查退回原因。清单按最近活动倒序排列，旧任务有了新讨论也会回到前面。总览的交付指标和成员的每日交付都能查到对应任务。[查看数据与钻取清单](./GUIDE.md#工作台数据与钻取清单)
 
 <details>
 <summary>查看任务卡里的原始指令和两份附件</summary>
 
-[![任务详情中的来源指令，附有交办时上传的样例和说明](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/source.png)](https://suifei.github.io/dsh-ai-team/gallery.html#23)
+[![任务详情中的来源指令，附有交办时上传的样例和说明](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/source.png)](https://suifei.github.io/dsh-ai-team/gallery.html#23)
 
 点证据数回看当轮提交。宽窗口在清单右侧展开详情，窄窗口从下方展开。按 Esc 回到原行，保留搜索词和阅读位置。在某条记录下提问时，回复会带上引用。
 
@@ -80,7 +76,7 @@
 
 | 在工作区继续对话 | 编辑这位成员的资料 |
 | --- | --- |
-| [![成员对话中追问订单导出的复验方法，回复出现在同一窗口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/member-chat.png)](https://suifei.github.io/dsh-ai-team/gallery.html#25) | [![新版成员资料展示职责、工作方式和备忘，可直接切回对话或任务](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/member-profile.png)](https://suifei.github.io/dsh-ai-team/gallery.html#26) |
+| [![成员对话中追问订单导出的复验方法，回复出现在同一窗口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/member-chat.png)](https://suifei.github.io/dsh-ai-team/gallery.html#25) | [![新版成员资料展示职责、工作方式和备忘，可直接切回对话或任务](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/member-profile.png)](https://suifei.github.io/dsh-ai-team/gallery.html#26) |
 
 点成员旁的铅笔或对话顶部的 **成员资料**，就能调整职责、模型和技能。复制成员、重置会话和离开团队收在 **协作与管理**。两张图来自隔离的 DSH 和受控模型，订单、对话和工作区均为演示数据。点图查看原图，或阅读[成员使用手册](https://suifei.github.io/dsh-ai-team/teams.html)。
 
@@ -88,7 +84,7 @@
 
 在 **任务中心 → 依赖图** 拖动画布，用滚轮或双指缩放。点「适应画布」查看全部任务，点「定位当前任务」回到正在做的那张卡。顺着橙色连线找出还没完成的前置步骤，点编号打开原卡。
 
-[![工作流画布，三列任务按依赖排列，橙色连线指向尚在等待的任务](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/workflow.png)](https://suifei.github.io/dsh-ai-team/gallery.html#13)
+[![工作流画布，三列任务按依赖排列，橙色连线指向尚在等待的任务](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/workflow.png)](https://suifei.github.io/dsh-ai-team/gallery.html#13)
 
 大项目示例包含 535 张任务卡和 500 条连线。可对照查看[当前步骤](https://suifei.github.io/dsh-ai-team/gallery.html#14)、[全局分布](https://suifei.github.io/dsh-ai-team/gallery.html#15)和[深色小窗口](https://suifei.github.io/dsh-ai-team/gallery.html#20)。
 
@@ -110,11 +106,11 @@
 
 **只有一名 QA，其他任务要排队吗？** 普通卡优先交给默认验收人。忙时，其他空闲 QA、评审或未认领过该卡的同事可以分担。每人一次验一张，每版只派给一人。在下面这次隔离实测中，9 张普通卡分给 9 位成员，最多 8 人同时验收，最终 9 张都通过了验收。
 
-[![多 Agent 并行验收，审查列显示每张卡的验收人，顶部显示占用和排队人数](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/parallel-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#4)
+[![多 Agent 并行验收，审查列显示每张卡的验收人，顶部显示占用和排队人数](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/parallel-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#4)
 
 **指定独立 QA 时怎么办？** 只有符合条件的 QA 才能接单。出现积压时，点 **并发 → 增加一名 QA**，为当前项目正式增员。新增成员用默认模型，工作时占用名额并产生相应的模型用量。原验收人继续手里的任务。对照[增员前](https://suifei.github.io/dsh-ai-team/gallery.html#1)与[增员后](https://suifei.github.io/dsh-ai-team/gallery.html#3)，可以看到同一批 9 张卡从单人验收变成两人并行，最后全部通过。不可逆操作仍须你亲自确认。
 
-[![增加第二名 QA 后，2 人同时核对不同的卡，7 张卡等待合格验收人](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.213/site/screens/add-qa.png)](https://suifei.github.io/dsh-ai-team/gallery.html#2)
+[![增加第二名 QA 后，2 人同时核对不同的卡，7 张卡等待合格验收人](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/add-qa.png)](https://suifei.github.io/dsh-ai-team/gallery.html#2)
 
 <details>
 <summary>对比运行名额排队与任务依赖，查看 6、8、12 人并发记录</summary>
@@ -316,26 +312,15 @@ dsh --profile web --no-open --port 33271
 
 点侧栏 **文渊阁**，选择工作目录并创建项目。第一张卡先写明要交付什么、谁来验收，以及用什么证据判断完成。
 
-**DSH Go（Android 手机端）**　文渊阁现在正式支持 DSH Go。主机装好兼容的 `dsh-go-bridge`（本次验收 0.5.0）并在 DSH Go 2.3.3 配对连接后，输入栏会直接显示带 `team` 图标和 **文渊阁** 文字的品牌入口，聊天顶栏也有独立的文渊阁按钮（不占用原蜂巢），抽屉仍保留快捷入口。
+**DSH Go（Android 手机端，经 DSH Remote）**　文渊阁只走 DSH 原生能力，不安装或调用 DSH Go 原生桥接插件。在运行 DSH 的主机上安装 `@suifei/dsh-ai-team` 并启动 DSH Web，再用 `ds-harness-remote` 的 host 角色接入；在 DSH Go 的远程主机里连接后，打开普通会话即可使用：
 
-手机原生工作台提供 **概览 / 看板 / 任务 / 团队** 标签：可折叠当前任务、在任务中心和状态看板里查全部任务、展开成员卡牌并直接打开他们已有的 DSH 会话、调整工作预设 / 最大输出 / 压缩阈值，以及切换自动调度、暂停派发或修改工作区。任务详情显示真实前置依赖，并可对合法状态的任务**改派执行人**或**转移负责人**；所有写入复用原有 Human 命令并校验 revision，不改变 Web / Desktop 工作台行为。
+- **命令**：输入 `/ai-team` 查看帮助，`/ai-team 概览` 直接返回当前项目、团队、任务状态与收件箱摘要。建队、开工、编制、任务和分派等已有命令照常可用，不需要模型先生成原生面板。
+- **只读工具卡**：问“看看文渊阁团队进展”时，模型调用人类主会话可用的 `wenyuan_overview`。DSH Go 把普通工具结果里的 `dsh-go/view` 渲染成原生只读卡片，显示目标、进行中/待验收/待领取/已完成计数、成员与收件箱、受阻数和当前任务。卡片随对话记录经 DSH Remote 到达手机，不经过原生桥接路由；卡片只读，修改仍用命令或完整工作台。
+- **技能**：`wenyuan-overview` 技能告诉模型何时调用概览、如何摘要，以及写操作应改用哪些命令或 Web 工作台。
 
-DSH Go 的原生清单只接受内置图标名，所以入口使用内置 `team` 图标，不是自定义 SVG 位图；Android 端实测版本和协议边界见 [DSH Go 适配记录](./DSH-GO.md)。顶部四屏图的前三屏来自虚构演示项目“我的项目”；最右是真实 DSH Go 对话截图，项目名称和本地路径已像素化打码，其余对话正文保留。
+完整图形工作台（交办、画布、团队管理、修改任务和工作区）继续在 DSH Web / Desktop 使用；DSH Remote 中转不加载文渊阁的胶囊、顶栏、抽屉、原生面板或网页岛。当前连接方式、实测版本和边界见 [DSH Go Remote-only 指南](https://github.com/suifei/dsh-ai-team/blob/main/DSH-GO.md)。旧的桥接原生界面模式与相关截图已移除。
 
-**连接方式与原生界面支持矩阵**
-
-`dsh-go-bridge` 与 `dsh-harness-remote` 解决的不是同一个问题。前者是 DSH Go 在自己的主机里读取原生插件贡献的桥；后者是第三方远程访问方案，让 DSH Go 可从外网连到一台电脑，但它的 Remote / Relay 通道**不转送 `/dsh-go/v1/*`**，因此**不会显示文渊阁的原生胶囊、顶栏按钮、面板和任务协同**。只安装 `dsh-harness-remote` 不能代替 `dsh-go-bridge`。
-
-| DSH Go 的连接方式 | 需要什么 | 原生文渊阁 UI | 异地 / 外网说明 |
-| --- | --- | --- | --- |
-| 手机本机引擎 | DSH Go App 自带的运行时和桥 | 有（DSH Go 官方指南说明引擎自带桥） | 无需电脑；数据在手机本机。 |
-| 配对电脑 · AgentHost 网关 | 主机 DSH 需已有兼容 `dsh-go-bridge`；DSH Go 通过自己的电脑网关连接 | 有（本仓库在隔离 AgentHost 手动装本地源码桥实测） | 局域网直连或 DSH Go 桌面 AgentHost 自己的加密网关；本仓库实测是隔离本机 AgentHost。 |
-| SSH 主机 | 远端 DSH profile 需已有 `dsh-go-bridge`；桥的 HTTP 路由经 SSH 隧道可达，实时流还需 WebSocket 可达 | 有，前提是桥可达 | 可用公网 SSH、VPN 或端口转发异地访问；没有内置零配置 NAT 穿透。本版未实机验收公网 SSH 段。 |
-| DSH Go 电脑网关 · 自建盲中继 / WebRTC P2P | DSH Go 桌面端 AgentHost 自己的跨网连接，且主机 DSH 与桥仍须可达 | 取决于完整网关与桥是否可达；本版未实机验收跨公网段 | 这是 DSH Go 自己的一套机制，和 `dsh-harness-remote` 不同；想在外网使用原生 UI 时先核查这条。 |
-| DSH Remote：主机装 `dsh-harness-remote`，App 用远程账号 / 扫码连接 | 主机 DSH Web + 该远程插件；自适应局域网 / P2P / TURN / Relay | **没有** | 专为外网，免配置网络；DSH Go 仅显示普通对话与工具结果。可另开 Remote 主机的网页版查看完整 Web 工作台（需远程插件 0.6.6+、DSH Web 已启动；网页隧道由服务端解开 HTTPS，不是端到端加密）。 |
-
-**`dsh-go-bridge` 怎么获取？** 它不是 DSH 插件市场里的插件，查公共 npm 也是 404。它目前是 [DSH-Go 仓库](./DSH-GO.md) `runtime/bridge/dsh-go-bridge/` 的宿主组件（本仓库实测 0.5.0）：Android App 的本机引擎自带；其他电脑 / 服务器一般没有。开发者可从 DSH-Go 源码把该目录作为本地包装进目标 DSH profile（我们在隔离验收里用 `dsh plugin --profile web add <DSH-Go>/runtime/bridge/dsh-go-bridge`），普通用户不能指望在插件市场搜到它。没有预装兼容桥的远程主机请先用本机引擎，或让主机管理员安装源码桥；DSH Remote 即使主机同时有桥也不会向原生 UI 提供通道。
-
+Remote-only 实测截图：[命令概览](https://suifei.github.io/dsh-ai-team/gallery.html#31) · [只读工具卡](https://suifei.github.io/dsh-ai-team/gallery.html#32)。
 <a id="打开文渊阁后提示-503"></a>
 <a id="只读编制巡检试跑"></a>
 
@@ -367,13 +352,7 @@ DSH Go 的原生清单只接受内置图标名，所以入口使用内置 `team`
 
 ## 最近更新
 
-**0.4.213**　补充 DSH Go 连接方式支持矩阵：明确 dsh-harness-remote / DSH Remote 不显示原生插件 UI，区分 dsh-go-bridge 的职责、异地访问方式与网页版替代；运行时代码不变。
-
-**0.4.212**　README 首屏与界面导览更新：DSH Go 主图换成 1366×900 白底四屏总览，和 PC 总览同宽高；运行时代码与双端适配能力沿用 0.4.211。
-
-**0.4.211**　正式支持 DSH Go 手机端：原生概览、看板、任务中心、团队卡牌与可逆任务协同；DSH 桌面版和浏览器版原工作台保持兼容。
-
-**0.4.210**　本地适配迭代：DSH Go 任务协同，详情显示真实前置依赖；待领取任务可在手机改派执行人，活跃任务可转移负责人，两者都用原生选人表单、复用原 Human 命令并按 revision 防并发覆盖；已用 il2c 隔离副本真实读写恢复。
+**0.4.214**　DSH Go 改用 Remote-only 路径：`/ai-team 概览`、`wenyuan_overview` 只读原生工具卡与 `wenyuan-overview` 技能可在 DSH Remote 下使用；适配 DSH rc5 工具诊断。移除旧桥接原生界面、依赖清单、截图和宣传，保留完整 Web / Desktop 工作台。
 
 **0.4.206**　成员状态实时可见、可筛选，失败可直接换模型或重试，独立任务自动拆解为协同流程。
 

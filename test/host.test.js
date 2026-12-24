@@ -201,7 +201,9 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 			if (id === 'tools') {
 				return {
 					register(definition, options) {
-						toolRegistration = { definition, options };
+						// Other tools (SkillOpt, wenyuan_overview) also register through this mock;
+						// keep the member-facing team definition for its visibility/reseat assertions.
+						if (definition?.name === 'team') toolRegistration = { definition, options };
 						return () => {};
 					},
 					guard(fn) {
