@@ -1,7 +1,7 @@
-# DSH Go 适配记录与验收基线（dsh-ai-team 0.4.212 · il2c 安全隔离快照）
+# DSH Go 适配记录与验收基线（dsh-ai-team 0.4.213 · il2c 安全隔离快照）
 
 > 日期：2026-12-24
-> 状态：**0.4.212 文档与截图更新版**；运行时代码沿用 0.4.211，DSH Go 与 DSH Desktop 双端验收记录见下文与 `.ptc/rounds/` 证据
+> 状态：**0.4.213 连接方式说明补丁**；运行时代码沿用 0.4.211，DSH Go 与 DSH Desktop 双端验收记录见下文与 `.ptc/rounds/` 证据
 > 适用对象：继续迭代 DSH Go 原生界面、成员/任务/协同能力，或复跑 DSH Go 模拟器验收的人
 
 ## 结论（先看证据）
@@ -12,19 +12,34 @@
 - **0.4.210 新增任务协同**：任务详情显示真实前置任务，并对可执行状态显示 **改派执行人**（待领取任务，复用 `task.assign`）与 **转移负责人**（进行中/待领取/待验收，复用 `task.reassign`）。真实 il2c 快照上完成 4 次写入—回读—恢复闭环（#539 执行人、负责人各往返一次），全部只改隔离副本。
 - **0.4.211 正式发布**：同一份适配代码以正式版本进入 npm、GitHub main / v0.4.211 / Release、官网与插件商店；README/GUIDE/官网首页与手册新增 PC + DSH Go 优先展示和七张脱敏演示截图。原 Web / Desktop 工作台、账本和权限实现不变。
 - **0.4.212 首屏与导览更新**：README 的 DSH Go 主图从 1080×2400 竖图换成 1366×900 白底四屏拼图（项目概览、状态看板、任务协同、原生对话），与 PC 总览同宽高。前三屏来自 gallery 虚构演示；第四屏用既有 il2c 实测对话，只把项目标题与整段本地路径像素化打码，其余正文保留。官网导览追加图 38，并标注“虚构演示 + 脱敏实测对话”；运行时、账本和权限实现与 0.4.211 相同，未重开模拟器复测双端，沿用 0.4.211 验收基线。
+- **0.4.213 连接方式说明**：用户反馈「已装 0.4.212 并启用 dsh-harness-remote，但 DSH Go 看不到新原生 UI」。核对截图与 DSH Go 2.3.3 源码确认，这是 DSH Remote / Relay 载体的预期边界，不是 0.4.x 清单或安装失败：RemoteTunnelCarrier 不是 DshHttpCarrier，客户端 nativeBridgeProvider 返回 null，原生胶囊、顶栏按钮与面板不会挂载。README、GUIDE 与本节补充 `dsh-go-bridge` / `dsh-harness-remote` 的区别、支持矩阵和异地访问说明；运行时未改，未重开模拟器。
 - 这些不是静态样稿：本轮用隔离 DSH_HOME 里的 **il2c 真实账本快照** 在 DSH Go 2.3.3 Android 模拟器实际点开。**不是 Desktop 实时直连**；验证副本被有意冻结为 `runState=stopped, pmoAuto=false`，以免克隆账本触发真实模型工作。详情见“安全隔离与数据边界”。
 
-## 当前版本与验证环境（0.4.212）
+## 当前版本与验证环境（0.4.213）
 
 | 部件 | 值 | 说明 |
 |---|---|---|
-| 适配版本 | `@suifei/dsh-ai-team@0.4.212` | 文档与首屏截图补丁；运行时代码与 0.4.211 相同。0.4.211 是 DSH Go 正式发布基线；0.4.209 是 v2 工作台基线，0.4.208 是 v1 il2c 看板基线 |
+| 适配版本 | `@suifei/dsh-ai-team@0.4.213` | 连接方式说明补丁；运行时代码与 0.4.211 相同。0.4.211 是 DSH Go 正式发布基线；0.4.209 是 v2 工作台基线，0.4.208 是 v1 il2c 看板基线 |
 | DSH Go App | `2.3.3` / versionCode `12231739` | Android 16 / API 36，x86_64 AVD `DSHGo_API36_x86_64`，模拟器 `emulator-5554` |
 | DSH Go Agent Host | `0.1.0` | 本地 `E:/works/dsh-Go/runtime/agent-host`，HTTP `127.0.0.1:44024` |
 | dsh-go-bridge | `0.5.0` | 本地源码 link；inventory/contributions/views/invoke 实测可用 |
 | 隔离验证 DSH | `0.3.0-rc.4` | `dsh web`，`DSH_HOME=E:/works/dsh-ai-team/.ptc/android-env/dsh-home-isolated`，`DSH_PROFILE=web` |
 | 原官方 Desktop | 进程 `19648` 仍运行 | 官方 Desktop/profile/会话未由本验证停或写；Desktop 自己仍在正常活动（验证期间 live ledger 追加 seq29934 `stream/posted` actor agent，与本验证 seq29945–29948 的 human 任务事件不是同一文件）。本轮未把验证 Host 指向真实 `~/.dsh` |
 | 唯一 data source | Desktop il2c 的只读复制 | 项目 id `prj_01M742TSJEQ455QZHP241D`，工作区 `E:\works\il2c` |
+
+## 连接通道辨析：dsh-go-bridge ≠ dsh-harness-remote
+
+这一节是 0.4.213 根据真实用户反馈补充的支持边界，避免把远程访问插件当成 DSH Go 原生桥：
+
+| 项目 | `dsh-go-bridge` | `dsh-harness-remote` |
+|---|---|---|
+| 职责 | DSH Go 原生插件宿主桥：读取 `package.json` 的 `dshGo` 清单，提供 `/dsh-go/v1/{contributions,views,invoke,stream,assets,...}`，供 App 渲染胶囊、顶栏、面板与任务协同等。 | 第三方 DSH 远程访问方案：主机插件提供账号 / 扫码、设备授权和自适应局域网 / P2P / TURN / Relay；DSH Go 的 `HostKind.relay` / DSH Remote 用它连接异地主机。 |
+| 是否提供网络连通性 | **不提供**。它是主机 DSH 里的本地 HTTP/WS 桥，不做登录、NAT 穿透或账号中继。原生 UI 还需要 App 所走的载体能访问桥。 | 主要价值就是远程连通与账号 / 中继；原生对话端到端加密，另有需要远程插件 0.6.6+ 与 DSH Web 的网页版隧道（由服务端解 HTTPS，不等同原生端到端）。 |
+| 原生界面 | 主机装好兼容桥且载体为 `DshHttpCarrier`（本机、直连 HTTP、SSH 隧道等）时可用。官方 FAQ 说明本机引擎自带桥，远程主机一般没有。 | **不会显示**。DSH Go 2.3.3 `dsh_go_api.dart`：`canReachDshGo => carrier is DshHttpCarrier`；`remote/carrier/tunnel_carrier.dart`：`RemoteTunnelCarrier extends DshCarrier`，所以为 false；`plugins/native/native_state.dart`：桥为 null，原生贡献不拉取、不挂载。 |
+| 异地 / 外网 | 桥自身不穿透。需走能到桥的网络路径：DSH Go 自己的电脑 AgentHost 网关（含它自己的加密局域网网关、自建盲中继 / WebRTC P2P）或 SSH / VPN 等；本仓库只实机验收隔离本机 AgentHost，未验收公网段。 | 适合不在同一网络且不想配置端口 / VPN 的电脑；DSH Go 可自动尝试局域网 / P2P / TURN 后回落 Relay，连接参数与路径标签由 App 展示。目标主机的工作台可另切网页版查看完整 Web UI。 |
+| 常见误判 | 主机只装 ai-team 和 dsh-harness-remote，见 DSH Go 已连上就以为原生 UI 应出现。 | 截图顶部出现 `Relay 中继` 或 `对话同步…`，电脑插件卡为 `dsh-harness-remote v0.6.x`；这时无原生入口是预期边界。 |
+
+处置：需要手机原生文渊阁时，确认 DSH Go 是经它自己的本机 / 电脑 / SSH 载体连接，且主机 DSH 实际加载了兼容 `dsh-go-bridge`（本版实测 0.5.0），重开该会话；只装 `dsh-ai-team` 与 `dsh-harness-remote` 不足。继续用 DSH Remote 时可在 DSH Go 的「切换模式 / 打开网页版」查看 Web 工作台，但那是网页隧道而非手机原生面板。用户截图中反复出现的「本轮已被拦截」不是文渊阁造成：本插件没有注册 `before-send` 或其他拦截 hook，需另查 Remote 会话或模型侧。
 
 ## DSH Desktop 双端验收（正式发布前）
 
@@ -175,7 +190,7 @@
 - 没有 dsh-go 桥时，顶层 `inject` 不含 `dshGo`；`ctx.inject(['dshGo'])` 可选注入不进入，不报错、不影响原 Web/Desktop 工作台。单测含无桥注册。
 - `package.json` 的 `engines.dsh` 仍保持 `>=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`；未改客户端 `client.js`、核心 service/账本/权限实现，只增加 DSH Go 适配层和可选回调。
 
-## 验证结果（0.4.211 双端发布基线，0.4.212 沿用）
+## 验证结果（0.4.211 双端发布基线，0.4.212 / 0.4.213 沿用）
 
 | 验证 | 结果 | 证据 |
 |---|---|---|
@@ -238,7 +253,7 @@ node --test *> .ptc\rounds\dshgo-ai-team-20261223\node-test-045209-full.log
 3. 成员卡是只读摘要 + 三字段调参；人格/工作法目前只显示压缩摘要，没有全文/知识库/技能编辑。
 4. 看板是状态卡+任务行，不是拖拽式 kanban；任务中心分组有 50 条/组上限、概览只展示前 5 条。
 5. DSH Go 自定义 logo/bitmap 仍未支持；目前是 `team` 内置图标+文字。原生设置页仍显示“暂不支持在这里设置”。
-6. `0.4.212` 沿用 `0.4.211` 的双端验收结果；0.4.212 只改 README / GUIDE / 官网 / 截图 / 版本号，不改运行时代码。0.4.207–0.4.210 是随 0.4.211 交付的本地迭代记录。真实 web profile 仅留作上一轮验证历史，原版 Web/Desktop 完整功能继续由既有代码/全量测试覆盖。
+6. `0.4.212` / `0.4.213` 沿用 `0.4.211` 的双端验收结果；它们只改 README / GUIDE / 官网 / 截图 / 版本号或说明，不改运行时代码。`0.4.213` 新增的连接方式限制来自 DSH Go 官方指南与 2.3.3 源码，不是文渊阁插件行为变化。0.4.207–0.4.210 是随 0.4.211 交付的本地迭代记录。真实 web profile 仅留作上一轮验证历史，原版 Web/Desktop 完整功能继续由既有代码/全量测试覆盖。
 
 ## 原始依据
 

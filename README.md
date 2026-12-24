@@ -322,6 +322,18 @@ dsh --profile web --no-open --port 33271
 
 DSH Go 的原生清单只接受内置图标名，所以入口使用内置 `team` 图标，不是自定义 SVG 位图；Android 端实测版本和协议边界见 [DSH Go 适配记录](./DSH-GO.md)。顶部四屏图的前三屏来自虚构演示项目“我的项目”；最右是真实 DSH Go 对话截图，项目名称和本地路径已像素化打码，其余对话正文保留。
 
+**连接方式与原生界面支持矩阵**
+
+`dsh-go-bridge` 与 `dsh-harness-remote` 解决的不是同一个问题。前者是 DSH Go 在自己的主机里读取原生插件贡献的桥；后者是第三方远程访问方案，让 DSH Go 可从外网连到一台电脑，但它的 Remote / Relay 通道**不转送 `/dsh-go/v1/*`**，因此**不会显示文渊阁的原生胶囊、顶栏按钮、面板和任务协同**。只安装 `dsh-harness-remote` 不能代替 `dsh-go-bridge`。
+
+| DSH Go 的连接方式 | 需要什么 | 原生文渊阁 UI | 异地 / 外网说明 |
+| --- | --- | --- | --- |
+| 手机本机引擎 | DSH Go 自带引擎和桥 | 有 | 无需电脑；数据在手机本机。 |
+| 配对电脑 · AgentHost 网关 | 主机 DSH 装兼容 `dsh-go-bridge`，DSH Go 通过自己的电脑网关连接 | 有（本仓库实测链路） | 局域网直连或 DSH Go 桌面 AgentHost 自己的加密网关；本仓库实测是隔离本机 AgentHost。 |
+| SSH 主机 | 远端 DSH profile 装 `dsh-go-bridge`；桥的 HTTP 路由经 SSH 隧道可达，实时流还需 WebSocket 可达 | 有，前提是桥可达 | 可用公网 SSH、VPN 或端口转发异地访问；没有内置零配置 NAT 穿透。本版未实机验收公网 SSH 段。 |
+| DSH Go 电脑网关 · 自建盲中继 / WebRTC P2P | DSH Go 桌面端 AgentHost 自己的跨网连接，且主机 DSH 与桥仍须可达 | 取决于完整网关与桥是否可达；本版未实机验收跨公网段 | 这是 DSH Go 自己的一套机制，和 `dsh-harness-remote` 不同；想在外网使用原生 UI 时先核查这条。 |
+| DSH Remote：主机装 `dsh-harness-remote`，App 用远程账号 / 扫码连接 | 主机 DSH Web + 该远程插件；自适应局域网 / P2P / TURN / Relay | **没有** | 专为外网，免配置网络；DSH Go 仅显示普通对话与工具结果。可另开 Remote 主机的网页版查看完整 Web 工作台（需远程插件 0.6.6+、DSH Web 已启动；网页隧道由服务端解开 HTTPS，不是端到端加密）。 |
+
 <a id="打开文渊阁后提示-503"></a>
 <a id="只读编制巡检试跑"></a>
 
