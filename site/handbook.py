@@ -111,7 +111,7 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
         _part(task, "**跟进时"),
         "## 从 DSH 会话批量建卡",
         guide["从 DSH 会话建卡和分派"],
-        "[查看主对话](gallery.html#5) · [查看看板](gallery.html#8) · [与成员直接对话](teams.html) · [编排并行任务](workflow.html)")
+        "[查看主对话](gallery.html#5) · [查看看板](gallery.html#8) · [与成员直接对话](teams.html) · [编排并行任务](workflow.html) · [查看 Star 与 QQ 入口](gallery.html#35) · [查看 QQ 群弹层](gallery.html#36)")
 
     add("workflow", "工作流画布与并发",
         "在 **任务中心 → 依赖图**，拖动画布平移，滚动滚轮或用双指捏合缩放。点「适应画布」查看全局，点「定位当前任务」回到正在推进的步骤。沿橙色箭头找出还在等待的前置任务，点卡号查看详情。",

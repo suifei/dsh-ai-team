@@ -2674,3 +2674,53 @@ test('成员资料技能页确认后移除技能，取消/失败不改动并可�
 	assert.ok(byClass(profile(),'at-modalmeta').find((node)=>JSON.stringify(node.children).includes('已从「青岚」移除技能「archify」')),'成功后显示移除回执');
 	assert.equal(find(profile(),'at-modalerror'),undefined,'重试成功后旧错误已清除');
 });
+
+test('品牌栏提供GitHub Star与QQ群入口，QQ弹层显示群号二维码、可关闭且不写项目',async()=>{
+	const {data,render,find,tick,commands}=await dispatchHarness();
+	const before={revision:data.revision,commands:commands.length};
+	const stars=byType(render(),'a').filter((node)=>node.props?.['data-community']==='github');
+	const qqButtons=byType(render(),'button').filter((node)=>node.props?.['data-community']==='qq');
+	assert.equal(stars.length,2,'桌面侧栏与窄屏顶栏各有一份入口');
+	assert.equal(qqButtons.length,2);
+	for(const star of stars){
+		assert.equal(star.props.className,'at-communitylink at-communitystar');
+		assert.equal(star.props.href,'https://github.com/suifei/dsh-ai-team');
+		assert.equal(star.props.target,'_blank');
+		assert.match(star.props.rel,/noopener/);
+		assert.match(star.props.rel,/noreferrer/);
+		assert.equal(star.props['aria-label'],'给文渊阁仓库点 Star');
+		assert.equal(byType(star,'svg').length,1,'星形图标是内联SVG，不需网络资源');
+	}
+	for(const button of qqButtons){
+		assert.equal(button.props.className,'at-communitylink at-communityqq');
+		assert.equal(button.props['aria-haspopup'],'dialog');
+		assert.equal(button.props['aria-expanded'],'false');
+		assert.match(button.props.title,/515567968/);
+		assert.match(button.props['aria-label'],/点击查看二维码/);
+		assert.equal(byType(button,'svg').length,1);
+	}
+	assert.equal(find(render(),'at-community'),undefined);
+	qqButtons[1].props.onClick();
+	await tick();
+	render();
+	const dialog=find(render(),'at-community');
+	assert.ok(dialog,'点击QQ图标显示群号与二维码');
+	assert.equal(dialog.props.role,'dialog');
+	assert.equal(dialog.props['aria-modal'],'true');
+	assert.equal(dialog.props['aria-label'],'问题反馈 QQ 群');
+	assert.match(JSON.stringify(dialog),/问题反馈 QQ 群 515567968 二维码/);
+	assert.match(JSON.stringify(dialog),/遇到安装、使用或插件兼容性问题/);
+	assert.match(JSON.stringify(dialog),/手机 QQ 扫码加入/);
+	const image=byType(dialog,'img')[0];
+	assert.equal(image.props.src,'/ai-team/api/community/qq-group.jpg');
+	assert.equal(image.props.alt,'问题反馈 QQ 群 515567968 二维码');
+	assert.equal(image.props.width,256);
+	assert.equal(byClass(dialog,'at-communitynumber')[0].children[0],'515567968');
+	assert.ok(byClass(render(),'at-communitylink').every((node)=>node.props['data-community']!=='qq'||node.props['aria-expanded']==='true'));
+	assert.deepEqual({revision:data.revision,commands:commands.length},before,'打开QQ群弹层不读模型、不发送命令、不写账本');
+	byClass(dialog,'at-communityclose')[0].props.onClick();
+	await tick();
+	render();
+	assert.equal(find(render(),'at-community'),undefined,'关闭按钮收起弹层');
+	assert.ok(byType(render(),'button').filter((node)=>node.props?.['data-community']==='qq').every((button)=>button.props['aria-expanded']==='false'));
+});

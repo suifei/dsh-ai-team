@@ -83,6 +83,15 @@ test('host skills are scoped to the member workspace and survive saving as a tal
 	assert.equal((await fetch(endpoint)).status, 503, 'registry 未就绪时不可导入');
 	registryReady = true;
 	assert.equal((await fetch(endpoint, { headers: { origin: 'https://untrusted.example' } })).status, 403);
+	const qrAsset = await readFile(new URL('../media/feedback/qq-group-515567968.jpg', import.meta.url));
+	const qrResponse = await fetch(`${origin}/ai-team/api/community/qq-group.jpg`);
+	assert.equal(qrResponse.status, 200);
+	assert.equal(qrResponse.headers.get('content-type'), 'image/jpeg');
+	assert.equal(qrResponse.headers.get('x-content-type-options'), 'nosniff');
+	assert.equal(Number(qrResponse.headers.get('content-length')), qrAsset.length);
+	assert.ok(Buffer.from(await qrResponse.arrayBuffer()).equals(qrAsset), '插件路由返回包内原始二维码字节');
+	assert.equal((await fetch(`${origin}/ai-team/api/community/qq-group.jpg`, { headers: { origin: 'https://untrusted.example' } })).status, 403);
+	assert.ok(JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).files.includes('media/feedback/*.jpg'), 'npm 分发包含二维码资源');
 	assert.equal((await fetch(`${endpoint}?member=mem_local`)).status, 400);
 	assert.equal((await fetch(`${endpoint}?project=missing`)).status, 404);
 	assert.equal((await fetch(`${endpoint}?project=prj_main&member=missing`)).status, 404);

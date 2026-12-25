@@ -47,6 +47,7 @@
     "cordis.patch.yml",
     "icon.svg",
     "media/contributors/*.svg",
+    "media/feedback/*.jpg",
     "locale/*.json",
     "lib/**/*.js",
     "lib/vendor/skillopt/scripts/*.py",

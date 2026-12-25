@@ -336,6 +336,12 @@ Remote-only 实测截图：[命令概览](https://suifei.github.io/dsh-ai-team/g
 
 遇到安装、使用、插件兼容性问题，或有功能建议，欢迎加入 QQ 群 **515567968** 直接反馈，也可以在 GitHub [提交议题](https://github.com/suifei/dsh-ai-team/issues/new/choose)。
 
+安装本插件后，**文渊阁**标题右侧常驻两个图标：金色星形在浏览器打开 GitHub 仓库，欢迎顺手点 Star；蓝色 QQ 图标弹出问题反馈群，显示群号 **515567968**、说明和二维码，点关闭或按 Esc 收起。窄窗入口在顶部“目录”旁。弹层只读，不写项目或账本。
+
+| 标题右侧的 Star 与 QQ 入口 | 点 QQ 图标显示群号与二维码 |
+| --- | --- |
+| [![文渊阁标题右侧的星形和 QQ 图标](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.215/site/screens/community-entry.png)](https://suifei.github.io/dsh-ai-team/gallery.html#35) | [![问题反馈 QQ 群弹层显示 515567968 与二维码](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.215/site/screens/community-qq.png)](https://suifei.github.io/dsh-ai-team/gallery.html#36) |
+
 <p>
   <img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/main/media/feedback/qq-group-515567968.jpg" width="300" alt="问题反馈 QQ 群 515567968 二维码" />
 </p>

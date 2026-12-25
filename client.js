@@ -36,6 +36,9 @@ window.__ModuleLoader__.load({
 		const NS = 'agentTeam';
 		const PKG = '@suifei/dsh-ai-team';
 		const WEBSITE = 'https://suifei.github.io/dsh-ai-team/index.html';
+		const COMMUNITY_REPO = 'https://github.com/suifei/dsh-ai-team';
+		const COMMUNITY_QQ_GROUP = '515567968';
+		const COMMUNITY_QQ_IMAGE = '/ai-team/api/community/qq-group.jpg';
 
 		const zh = {
 			acceptNextInput: '采纳下一步建议',
@@ -183,6 +186,16 @@ window.__ModuleLoader__.load({
 			spikeTitle: '文渊阁 AI Team 工作台：修书、校勘、纂辑；方向、验收与账本。',
 			navAria: '页面导航',
 			websiteGuide: '官网与手册',
+			communityAria: '社区与反馈',
+			communityStar: '给文渊阁仓库点 Star',
+			communityStarHint: '在 GitHub 打开文渊阁仓库并点 Star',
+			communityQQ: '问题反馈 QQ 群 515567968',
+			communityQQOpen: '问题反馈 QQ 群 515567968，点击查看二维码',
+			communityQQTitle: '问题反馈 QQ 群',
+			communityQQLabel: 'QQ 群号',
+			communityQQHint: '遇到安装、使用或插件兼容性问题，欢迎入群直接反馈。',
+			communityQQScan: '手机 QQ 扫码加入',
+			communityQQAlt: '问题反馈 QQ 群 515567968 二维码',
 			menu: '目录',
 			menuAria: '打开项目与成员目录',
 			projectsAria: '项目',
@@ -892,6 +905,16 @@ window.__ModuleLoader__.load({
 			spikeTitle: 'Wenyuan Pavilion AI Team workbench: compile, collate, edit; direction, acceptance and ledger.',
 			navAria: 'Page navigation',
 			websiteGuide: 'Website & guide',
+			communityAria: 'Community and feedback',
+			communityStar: 'Star the Wenyuan Pavilion repository',
+			communityStarHint: 'Open the GitHub repository and star the project',
+			communityQQ: 'Feedback QQ group 515567968',
+			communityQQOpen: 'Feedback QQ group 515567968 — show QR code',
+			communityQQTitle: 'Feedback QQ group',
+			communityQQLabel: 'QQ group number',
+			communityQQHint: 'For installation, usage, or plugin compatibility questions, join the group and tell us directly.',
+			communityQQScan: 'Scan with mobile QQ to join',
+			communityQQAlt: 'QR code for feedback QQ group 515567968',
 			menu: 'Menu',
 			menuAria: 'Open the project and member menu',
 			projectsAria: 'Projects',
@@ -1900,6 +1923,25 @@ window.__ModuleLoader__.load({
 			.at-brand svg { color:var(--dsw-alias-label-primary-inverted); background:linear-gradient(145deg,color-mix(in srgb,var(--at-ink) 77%,var(--dsw-alias-bg-base)),var(--at-ink)); padding:3px; border-radius:var(--dsw-radius-md); box-shadow:var(--at-lift); flex:none; }
 			.at-brand strong { font-size:15px; letter-spacing:.04em; }
 			.at-left .at-brand { padding:2px 8px 10px; margin-block-end:4px; gap:10px; }
+			.at-communitylinks { margin-inline-start:auto; display:inline-flex; align-items:center; gap:3px; flex:none; }
+			.at-communitylink { appearance:none; display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:var(--dsw-radius-sm); color:var(--dsw-alias-label-secondary); background:transparent; text-decoration:none; cursor:pointer; }
+			.at-communitylink:hover { color:var(--dsw-alias-label-primary); background:var(--at-wash); }
+			.at-communitystar { color:var(--dsw-alias-state-warning-primary); }
+			.at-communityqq { color:var(--dsw-alias-state-business-primary); }
+			.at-brand .at-communitylinks svg { color:inherit; background:none; padding:0; border-radius:0; box-shadow:none; flex:none; }
+			.at-modal.at-community { --at-modal-width:32rem; }
+			.at-communitybody { display:grid; grid-template-columns:minmax(0,17rem) minmax(0,1fr); align-items:center; gap:18px; }
+			.at-communityqr { display:block; width:100%; max-width:17rem; height:auto; justify-self:center; border:1px solid var(--dsw-alias-border-l1); border-radius:var(--dsw-radius-md); }
+			.at-communityinfo { display:flex; flex-direction:column; align-items:flex-start; gap:8px; min-width:0; }
+			.at-communitylabel { color:var(--dsw-alias-label-tertiary); font-size:11px; line-height:16px; }
+			.at-communitynumber { color:var(--dsw-alias-label-primary); font-size:24px; line-height:30px; font-weight:650; letter-spacing:.04em; user-select:all; font-variant-numeric:tabular-nums; }
+			.at-communityhint { margin:0; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:19px; }
+			.at-communityscan { color:var(--at-ink); font-size:12px; line-height:18px; font-weight:500; }
+			@container at-overlay (max-width: 36rem) {
+				.at-communitybody { grid-template-columns:minmax(0,1fr); gap:10px; }
+				.at-communityinfo { align-items:center; text-align:center; }
+				.at-communityqr { width:min(16rem,100%); }
+			}
 			.at-pending { margin-left: auto; height: 24px; padding: 0 8px; border: 1px solid var(--dsw-alias-state-warning-primary); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-state-warning-primary); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; white-space: nowrap; }
 			.at-mobile { display: none; min-width: 0; }
 			.at-mobilesummary { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); font-size: 11px; cursor: pointer; list-style: none; }
@@ -3008,6 +3050,8 @@ window.__ModuleLoader__.load({
 			if (name === 'cloud') return h('svg', common, h('path', { d: 'M4.5 12.5h7a3 3 0 0 0 .4-6 4 4 0 0 0-7.7.9 2.6 2.6 0 0 0 .3 5.1Z' }));
 			if (name === 'pen') return h('svg', common, h('path', { d: 'M10.5 3 13 5.5 6 12.5H3.5V10Z' }), h('path', { d: 'M9 4.5 11.5 7' }));
 			if (name === 'spark') return h('svg', common, h('path', { d: 'M7 2.5 8.3 6.2 12 7.5 8.3 8.8 7 12.5 5.7 8.8 2 7.5 5.7 6.2Z' }), h('path', { d: 'M12.5 10.5v3M11 12h3' }));
+			if (name === 'star') return h('svg', { ...common, viewBox: '0 0 24 24' }, h('path', { d: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z' }));
+			if (name === 'qq') return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true', focusable: 'false' }, h('path', { d: 'M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673' }));
 			if (name === 'store') return h('svg', common, h('path', { d: 'M2.5 6 3.5 3h9l1 3' }), h('path', { d: 'M2.5 6a1.8 1.8 0 0 0 3.7 0 1.8 1.8 0 0 0 3.6 0 1.8 1.8 0 0 0 3.7 0' }), h('path', { d: 'M3.5 8v5.5h9V8' }));
 			if (name === 'folderPlus') return h('svg', common, h('path', { d: 'M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z' }), h('path', { d: 'M8 7.5v3M6.5 9h3' }));
 			if (name === 'loop') return h('svg', { width: 18, height: 18, viewBox: '0 0 32 32', fill: 'none', 'aria-hidden': 'true', focusable: 'false' }, h('rect', { x: 2.5, y: 5.5, width: 21, height: 21, rx: 6.5, stroke: 'currentColor', strokeWidth: 2.6 }), h('circle', { cx: 23.5, cy: 16, r: 4.8, fill: 'var(--dsw-alias-state-business-primary)' }));
@@ -3018,6 +3062,30 @@ window.__ModuleLoader__.load({
 		function withIco(name, label, size = 13) {
 			return [h(Ico, { key: 'i', name, size }), h('span', { key: 't' }, label)];
 		}
+
+		/** 社区入口：GitHub Star 直接打开仓库，QQ 图标打开群号与二维码弹层。 */
+		function CommunityLinks({ t, qqOpen, onQQ }) {
+			return h('span', { className: 'at-communitylinks', role: 'group', 'aria-label': t('communityAria') },
+				h('a', { className: 'at-communitylink at-communitystar', href: COMMUNITY_REPO, target: '_blank', rel: 'noopener noreferrer', title: t('communityStarHint'), 'aria-label': t('communityStar'), 'data-community': 'github' },
+					h(Ico, { name: 'star', size: 15 })),
+				h('button', { type: 'button', className: 'at-communitylink at-communityqq', title: t('communityQQ'), 'aria-label': t('communityQQOpen'), 'aria-haspopup': 'dialog', 'aria-expanded': qqOpen ? 'true' : 'false', 'data-community': 'qq', onClick: onQQ },
+					h(Ico, { name: 'qq', size: 16 })));
+		}
+
+		function CommunityDialog({ t, onClose }) {
+			return h(ModalBack, { onClose }, h('div', { className: 'at-modal at-community', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('communityQQTitle') },
+				h('h2', { className: 'at-modaltitle' }, t('communityQQTitle')),
+				h('div', { className: 'at-modalactions' },
+					h('button', { type: 'button', className: 'at-btn at-communityclose', onClick: onClose }, t('close'))),
+				h('div', { className: 'at-communitybody' },
+					h('img', { className: 'at-communityqr', src: COMMUNITY_QQ_IMAGE, width: 256, height: 455, alt: t('communityQQAlt') }),
+					h('div', { className: 'at-communityinfo' },
+						h('span', { className: 'at-communitylabel' }, t('communityQQLabel')),
+						h('strong', { className: 'at-communitynumber' }, COMMUNITY_QQ_GROUP),
+						h('p', { className: 'at-communityhint' }, t('communityQQHint')),
+						h('span', { className: 'at-communityscan' }, t('communityQQScan'))))));
+		}
+
 
 		function StatusGlyph({ status }) {
 			const common = { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' };
@@ -7249,6 +7317,7 @@ window.__ModuleLoader__.load({
 			const [note, setNote] = React.useState('');
 			const [toasts, setToasts] = React.useState([]);
 			const [rightNote, setRightNote] = React.useState('');
+			const [communityQQOpen, setCommunityQQOpen] = React.useState(false);
 			const [replies,setReplies] = React.useState({});
 			const replyKey = JSON.stringify([projectId,selected]);
 			const reply = replies[replyKey]?.text ?? '';
@@ -9568,7 +9637,7 @@ window.__ModuleLoader__.load({
 					} },
 						h('summary', { className: 'at-mobilesummary', 'aria-label': t('menuAria') }, h(Ico, { name: 'menu', size: 14 }), h('span', null, t('menu'))),
 						menuOpen ? h('div', { className: 'at-mobilepop' }, h(LeftPanel, leftProps)) : null),
-					h('span', { className:'at-brand' },t('panel')),
+					h('span', { className:'at-brand' },t('panel'),h(CommunityLinks,{t,qqOpen:communityQQOpen,onQQ:()=>setCommunityQQOpen(true)})),
 					inboxUnread > 0 ? h('button', { className: 'at-pending', type: 'button', onClick: switchInbox,
 						'aria-label': tf(t, 'inboxUnread', { n: inboxUnread }) }, t('inboxNew') + ' · ' + unread) : null),
 				h(ToastStack, { t, toasts, onClose: (id) => setToasts((prev) => prev.filter((toast) => toast.id !== id)) }),
@@ -9592,7 +9661,7 @@ window.__ModuleLoader__.load({
 				}):null,
 				h('div', { className: cx('at-grid', threadOpen && selectedTask && 'at-withthread') },
 					h('aside', { className: 'at-left', role: 'region', 'aria-label': t('projectsAria') },
-						h('div',{className:'at-brand'},h(PavilionMark,{size:28}),h('strong',null,t('panel'))),
+						h('div',{className:'at-brand'},h(PavilionMark,{size:28}),h('strong',null,t('panel')),h(CommunityLinks,{t,qqOpen:communityQQOpen,onQQ:()=>setCommunityQQOpen(true)})),
 						h(LeftPanel,leftProps)),
 					h('main', { className: 'at-center' },
 						data.heapPressure ? h('div', { className: 'at-banner', role: 'status' }, h('b', null, t('heapPressure'))) : null,
@@ -9997,6 +10066,7 @@ window.__ModuleLoader__.load({
 						onClose: () => setWorkspacePicker(null),
 					}) : null,
 					dialog ? h(WorkbenchDialog, { key: dialogSeqRef.current, t, dialog, onDismiss: () => setDialog(null) }) : null,
+					communityQQOpen ? h(CommunityDialog, { t, onClose: () => setCommunityQQOpen(false) }) : null,
 					shortcutsOpen ? h(ModalBack, { onClose: () => setShortcutsOpen(false) },
 						h('div', { className: 'at-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('shortcutTitle') },
 							h('h2', { className: 'at-modaltitle' }, t('shortcutTitle')),

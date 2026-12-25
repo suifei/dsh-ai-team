@@ -32,5 +32,7 @@
   ["DSH Go · Remote-only","命令概览","dshgo-remote-overview-text","DSH Go 经 DSH Remote Relay 连接隔离主机，在普通会话执行 /ai-team overview；原生聊天直接返回项目、团队、任务与收件箱只读摘要。受控模型实测，隔离演示项目。","mobile"],
   ["DSH Go · Remote-only","只读工具卡","dshgo-remote-tool-card","同一 Remote 会话中，wenyuan-overview 技能引导 Qwen 调用 wenyuan_overview；工具结果携带 dsh-go/view，DSH Go 原生渲染成只读卡片。隔离演示项目、受控模型实测；卡片没有写入按钮。","mobile"],
   ["成员协作","成员技能管理","member-skills","隔离演示项目实测：成员资料 → 技能。每份技能都可单独「进化」或「移除 ×」；移除只解除该成员的技能引用，不删除已安装的 DSH 技能文件，也不影响其他成员。","teams"],
-  ["成员协作","移除技能确认","member-skill-remove-confirm","点「移除 ×」先确认成员、技能与影响范围；取消不写账本，确定后才移除并刷新列表。该技能之后仍可重新添加。","teams"]
+  ["成员协作","移除技能确认","member-skill-remove-confirm","点「移除 ×」先确认成员、技能与影响范围；取消不写账本，确定后才移除并刷新列表。该技能之后仍可重新添加。","teams"],
+  ["社区与反馈","顶部 Star 与 QQ 入口","community-entry","隔离演示项目实测：文渊阁左栏标题右侧常驻星形和 QQ 图标。星形在浏览器打开 GitHub 仓库；QQ 图标显示问题反馈群号与二维码；窄屏显示在「目录」旁。","dispatch"],
+  ["社区与反馈","问题反馈 QQ 群","community-qq","点 QQ 图标只打开只读弹层，显示群号 515567968、说明、手机 QQ 扫码二维码和关闭按钮；不写账本，不改变页面滚动位置。图中二维码就是仓库公开素材。","dispatch"]
 ]

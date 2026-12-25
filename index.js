@@ -3571,6 +3571,21 @@ export function apply(ctx, config = {}) {
 						res.setHeader('x-content-type-options', 'nosniff');
 						return res.end(svg);
 					}
+					if (req.method === 'GET' && url.pathname === '/ai-team/api/community/qq-group.jpg') {
+						let image;
+						try {
+							image = readFileSync(new URL('./media/feedback/qq-group-515567968.jpg', import.meta.url));
+						} catch {
+							diag.append({ ev: 'community.qq.image.fail' });
+							return send(res, { error: { code: 'E_NOT_FOUND', message: 'QQ group image is unavailable' } }, 404);
+						}
+						res.statusCode = 200;
+						res.setHeader('content-type', 'image/jpeg');
+						res.setHeader('content-length', String(image.length));
+						res.setHeader('cache-control', 'private, max-age=3600');
+						res.setHeader('x-content-type-options', 'nosniff');
+						return res.end(image);
+					}
 					if (req.method === 'GET' && url.pathname === '/ai-team/api/catalog') {
 						return send(res, { package: CATALOG_PACKAGE, official: publicOfficial(officialStatus(dshHome())) });
 					}
