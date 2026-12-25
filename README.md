@@ -23,6 +23,10 @@
   <a href="https://suifei.github.io/dsh-ai-team/changes.html">更新记录</a>
 </p>
 
+<p align="center">
+  <strong>问题反馈 QQ 群：515567968</strong>　·　<a href="#问题反馈与交流">扫码加入</a>
+</p>
+
 把一句话交给团队，在同一张任务卡里看谁在做、交了什么、凭什么通过。主理人拆任务，执行人提交实物，验收人按约定复核。支持 **DSH 桌面版、浏览器版，以及经 DSH Remote 连接的 DSH Go 手机端**。
 
 [![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.4.214/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
@@ -325,6 +329,14 @@ Remote-only 实测截图：[命令概览](https://suifei.github.io/dsh-ai-team/g
 <a id="只读编制巡检试跑"></a>
 
 [使用手册](./GUIDE.md) · [编制巡检试跑](./GUIDE.md#只读编制巡检试跑) · [503 排查](./GUIDE.md#打开文渊阁后提示-503)
+
+## 问题反馈与交流
+
+遇到安装、使用、插件兼容性问题，或有功能建议，欢迎加入 QQ 群 **515567968** 直接反馈，也可以在 GitHub [提交议题](https://github.com/suifei/dsh-ai-team/issues/new/choose)。
+
+<p>
+  <img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/main/media/feedback/qq-group-515567968.jpg" width="300" alt="问题反馈 QQ 群 515567968 二维码" />
+</p>
 
 ## 参与共创
 
