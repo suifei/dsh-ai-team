@@ -2599,3 +2599,78 @@ test('headless render: workbench main path evaluates every component without ref
 	assert.equal(other.props.project.id, 'prj_other', 'project switch stays on team management');
 	assert.deepEqual(Array.from(other.props.agents, (member) => member.id), ['a3'], 'new project gets only its own roster');
 });
+
+test('成员资料技能页确认后移除技能，取消/失败不改动并可在成功后刷新列表',async()=>{
+	let failNext=false;
+	const {data,render,find,tick,commands}=await dispatchHarness({
+		setup(data){
+			Object.assign(data.agents[0],{skills:['archify','nuwa-skill'],status:'idle',working:false});
+		},
+		async post(command){
+			if(command.type==='member.skill.remove'){
+				if(failNext){
+					failNext=false;
+					return {ok:false,status:409,json:async()=>({error:{code:'E_TEST_WRITE',message:'账本暂时拒绝这次写入'}})};
+				}
+				const member=data.agents.find((candidate)=>candidate.id===command.payload.memberId);
+				member.skills=(member.skills??[]).filter((name)=>name!==command.payload.name);
+				return {ok:true,json:async()=>({member,removed:true})};
+			}
+			return {ok:true,json:async()=>({})};
+		},
+	});
+	const profile=()=>find(render(),'at-profile-editor');
+	const removeButton=(skill='archify')=>byType(profile(),'button').find((node)=>node.props['aria-label']===`从成员移除技能 ${skill}`);
+	const row=byClass(find(render(),'at-member-shortcuts'),'at-agent').find((node)=>find(node,'at-agentname').children[0]==='青岚');
+	find(row,'at-agentmain').props.onClick({});
+	await tick();
+	byClass(render(),'at-memberprofile')[0].props.onClick();
+	assert.ok(profile(),'点击成员资料打开弹层');
+	const skillsTab=byType(profile(),'button').find((node)=>node.props.role==='tab' && JSON.stringify(node.children).includes('技能'));
+	assert.ok(skillsTab,'成员资料存在技能页签');
+	skillsTab.props.onClick();
+	assert.equal(removeButton().type,'button');
+	assert.equal(removeButton().props.disabled,false);
+	assert.match(removeButton().props.title,/不删除 DSH 技能文件，也不影响其他成员/);
+	assert.deepEqual(byClass(profile(),'at-tcskill').map((node)=>node.children[0]),['archify','nuwa-skill']);
+
+	removeButton().props.onClick();
+	await tick();
+	const dialog=()=>byType(render(),'div').find((node)=>node.props?.role==='dialog' && node.props['aria-label']==='移除成员技能？');
+	assert.ok(dialog(),'点击移除只打开确认框，不直接写入');
+	const dialogButton=(label)=>byType(dialog(),'button').find((node)=>node.children.includes(label));
+	assert.match(JSON.stringify(dialog()),/不删除已安装的 DSH 技能文件，也不影响其他成员/);
+	assert.equal(commands.filter(({type})=>type==='member.skill.remove').length,0);
+	dialogButton('取消').props.onClick();
+	for(let i=0;i<3;i++)await tick();
+	assert.equal(dialog(),undefined,'取消关闭确认框');
+	assert.equal(commands.filter(({type})=>type==='member.skill.remove').length,0,'取消不发送命令');
+	assert.deepEqual(data.agents[0].skills,['archify','nuwa-skill']);
+	assert.ok(removeButton(),'取消后技能保留且仍可再次移除');
+
+	failNext=true;
+	removeButton().props.onClick();
+	await tick();
+	dialogButton('确定').props.onClick();
+	for(let i=0;i<6;i++)await tick();
+	const attempts=commands.filter(({type})=>type==='member.skill.remove');
+	assert.equal(attempts.length,1,'失败请求只发送一次，不自动重发');
+	assert.deepEqual(attempts[0].payload,{memberId:'a1',name:'archify'});
+	assert.equal(find(profile(),'at-modalerror').children[0],'账本暂时拒绝这次写入');
+	assert.ok(removeButton(),'失败后技能仍在，可再次发起移除');
+	assert.deepEqual(data.agents[0].skills,['archify','nuwa-skill']);
+
+	failNext=false;
+	removeButton().props.onClick();
+	await tick();
+	assert.ok(dialog());
+	dialogButton('确定').props.onClick();
+	for(let i=0;i<8;i++)await tick();
+	assert.equal(commands.filter(({type})=>type==='member.skill.remove').length,2);
+	assert.deepEqual(data.agents[0].skills,['nuwa-skill'],'确认移除后投影刷新');
+	assert.equal(removeButton(),undefined,'移除的技能胶囊消失');
+	assert.ok(removeButton('nuwa-skill'),'其他技能不受影响');
+	assert.deepEqual(byClass(profile(),'at-tcskill').map((node)=>node.children[0]),['nuwa-skill']);
+	assert.ok(byClass(profile(),'at-modalmeta').find((node)=>JSON.stringify(node.children).includes('已从「青岚」移除技能「archify」')),'成功后显示移除回执');
+	assert.equal(find(profile(),'at-modalerror'),undefined,'重试成功后旧错误已清除');
+});

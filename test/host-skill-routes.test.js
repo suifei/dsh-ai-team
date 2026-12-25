@@ -141,4 +141,16 @@ test('host skills are scoped to the member workspace and survive saving as a tal
 	assert.equal(savedResponse.status, 200, await savedResponse.clone().text());
 	const saved = await savedResponse.json();
 	assert.deepEqual(saved.talent.skills, [workspaceSkill.name]);
+	const removedResponse = await post('/projects/prj_main/commands', {
+		type: 'member.skill.remove', payload: { memberId: 'mem_local', name: workspaceSkill.name },
+	});
+	assert.equal(removedResponse.status, 200, await removedResponse.clone().text());
+	assert.equal((await removedResponse.json()).removed, true);
+	const afterRemove = await (await fetch(`${origin}/ai-team/api/bootstrap`)).json();
+	assert.deepEqual(afterRemove.agents.find((agent) => agent.id === 'mem_local').skills, ['delivery-checklist'], '移除后的成员投影经真实 HTTP 回读生效，且保留其他技能');
+	const missingAgain = await post('/projects/prj_main/commands', {
+		type: 'member.skill.remove', payload: { memberId: 'mem_local', name: workspaceSkill.name },
+	});
+	assert.equal(missingAgain.status, 200);
+	assert.equal((await missingAgain.json()).removed, false, '重复移除幂等且不新增业务状态');
 });

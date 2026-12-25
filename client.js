@@ -536,7 +536,7 @@ window.__ModuleLoader__.load({
 			teamPickDetail: '人才简介', teamPickDetailEmpty: '选择一位人才查看简介，再点「加入」添加到团队。', teamLeadMark: '负责人', projectTeamMembers: '团队成员 · {n} 位',
 			peopleModelBatch: '批量配置模型', peopleModelTitle: '配置模型', peopleModelHint: '选中的成员在其所在的全部项目里改用这个模型；之后仍可在成员资料里单独改。', peopleModelPick: '应用到 {n} 位', peopleModelAll: '全选', peopleModelNone: '全不选', peopleModelApply: '应用', peopleModelNeed: '先选模型', peopleModelDone: '已为 {people} 位成员配置 {model}（成功 {done} 处，失败 {failed} 处）。',
 			talentOfficial: '在线', catalogNone: '在线人才库：未同步（当前用插件内置）', catalogAt: '在线人才库：v{version} · {time} 同步', catalogSync: '同步在线库', catalogSyncing: '同步中…', catalogSyncHint: '从官方在线人才库（npmmirror / jsDelivr）取最新的人才与团队；逐文件校验，失败不影响现有的。你自建或改过的人才不受影响。', catalogUpdated: '已同步到 v{version}（{files} 个文件）。', catalogLatest: '已是最新 v{version}。', catalogFailed: '同步失败：{error}', catalogClear: '退回内置', catalogClearConfirm: '删掉本机的在线人才库，退回插件内置版本？你自建或改过的人才不受影响。',
-			talentFork: '复制为可编辑', talentForkHint: '把这位内置人才复制成你自己的副本（同名遮盖内置），之后可装技能、进化技能；已招的成员下次激活就用副本。', talentForked: '已改', talentRestore: '恢复内置', talentRestoreConfirm: '删掉「{name}」的可编辑副本，恢复内置版？副本里装的、进化过的技能都会丢弃。', skillEvolve: '进化', skillEvolveHint: '让这位成员用 SkillOpt 优化这份技能：诊断最弱一维、改写、评审官盲评，好就保留，不好回退。', skillEvolveSent: '已私信 {name} 进化技能「{skill}」。', skillEvolveForked: '内置人才「{talent}」已复制为可编辑副本，并已私信 {name} 进化技能「{skill}」。', skillEvolveFailed: '技能进化没发出去：{error}',
+			talentFork: '复制为可编辑', talentForkHint: '把这位内置人才复制成你自己的副本（同名遮盖内置），之后可装技能、进化技能；已招的成员下次激活就用副本。', talentForked: '已改', talentRestore: '恢复内置', talentRestoreConfirm: '删掉「{name}」的可编辑副本，恢复内置版？副本里装的、进化过的技能都会丢弃。', skillEvolve: '进化', skillEvolveHint: '让这位成员用 SkillOpt 优化这份技能：诊断最弱一维、改写、评审官盲评，好就保留，不好回退。', skillEvolveSent: '已私信 {name} 进化技能「{skill}」。', skillEvolveForked: '内置人才「{talent}」已复制为可编辑副本，并已私信 {name} 进化技能「{skill}」。', skillEvolveFailed: '技能进化没发出去：{error}', skillRemove: '移除 ×', skillRemoveHint: '从该成员移除这份技能；不删除 DSH 技能文件，也不影响其他成员。', skillRemoveAria: '从成员移除技能 {skill}', skillRemoveTitle: '移除成员技能？', skillRemoveConfirm: '从成员「{name}」移除技能「{skill}」？只解除该成员的技能引用，不删除已安装的 DSH 技能文件，也不影响其他成员。', skillRemoved: '已从「{name}」移除技能「{skill}」。',
 			talentHint: '点击「招聘」后可以调整名字、模型和技能，确认后才会加入项目。',
 			memberHireFrom: '招自人才市场「{name}」v{version}：带入岗位、职责、人格与技能，可先修改再创建。',
 			dutyLead: '主理人',
@@ -1245,7 +1245,7 @@ window.__ModuleLoader__.load({
 			teamPickDetail: 'Talent details', teamPickDetailEmpty: 'Pick a talent to see their details. Select Add to include them on the team.', teamLeadMark: 'Lead', projectTeamMembers: 'Team members · {n}',
 			peopleModelBatch: 'Set model for many', peopleModelTitle: 'Set model', peopleModelHint: 'The selected members switch to this model in every project they are in; each can still be changed in its profile.', peopleModelPick: 'Apply to {n}', peopleModelAll: 'All', peopleModelNone: 'None', peopleModelApply: 'Apply', peopleModelNeed: 'Pick a model first', peopleModelDone: 'Set {model} for {people} members ({done} ok, {failed} failed).',
 			talentOfficial: 'Online', catalogNone: 'Online catalog: not synced (using the built-in one)', catalogAt: 'Online catalog: v{version} · synced {time}', catalogSync: 'Sync online catalog', catalogSyncing: 'Syncing…', catalogSyncHint: 'Fetch the latest talents and teams from the official online catalog (npmmirror / jsDelivr); every file is verified, and a failed sync leaves the current one untouched. Your own and edited talents are not affected.', catalogUpdated: 'Synced to v{version} ({files} files).', catalogLatest: 'Already up to date (v{version}).', catalogFailed: 'Sync failed: {error}', catalogClear: 'Use built-in', catalogClearConfirm: 'Delete the local online catalog and go back to the built-in one? Your own and edited talents are not affected.',
-			talentFork: 'Make editable', talentForkHint: 'Copy this built-in talent into your own copy (same id, shadows the built-in) so you can install and evolve its skills; hired members use the copy on their next activation.', talentForked: 'Edited', talentRestore: 'Restore built-in', talentRestoreConfirm: 'Delete your editable copy of “{name}” and restore the built-in? Skills installed or evolved in the copy are discarded.', skillEvolve: 'Evolve', skillEvolveHint: 'Have this member optimize the skill with SkillOpt: diagnose the weakest dimension, rewrite, blind review by the reviewer; kept if better, reverted if not.', skillEvolveSent: 'Asked {name} to evolve the skill “{skill}”.', skillEvolveForked: 'Built-in talent “{talent}” was copied into an editable copy, and {name} was asked to evolve the skill “{skill}”.', skillEvolveFailed: 'Could not start skill evolution: {error}',
+			talentFork: 'Make editable', talentForkHint: 'Copy this built-in talent into your own copy (same id, shadows the built-in) so you can install and evolve its skills; hired members use the copy on their next activation.', talentForked: 'Edited', talentRestore: 'Restore built-in', talentRestoreConfirm: 'Delete your editable copy of “{name}” and restore the built-in? Skills installed or evolved in the copy are discarded.', skillEvolve: 'Evolve', skillEvolveHint: 'Have this member optimize the skill with SkillOpt: diagnose the weakest dimension, rewrite, blind review by the reviewer; kept if better, reverted if not.', skillEvolveSent: 'Asked {name} to evolve the skill “{skill}”.', skillEvolveForked: 'Built-in talent “{talent}” was copied into an editable copy, and {name} was asked to evolve the skill “{skill}”.', skillEvolveFailed: 'Could not start skill evolution: {error}', skillRemove: 'Remove ×', skillRemoveHint: 'Remove this skill from the member only. DSH skill files and other members are unaffected.', skillRemoveAria: 'Remove skill {skill} from member', skillRemoveTitle: 'Remove member skill?', skillRemoveConfirm: 'Remove skill “{skill}” from member “{name}”? This only clears the member’s reference; installed DSH skill files and other members are unchanged.', skillRemoved: 'Removed “{skill}” from “{name}”.',
 			talentHint: 'Choose Hire to review the name, model and skills. The member joins the project after you confirm.',
 			memberHireFrom: 'Hired from the talent market: “{name}” v{version}. Role, duty, personality and skills are filled in; edit before creating.',
 			dutyLead: 'Lead',
@@ -8518,6 +8518,25 @@ window.__ModuleLoader__.load({
 					setPEvolve(tf(t, 'skillEvolveFailed', { error: error?.message ?? String(error) }));
 				}
 			}
+			/** 移除成员技能只解除引用：保留宿主技能文件和其他成员，并复用账本 Human 命令。 */
+			async function removeSkill(agent, name) {
+				if (!isCurrentProject() || pBusy) return;
+				if (!(await askConfirm(t('skillRemoveTitle'), tf(t, 'skillRemoveConfirm', { name: agent.name, skill: name })))) return;
+				if (!isCurrentProject()) return;
+				setPBusy(true);
+				setPError('');
+				try {
+					const result = await runCommand('member.skill.remove', { memberId: agent.id, name });
+					if (!isCurrentProject()) return;
+					setProfileAgent(result.member);
+					setPEvolve(tf(t, 'skillRemoved', { name: agent.name, skill: name }));
+					void reloadData().catch((error) => setPError(error?.message ?? String(error)));
+				} catch (error) {
+					if (isCurrentProject()) setPError(error?.message ?? String(error));
+				} finally {
+					setPBusy(false);
+				}
+			}
 			/** 招聘：按人才预填表单，切到自定义页让 Human 改名、换模型后再确认。 */
 			function hireTalent(talent) {
 				const draft = hireTalentDraft(talent, (data?.agents ?? []).map((agent) => agent.name));
@@ -9857,7 +9876,8 @@ window.__ModuleLoader__.load({
 								profileAgent.skills?.length
 									? h('div', { key: 'list', className: 'at-tcskills', 'aria-label': t('memberSkills') },
 										profileAgent.skills.map((name) => h('span', { key: name, className: 'at-tcskill' }, name,
-											h('button', { type: 'button', className: 'at-btn at-btn-small', title: t('skillEvolveHint'), onClick: () => void evolveSkill(profileAgent, name) }, withIco('spark', t('skillEvolve'), 12)))))
+											h('button', { type: 'button', className: 'at-btn at-btn-small', title: t('skillEvolveHint'), onClick: () => void evolveSkill(profileAgent, name) }, withIco('spark', t('skillEvolve'), 12)),
+											h('button', { type: 'button', className: 'at-btn at-btn-small', title: t('skillRemoveHint'), 'aria-label': tf(t, 'skillRemoveAria', { skill: name }), disabled: pBusy, onClick: () => void removeSkill(profileAgent, name) }, t('skillRemove')))))
 									: h('div', { key: 'none', className: 'at-modalmeta' }, t('profileSkillsEmpty')),
 								pEvolve ? h('div', { key: 'ev', className: 'at-modalmeta', role: 'status' }, pEvolve) : null,
 								h('div', { key: 'dsh-' + projectId + '/' + profileAgent.id, className: 'at-tcpick' },
