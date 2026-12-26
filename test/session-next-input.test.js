@@ -735,17 +735,26 @@ test('engineering choices are grounded, distinct, bounded and independent of the
 		{choice:'列名冲突',fact:99,move:'改列名。',why:'没有原始依据'},
 		{choice:'数据未丢失',fact:2,move:'用原始表格回放导入。',why:'区分解析和展示问题'},
 		{choice:'保留原表',fact:2,move:'只在副本修正表头。',why:'降低改错的代价'},
+		{choice:'核对原始值',fact:1,move:'核对第一列的原始值。',why:'确认差异是否存在于源表'},
+		{choice:'预览导出',fact:2,move:'预览导出后的表格。',why:'先确认展示层结果'},
+		{choice:'检查日志',fact:1,move:'检查导入日志中的报错。',why:'排除导入失败'},
 		{choice:'其他',fact:1,move:'再跑一次。',why:'超出上限'},
 	];
 	const history=[events[0],{...events[2],data:{turn:1,message:{content:'首行重复。原始记录齐全。建议直接清表。'}}},events[3]];
 	for(const planningOnly of [false,true]){
 		let calls=0;
-		const llm=fixtureModel((_prompt,data)=>{
+		const llm=fixtureModel((prompt,data)=>{
 			if(data.lastReply)return JSON.stringify({suggestion:'给我看差异。',confidence:0.7});
 			if(data.changedExchanges)return '校对表头';
 			if(data.latestReport){
 				calls++;
 				assert.deepEqual(data.latestReport.lines,{1:'首行重复',2:'原始记录齐全'});
+				assert.match(prompt,/站在用户一侧/);
+				assert.match(prompt,/最可能自然发给助手的下一句/);
+				assert.match(prompt,/不要一律写成问句/);
+				assert.match(prompt,/不要重复已完成的工作/);
+				assert.match(prompt,/不要暗示用户已经给出没有表达过的授权/);
+				assert.match(prompt,/三到五项/);
 				return JSON.stringify({planningOnly,decision:{basis:{},criterion:1,fact:1,choice:'首行重复',move:'对比导入前后的首行。',why:'先定位重复来源'},alternatives:options});
 			}
 			return '{}';
@@ -757,11 +766,11 @@ test('engineering choices are grounded, distinct, bounded and independent of the
 		assert.equal(calls,1);
 		if(planningOnly)assert.doesNotMatch(result.followups.join(''),/对比|回放|修正/);
 		else{
-			assert.equal(result.followups.length,3);
+			assert.equal(result.followups.length,5);
 			assert.equal(result.followups[0],'对比导入前后的首行。');
 			assert.match(result.followups[1],/回放/);
 			assert.match(result.followups[2],/副本/);
-			assert.deepEqual(result.reasons,['先定位重复来源','区分解析和展示问题','降低改错的代价']);
+			assert.deepEqual(result.reasons,['先定位重复来源','区分解析和展示问题','降低改错的代价','确认差异是否存在于源表','先确认展示层结果']);
 		}
 	}
 });
