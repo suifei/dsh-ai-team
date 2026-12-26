@@ -21,6 +21,9 @@ import { ProjectRuntime } from './lib/host/project-runtime.js';
 import { createDeliveryUsageCache, teamCallArguments } from './lib/host/delivery-usage.js';
 import { createModelUsage } from './lib/host/model-usage.js';
 import { dependenciesDone, memberHasInProgress, pairedReviewer } from './lib/domain/policy.js';
+import { canDispatchTask } from './lib/domain/task.js';
+import { GitModeController } from './lib/host/git-mode.js';
+import { activeAttemptWorkspace, memberWorkspace } from './lib/host/workspace-target.js';
 import { createProgressTracker } from './lib/host/delivery-progress.js';
 import { isTaskNotice } from './lib/host/task-notices.js';
 import { deliveryQuality } from './lib/host/delivery-quality.js';
@@ -190,10 +193,6 @@ function memberCatalogDirs(member, diag) {
 	return talent === undefined ? [] : [talent.dir];
 }
 
-function memberWorkspace(member, runtime) {
-	const workspacePath = runtime?.service?.state?.projects?.[runtime.id]?.workspacePath;
-	return member?.workspace || (typeof workspacePath === 'string' ? workspacePath.trim() : '');
-}
 
 /**
  * 成员技能的查找根（团队规程目录另由 preset 前置）：人才自带 → 工作区 `.dsh` → 用户 `~/.dsh` → 项目数据目录。
@@ -1397,9 +1396,24 @@ export function apply(ctx, config = {}) {
 			const text = typeof goal === 'string' ? goal.trim() : '';
 			return text === '' ? '（本项目尚未填写目标：请先在项目简报里补充）' : text;
 		};
-		const projectWorkspace = (projectRuntime, member) => member?.workspace
+		const projectWorkspace = (projectRuntime, member) => activeAttemptWorkspace(member, projectRuntime) || member?.workspace
 			|| projectRuntime?.service?.state?.projects?.[projectRuntime.id]?.workspacePath
 			|| null;
+		// One controller per live runtime; rebuild it if the project directory is
+		// changed. Readiness itself is always derived from the actual repository.
+		const gitModes = new WeakMap();
+		const gitModeFor = (projectRuntime) => {
+			const workspacePath = projectRuntime?.service?.state?.projects?.[projectRuntime.id]?.workspacePath ?? '';
+			const previous = gitModes.get(projectRuntime);
+			if (previous?.workspacePath === workspacePath) return previous;
+			const controller = new GitModeController({
+				projectId: projectRuntime.id, dataDir: projectRuntime.dir,
+				workspacePath, service: projectRuntime.service, diag,
+			});
+			projectRuntime.service.gitReadinessFor = () => controller.readiness();
+			gitModes.set(projectRuntime, { workspacePath, controller });
+			return { workspacePath, controller };
+		};
 		// 工具参数截断的续跑预算：与「会话重建」分开计数——重建会丢上下文，
 		// 续跑只是重发一条消息，成本低但也不能无限。
 		const malformedRetries = createActivationBudget({ limit: 3, windowMs: 10 * 60 * 1000 });
@@ -1588,6 +1602,36 @@ export function apply(ctx, config = {}) {
 				}
 				let member = projectRuntime.service.state.members?.[plan.memberId];
 				if (member === undefined) return;
+				// Git 并行只在新任务第一次交给某位成员前分配工作树。必须在会话
+				// 激活之前完成：DSH 的 cwd 创建后不可修改，旧项目目录里的会话
+				// 拿不到自己的分支，也就不能安全地 claim。
+				let gitAttempt = null;
+				const gitTask = plan.taskId ? projectRuntime.service.state.tasks?.[plan.taskId] : null;
+				if (!plan.directSeq && gitTask?.status === 'pending') {
+					const controller = gitModeFor(projectRuntime).controller;
+					const mode = await controller.readiness();
+					if (mode.mode === 'switching' || mode.mode === 'paused') {
+						diag?.append?.({ ev: mode.mode === 'paused' ? 'git.paused' : 'git.switch.waiting', projectId: projectRuntime.id, taskId: plan.taskId,
+							tasks: mode.waitingTaskIds?.slice(0, 8) ?? [] });
+						return;
+					}
+					if (mode.mode === 'git') {
+						if (canDispatchTask(projectRuntime.service.state, gitTask, plan.memberId, { ignoreWriteScopes: true })) {
+							const prepared = await controller.prepareAttempt(plan.taskId, plan.memberId);
+							if (!prepared?.attempt) return;
+							gitAttempt = prepared.attempt;
+							member = projectRuntime.service.state.members?.[plan.memberId] ?? member;
+						}
+					}
+				}
+				// Review the submitted commit in a detached checkout. Reusing the
+				// author's writable worktree would let later edits contaminate QA.
+				let reviewCheckout = null;
+				const reviewTask = plan.taskId ? projectRuntime.service.state.tasks?.[plan.taskId] : null;
+				if (reviewTask?.status === 'pending_acceptance' && reviewTask.gitAttempt?.commit
+					&& pairedReviewer(projectRuntime.service.state, reviewTask)?.id === plan.memberId) {
+					reviewCheckout = await gitModeFor(projectRuntime).controller.prepareReviewWorktree(plan.taskId, plan.memberId);
+				}
 				const beforeDelivery = () => {
 					requireRunning(projectRuntime, human);
 					// 发消息给仍在执行的成员不消耗新名额。空闲成员需要新名额，
@@ -1616,7 +1660,7 @@ export function apply(ctx, config = {}) {
 				// Reserve before the async delivery: the HTTP result and the ledger
 				// event both schedule the same plan, and only one may deliver it.
 				wakeKeys.set(plan.key, seq ?? projectRuntime?.ledger?.head?.seq ?? 0);
-				const cwd = projectWorkspacePath;
+				const cwd = reviewCheckout?.path ?? projectWorkspacePath;
 				try {
 					// Idle default members have no Agent session yet. A wake must
 					// activate them first; otherwise the first Human message is
@@ -1627,6 +1671,19 @@ export function apply(ctx, config = {}) {
 					// provider 还是 deepseek-official，一直报缺 DEEPSEEK_API_KEY」。
 					// 重建一次会话，让新配置真正生效；上下文由 wakePrompt 带上。
 					const routeStale = !!member.sessionId && member.routeStale === true;
+					// A pre-existing session is still the previous attempt's terminal
+					// directory. It cannot be chdir'd, so this attempt opens its own
+					// session inside the allocated worktree.
+					const sameSessionCwd = (expected) => {
+						const currentCwd = sessions.get?.(member.sessionId)?.header?.cwd;
+						if (typeof currentCwd !== 'string' || typeof expected !== 'string') return false;
+						const normalize = value => value.replaceAll('\\', '/').replace(/\/+$/, '') + '';
+						const left = normalize(currentCwd);
+						const right = normalize(expected);
+						return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+					};
+					const reviewRelocate = Boolean(reviewCheckout && !sameSessionCwd(reviewCheckout.path));
+					const gitRelocate = Boolean(gitAttempt && member.sessionId !== gitAttempt.sessionId) || reviewRelocate;
 					if (routeStale) {
 						diag?.append({ ev: 'wake.route-stale', projectId: projectRuntime.id, memberId: plan.memberId, reason: plan.reason });
 					}
@@ -1634,7 +1691,7 @@ export function apply(ctx, config = {}) {
 						return recordDirect(projectRuntime, plan, 'E_SESSION_CHANGED');
 					}
 					let sendToSession = true;
-					if (member.sessionId === undefined || member.sessionId === null || routeStale) {
+					if (member.sessionId === undefined || member.sessionId === null || routeStale || gitRelocate) {
 						const activationKey = `${projectRuntime.id}:${member.id}`;
 						let activation = activationTasks.get(activationKey);
 						if (activation === undefined) {
@@ -1645,12 +1702,12 @@ export function apply(ctx, config = {}) {
 							activation = (async () => activateMember({
 								payload: {
 									memberId: member.id,
-									...(routeStale ? { force: true } : {}),
+									...(routeStale || gitRelocate ? { force: true } : {}),
 									prompt: await wakePrompt(plan, member, { includeThread: true, activation: true }),
 									...(Array.isArray(plan.attachments) ? { attachments: plan.attachments } : {}),
 								},
 							}, projectRuntime, beforeDelivery, inOrder, plan.taskId,
-								() => canDeliverWake(projectRuntime.service.state, plan)))();
+								() => canDeliverWake(projectRuntime.service.state, plan), reviewCheckout?.path ?? ''))();
 							activationTasks.set(activationKey, activation);
 							activation.finally(() => activationTasks.delete(activationKey)).catch(() => {});
 						}
@@ -2876,7 +2933,7 @@ export function apply(ctx, config = {}) {
 			return pending;
 		};
 		const heapBusy = { code: 'E_PROJECT_PAUSED', message: 'DSH 内存紧张，已暂停创建成员会话。请等内存恢复后重试。' };
-		const activateMember = async (body, projectRuntime, beforeDelivery, inOrder, taskId, stillNeeded) => {
+		const activateMember = async (body, projectRuntime, beforeDelivery, inOrder, taskId, stillNeeded, workspaceOverride = '') => {
 			if (heap.active) return { error: heapBusy, status: 409 };
 			const project = projectRuntime.service.state.projects?.[projectRuntime.id];
 			if (project?.blueprint && !blueprintGuardReady) return { error: { code: 'E_RUNTIME_UNAVAILABLE', message: '宿主未注册首发试跑工具门禁' }, status: 503 };
@@ -2887,7 +2944,7 @@ export function apply(ctx, config = {}) {
 			// 无目录项目 fail-closed：成员绝不落到宿主默认目录或插件数据目录
 			// （projectCwd 的 dir 兜底）里执行。显式判工作目录，不吃兜底。
 			// 先于 reseat 释放旧句柄——否则无目录的 force 会先杀句柄再 409。
-			const effectiveDir = memberWorkspace(member, projectRuntime);
+			const effectiveDir = workspaceOverride || memberWorkspace(member, projectRuntime);
 			if (effectiveDir === '') {
 				diag?.append({ ev: 'activate.reject', projectId: projectRuntime.id, memberId: member.id, code: 'E_WORKSPACE_REQUIRED' });
 				return {
@@ -2978,7 +3035,8 @@ export function apply(ctx, config = {}) {
 					if (heap.active) return { error: heapBusy, status: 409 };
 					const current = projectRuntime.service.state.members?.[member.id];
 					if (!current || current.status === 'retired') return { error: { code: 'E_INVALID_STATE', message: 'member is retired' }, status: 409 };
-					if (hosts.get(projectRuntime.id) !== parentInfo || current.sessionId !== member.sessionId || memberWorkspace(current, projectRuntime) !== effectiveDir ||
+					if (hosts.get(projectRuntime.id) !== parentInfo || current.sessionId !== member.sessionId
+						|| (!workspaceOverride && memberWorkspace(current, projectRuntime) !== effectiveDir) ||
 						projectRuntime.service.state.projects?.[projectRuntime.id]?.status === 'archived') {
 						return { error: { code: 'E_CONFLICT', message: '会话或项目已变更，请刷新后重试。' }, status: 409 };
 					}
@@ -3156,6 +3214,11 @@ export function apply(ctx, config = {}) {
 					});
 				}
 				if (ACCEPTANCE_ACTIVITY.get(event.type) === 'accepted' && typeof event.payload?.taskId === 'string') {
+					void dispatchPending(runtime, Object.values(runtime.service.state.tasks), Date.now(), event.payload.taskId).catch(error => {
+						diag.append({ ev: 'pmo.dispatch.fail', projectId: runtime.id, message: error.message });
+					});
+				}
+				if (event?.type === 'task/integration-settled' && event.payload?.ok === true) {
 					void dispatchPending(runtime, Object.values(runtime.service.state.tasks), Date.now(), event.payload.taskId).catch(error => {
 						diag.append({ ev: 'pmo.dispatch.fail', projectId: runtime.id, message: error.message });
 					});
@@ -4116,10 +4179,12 @@ export function apply(ctx, config = {}) {
 							}
 						}
 						inbox.sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0));
+						const gitMode = await gitModeFor(bootstrapRuntime).controller.readiness();
 						return send(res, {
 							...bootstrap,
 							concurrency: concurrencySnapshot(bootstrapRuntime),
 							heapPressure: heap.active,
+							gitMode,
 							// 新建项目对话框的默认「工作目录」：初装默认项目也用它，避免
 							// 建出一个没有工作目录的项目（成员只能在插件数据目录里跑）。
 							defaultWorkspace: booted.defaultWorkspace ?? '',
@@ -4143,6 +4208,7 @@ export function apply(ctx, config = {}) {
 										pmoAuto: project.pmoAuto ?? active?.pmoAuto ?? true,
 										compactHandoff: booted.runtimes.get(project.id)?.service.state.projects[project.id]?.compactHandoff === true,
 										runState: active?.runState ?? 'running',
+										integrationCheck: active?.integrationCheck ?? '',
 										archived: project.archived === true,
 										active: project.id === booted.activeProjectId,
 									};

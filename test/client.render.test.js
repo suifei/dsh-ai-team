@@ -1021,6 +1021,30 @@ test('同卡返工重提立即失效旧版验收勾选，同版推送保留确�
 		[['task.accept',9,true,[{item:'核对行数',passed:true}]]]);
 });
 
+test('待验收任务可从真实验收面板填写理由放行后续，不提交验收请求',async()=>{
+	const {data,render,find,commands,tick}=await dispatchHarness({
+		setup:data=>Object.assign(data.tasks[1],{irreversible:false,needsHumanQa:true,qaChecklist:[],submission:{summary:'待验收'}}),
+		bootstrap:(url,data)=>({ok:true,json:async()=>structuredClone(data)}),
+		post:async()=>({ok:true,json:async()=>({task:{id:'t2',revision:6}})}),
+	});
+	find(render(),'TeamPulse').props.onOpen(data.tasks[1]);
+	render();
+	assert.equal(byClass(render(),'at-gaterelease').length,1);
+	byClass(render(),'at-gaterelease')[0].children[0].props.onClick();
+	render();
+	const form=()=>find(render(),'at-gatereleaseform');
+	assert.ok(form(), 'reason form is expanded by the real button');
+	find(form(),'textarea').props.onChange({target:{value:'验收环境不可用，先让下游核对接口'}});
+	render();
+	const confirm=byClass(form(),'at-btn').at(-1);
+	assert.equal(confirm.props.disabled,false);
+	await confirm.props.onClick();
+	await tick();
+	assert.deepEqual(commands.map(command=>[command.type,command.payload.taskId,command.payload.expectedRevision,command.payload.reason]),
+		[['task.release_gate','t2',5,'验收环境不可用，先让下游核对接口']]);
+	assert.equal(commands.some(command=>command.type==='task.accept'),false);
+});
+
 test('当前验收人、排队和复验历史各自钻取，验收人进入项目参与者和在手统计',async()=>{
 	const {render,find,data}=await dispatchHarness({setup(data){
 		data.concurrency={running:2,limit:2,available:0,queue:[]};
@@ -2042,14 +2066,14 @@ test('headless render: workbench main path evaluates every component without ref
 	byClass(tree3, 'at-project-controls')[0].props.onClick();
 	const guide = byClass(mainRender(), 'at-project-dialog')[0];
 	const actions = byClass(guide, 'at-project-action');
-	assert.equal(actions.length, 7);
-	assert.deepEqual(actions.map(b=>b.props['aria-pressed']), [undefined,true,false,undefined,true,undefined,undefined]);
+	assert.equal(actions.length, 8);
+	assert.deepEqual(actions.map(b=>b.props['aria-pressed']), [undefined,true,false,undefined,undefined,true,undefined,undefined]);
 	for (const action of actions) {
 		assert.equal(action.type, 'button');
 		assert.equal(action.children.flat()[0].type, 'Ico');
 		assert.ok(action.props['aria-description']);
 	}
-	assert.deepEqual(actions.map(b=>b.props['aria-description']), ['workspaceChangeHint','pmoHint','compactEnable','backgroundWorkHint',
+	assert.deepEqual(actions.map(b=>b.props['aria-description']), ['workspaceChangeHint','pmoHint','compactEnable','gitCheckHint','backgroundWorkHint',
 		'runStateHint','handoffHint','archiveHint'].map(k=>'agentTeam.'+k));
 	assert.deepEqual(byClass(guide, 'at-action-hint').map(n=>n.children[0]), actions.map(b=>b.props['aria-description']));
 	guide.props.onClose();

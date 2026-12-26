@@ -30,6 +30,17 @@ test('claim is refused while an in-progress task writes an overlapping path; fre
 	assert.equal(claimTask(submitted.t2, { kind: 'agent', memberId: 'dev2' }, submitted).task.status, 'in_progress');
 });
 
+test('Git task attempts exchange write-scope admission for merge isolation', () => {
+	const attempt = { id: 'att_1', worktree: 'C:/data/git/attempts/att_1', branch: 'dsh-ai-team/p/task-1-1', base: 'a'.repeat(40) };
+	const tasks = {
+		t1: card('t1', 'in_progress', ['src/auth/'], { assigneeId: 'dev1', gitAttempt: attempt }),
+		t2: card('t2', 'pending', ['src/auth/login.js'], { gitAttempt: { ...attempt, id: 'att_2' } }),
+	};
+	assert.equal(writeScopeConflict(tasks.t2, tasks), undefined, 'overlapping paths remain runnable in separate worktrees');
+	const claimed = claimTask(tasks.t2, { kind: 'agent', memberId: 'dev2' }, tasks);
+	assert.equal(claimed.task.status, 'in_progress');
+});
+
 test('idle staffing skips cards whose scope clashes with work in progress', () => {
 	const state = {
 		projects: { p1: { id: 'p1', ownerMemberId: 'lead' } },

@@ -307,6 +307,14 @@ window.__ModuleLoader__.load({
 			acceptNote: '工作台验收：已核对 Thread 与证据。',
 			acceptDone: '已验收 #{n}。',
 			acceptFailed: '验收失败：{message}',
+			gateReleaseCta: '放行后续（不算验收通过）',
+			gateReleaseHint: '仅允许后继基于当前交单继续，这张卡仍是待验收，也不会计入验收通过。新交单后本次放行失效；放行不替代合入检查。',
+			gateReleaseReason: '写明为什么现在无法验收，以及要让下游先验证什么',
+			gateReleaseConfirm: '确认放行',
+			gateReleaseCancel: '先不放行',
+			gateReleaseDone: '已放行 #{n} 的后续依赖；它仍未验收。',
+			gateReleaseFailed: '放行失败：{message}',
+			gateReleasedHint: '已放行后续，仍为未验收。理由：{reason}',
 			changesNeedNote: '先把返工理由写在回复框，再点退回。',
 			changesDone: '已退回 #{n}，要求返工。',
 			changesFailed: '退回失败：{message}',
@@ -427,6 +435,21 @@ window.__ModuleLoader__.load({
 			compactLabel: '精简交接',
 			compactHint: '接手任务时，成员先看上一步的验收结论和证据索引，按需查原文。关闭后恢复常规交接。',
 			compactEnable: '多人接力、资料较多时开启。成员先看上一步的验收结论和证据索引，需要时再查原文。',
+			gitCheckLabel: '设置 Git 合入检查',
+			gitCheckHint: '合入团队集成分支前运行的命令。命令在该集成分支的独立检出里执行；没有设置时不会启用工作树并行。',
+			gitCheckPrompt: '填入合入检查命令（在团队集成分支的独立检出里运行）',
+			gitCheckSaved: '已保存合入检查。项目就绪后，新任务会自动进入 Git 独立工作树模式。',
+			gitModeReady: 'Git 并行：已就绪',
+			gitModeShared: 'Git 并行：未启用',
+			gitModeSwitching: 'Git 并行：等待收尾',
+			gitModePaused: 'Git 并行：已暂停',
+			gitInitLabel: '创建本地 Git 基线',
+			gitInitHint: '不连接远端。预览将提交的文件，确认后只在项目目录创建本地仓库；被 .gitignore 排除的文件不会进入基线。',
+			gitInitPreview: '将提交 {n} 个文件（例如：{sample}）。这会创建本地 Git 仓库，不配置远端、不上传。确认创建吗？',
+			gitInitConfirm: '确认创建',
+			gitInitDone: '本地 Git 基线已创建。再设置合入检查后，新任务会自动使用独立工作树。',
+			gitIntegrationQueued: '验收已记录，正在等待合入检查。检查完成前，后继任务不会开始。',
+			gitIntegrationFailed: '合入检查未通过，团队集成分支没有推进。可打开任务退回或重新打开修正后重提。',
 			pmoLabel: 'PMO 自动',
 			pmoHint: '项目负责人会代做常规决策并继续派活。想自己决定时关闭，待决事项会送到收件箱。',
 			pmoEnable: '不想每一步都手动确认时开启，让项目负责人代做常规决策并继续派活。',
@@ -567,8 +590,16 @@ window.__ModuleLoader__.load({
 			followUpMissing: '主对话里还没有决策之后的新消息。',
 			riskTitle: '风险清单',
 			riskBlocked: '受阻',
+			riskGateTitle: '待验收已经挡住后续',
+			riskGateWaiting: '等待 {minutes} 分钟 · 挡住 {n} 张后续任务',
+			riskGateReasonHuman: '等待人工验收',
+			riskGateReasonNoReviewer: '没有合格验收人',
+			riskGateReasonReviewing: '验收进行中',
+			riskGateReasonRework: '返工后等待复验',
+			riskGateReasonIrreversible: '不可逆任务，须人工验收',
+			riskGateOpen: '查看并决定',
 			riskStaleHours: '待决 {n} 小时',
-			riskCounts: '受阻 {blocked} · 失败 {failures} · 待决超时 {stale}',
+			riskCounts: '待验收挡路 {gates} · 受阻 {blocked} · 失败 {failures} · 待决超时 {stale}',
 			followUpMissing: '主对话里还没有决策之后的新消息。',
 			permissionBadge: '完全权限',
 			permissionNote: '该成员以完全权限、只在本项目的工作目录里运行。请只在可信目录创建项目。',
@@ -1026,6 +1057,14 @@ window.__ModuleLoader__.load({
 			acceptNote: 'Workbench acceptance: Thread and evidence reviewed.',
 			acceptDone: 'Accepted #{n}.',
 			acceptFailed: 'Accept failed: {message}',
+			gateReleaseCta: 'Let dependants continue (not an acceptance)',
+			gateReleaseHint: 'Dependants may start from this submission, but this Task remains awaiting acceptance and does not count as passed. A new submission invalidates the release; it never bypasses merge checks.',
+			gateReleaseReason: 'Explain why acceptance is blocked now and what downstream work should verify first',
+			gateReleaseConfirm: 'Release dependants',
+			gateReleaseCancel: 'Keep waiting',
+			gateReleaseDone: 'Released the downstream dependencies of #{n}; it is still not accepted.',
+			gateReleaseFailed: 'Could not release: {message}',
+			gateReleasedHint: 'Dependants were allowed to continue; this Task is not accepted. Reason: {reason}',
 			changesNeedNote: 'Write the change request in the reply box first.',
 			changesDone: 'Changes requested on #{n}.',
 			changesFailed: 'Change request failed: {message}',
@@ -1146,6 +1185,21 @@ window.__ModuleLoader__.load({
 			compactLabel: 'Compact handoff',
 			compactHint: 'Members start with acceptance notes and evidence links, then consult the originals as needed. Turn off for standard handoffs.',
 			compactEnable: 'Turn on for long task chains. Members start with acceptance notes and evidence links and can still read the originals.',
+			gitCheckLabel: 'Set Git integration check',
+			gitCheckHint: 'Command run in a clean team-integration checkout before a Task is merged. Git worktree parallelism stays off until this is set.',
+			gitCheckPrompt: 'Enter the integration check command (runs in the team integration checkout)',
+			gitCheckSaved: 'Integration check saved. Once the project is ready, new Tasks will automatically use isolated Git worktrees.',
+			gitModeReady: 'Git parallel: ready',
+			gitModeShared: 'Git parallel: off',
+			gitModeSwitching: 'Git parallel: waiting for active work',
+			gitModePaused: 'Git parallel: paused',
+			gitInitLabel: 'Create local Git baseline',
+			gitInitHint: 'No remote is configured. Preview the files, then create a local repository only. Files ignored by .gitignore are not committed.',
+			gitInitPreview: 'This will commit {n} files (for example: {sample}) to a new local Git repository. No remote is configured and nothing is uploaded. Create it?',
+			gitInitConfirm: 'Create baseline',
+			gitInitDone: 'Local Git baseline created. Set an integration check and new Tasks will automatically use isolated worktrees.',
+			gitIntegrationQueued: 'Acceptance recorded; waiting for the integration check. Dependants cannot start until it succeeds.',
+			gitIntegrationFailed: 'Integration check failed and the team integration branch did not advance. Reopen or return the Task, fix it and submit again.',
 			pmoLabel: 'PMO auto',
 			pmoHint: 'The project lead makes routine decisions and assigns follow-up work. Turn off to review decisions in your inbox.',
 			pmoEnable: 'Turn on to let the project lead make routine decisions and assign follow-up work without waiting for you at each step.',
@@ -1286,8 +1340,16 @@ window.__ModuleLoader__.load({
 			followUpMissing: 'No new stream messages since that decision yet.',
 			riskTitle: 'Risk list',
 			riskBlocked: 'Blocked',
+			riskGateTitle: 'Unaccepted work is holding up downstream Tasks',
+			riskGateWaiting: 'Waiting {minutes} min · holding up {n} downstream Tasks',
+			riskGateReasonHuman: 'Waiting for Human acceptance',
+			riskGateReasonNoReviewer: 'No eligible reviewer',
+			riskGateReasonReviewing: 'Review in progress',
+			riskGateReasonRework: 'Rework awaiting re-review',
+			riskGateReasonIrreversible: 'Irreversible Task needs Human acceptance',
+			riskGateOpen: 'Inspect and decide',
 			riskStaleHours: 'pending {n}h',
-			riskCounts: 'blocked {blocked} · failures {failures} · stale {stale}',
+			riskCounts: 'waiting acceptance {gates} · blocked {blocked} · failures {failures} · stale {stale}',
 			followUpMissing: 'No new stream messages since that decision yet.',
 			permissionBadge: 'full access',
 			permissionNote: 'This member runs with full permissions, only inside this project\'s workspace. Create projects in trusted directories only.',
@@ -2664,6 +2726,9 @@ window.__ModuleLoader__.load({
 			.at-check { display: flex; align-items: flex-start; gap: 8px; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; cursor: pointer; }
 			.at-check input { flex: 0 0 auto; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--dsw-alias-state-warn-primary); }
 			.at-acceptactions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+			.at-gaterelease { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--dsw-alias-border-l2); }
+			.at-gatereleaseform { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+			.at-gatereleaseform textarea { box-sizing: border-box; width: 100%; min-height: 54px; resize: vertical; }
 			.at-actions { margin: 12px 0; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
 			.at-actionhead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 			.at-actiontitle { color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; line-height: 18px; }
@@ -5582,10 +5647,19 @@ window.__ModuleLoader__.load({
 				h('button', { className: 'at-btn at-btn-primary', type: 'submit', disabled: !valid }, t('convertSubmit'))));
 		}
 
-		function AcceptancePanel({ t, task, checked, onChecked, checks, onCheck, onAccept, onChanges }) {
+		function AcceptancePanel({ t, task, checked, onChecked, checks, onCheck, onAccept, onChanges, onRelease }) {
 			const submission = task.submission ?? null;
 			const evidence = Array.isArray(submission?.evidence) ? submission.evidence : [];
 			const audit = task.verification;
+			const [releaseOpen, setReleaseOpen] = React.useState(false);
+			const [releaseReason, setReleaseReason] = React.useState('');
+			const submitRelease = async () => {
+				if (!releaseReason.trim()) return;
+				if (await onRelease(releaseReason.trim())) {
+					setReleaseOpen(false);
+					setReleaseReason('');
+				}
+			};
 			return h('section', { className: 'at-accept', 'aria-labelledby': 'at-accept-title' },
 				h('div', { className: 'at-accepthead' },
 					h('span', { className: 'at-accepttitle', id: 'at-accept-title' }, t('acceptance')),
@@ -5594,6 +5668,7 @@ window.__ModuleLoader__.load({
 				task.needsHumanQa ? h('p', { className: 'at-kvbody' }, t(task.irreversible ? 'irreversibleHint' : 'humanQaHint'))
 					: task.reviewTargetName ? h('p', { className: 'at-elig' }, tf(t, 'acceptAssigned', { name: task.reviewTargetName }))
 					: task.reviewQueued ? h('p', { className: 'at-elig' }, t('reviewWaiting')) : null,
+				task.gateReleased ? h('p', { className: 'at-elig', role: 'status' }, tf(t, 'gateReleasedHint', { reason: task.gateRelease?.reason ?? '' })) : null,
 				h('div', { className: 'at-kv' },
 					h('span', { className: 'at-kvlabel' }, t('resultSummary')),
 					h('div', { className: 'at-kvbody' }, submission?.summary ?? t('noSummary'))),
@@ -5640,7 +5715,15 @@ window.__ModuleLoader__.load({
 						type: 'button',
 						disabled: Boolean((task.irreversible && !checked) || audit?.issues.length),
 						onClick: onAccept,
-					}, task.irreversible ? t('acceptIrreversibleCta') : t('acceptCta'))));
+					}, task.irreversible ? t('acceptIrreversibleCta') : t('acceptCta'))),
+				!task.irreversible && !task.gateReleased ? h('div', { className: 'at-gaterelease' },
+					h('button', { className: 'at-btn at-btn-small', type: 'button', 'aria-expanded': releaseOpen, onClick: () => setReleaseOpen(open => !open) }, t('gateReleaseCta')),
+					releaseOpen ? h('div', { className: 'at-gatereleaseform' },
+						h('p', { className: 'at-kvbody' }, t('gateReleaseHint')),
+						areaControl({ value: releaseReason, rows: 2, placeholder: t('gateReleaseReason'), onChange: event => setReleaseReason(event.target.value) }),
+						h('div', { className: 'at-acceptactions' },
+							h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => { setReleaseOpen(false); setReleaseReason(''); } }, t('gateReleaseCancel')),
+							h('button', { className: 'at-btn at-btn-small at-btn-primary', type: 'button', disabled: !releaseReason.trim(), onClick: submitRelease }, t('gateReleaseConfirm')))) : null) : null);
 		}
 
 		function ConflictBanner({ t, thread, baseSeq, headSeq, onContinue }) {
@@ -5682,6 +5765,9 @@ window.__ModuleLoader__.load({
 					h('div', { className: 'at-kv' },
 						h('span', { className: 'at-kvlabel' }, t('resultDefinition')),
 						h('div', { className: 'at-kvbody' }, task.resultDefinition || t('noSummary'))),
+					task.gitIntegration?.state==='queued' ? h('p', { className: 'at-elig', role: 'status' }, t('gitIntegrationQueued')) : null,
+					task.gitIntegration?.state==='integration_failed' ? h('p', { className: 'at-elig', role: 'alert' },
+						t('gitIntegrationFailed'), task.gitIntegration.error ? ' · ' + task.gitIntegration.error : '') : null,
 					qa.length > 0 ? h('details', { className: 'at-taskchecks' },
 						h('summary', null,t('qaChecklist'),' · ', tf(t, 'qaProgress', { done: passed, total: qa.length })),
 						qa.map((item,i)=>h('div',{key:i,'data-passed':checks.get(item)},
@@ -5809,7 +5895,7 @@ window.__ModuleLoader__.load({
 						(event.evidence??[]).map(renderEvidence));
 				}));
 		}
-		function ThreadPanel({ t, task, tasks, onOpen, onMember, thread, project, following, onToggleFollow, onClose, onChat, converting, convert, reply, onReplyChange, onReplySend, replyBase, onContinue, note, onDismissNote, acceptChecked, onAcceptChecked, qaChecks, onQaCheck, onAccept, onChanges, actions, panelRef, replyRef, taskEventsData, onLoadEvents }) {
+		function ThreadPanel({ t, task, tasks, onOpen, onMember, thread, project, following, onToggleFollow, onClose, onChat, converting, convert, reply, onReplyChange, onReplySend, replyBase, onContinue, note, onDismissNote, acceptChecked, onAcceptChecked, qaChecks, onQaCheck, onAccept, onChanges, onRelease, actions, panelRef, replyRef, taskEventsData, onLoadEvents }) {
 			const headSeq = thread?.headSeq ?? thread?.entries?.length ?? 0;
 			const stale = replyBase !== null && replyBase !== undefined && headSeq > replyBase;
 			const entries = Array.isArray(thread?.entries) ? thread.entries : [];
@@ -5858,6 +5944,7 @@ window.__ModuleLoader__.load({
 							onCheck: onQaCheck,
 							onAccept,
 							onChanges,
+							onRelease: reason => onRelease(task, reason),
 						}) : null,
 						actions.length ? h('section', { className: 'at-actions', 'aria-label': t('taskActions') },
 							h('div', { className: 'at-actionhead' },
@@ -8015,7 +8102,7 @@ window.__ModuleLoader__.load({
 			const decisionScope = decisionFilter?.projectId === projectId ? decisionFilter : null;
 			const visibleInbox = !decisionScope ? inboxItems.filter(item=>item.state==='unread') : decisionScope.id
 				? projectDecisions.filter(item => item.id === decisionScope.id) : projectDecisions;
-			const riskTotal = risksData ? risksData.counts.blocked + risksData.counts.failures + risksData.counts.staleDecisions : null;
+			const riskTotal = risksData ? (risksData.counts.gates ?? 0) + risksData.counts.blocked + risksData.counts.failures + risksData.counts.staleDecisions : null;
 			const riskError = riskSnapshot?.projectId===projectId && riskSnapshot.error;
 			const inboxPane = decisionScope ? 'unread' : inboxSection;
 			const centerScope = centerFilter?.projectId === projectId ? centerFilter : null;
@@ -8252,6 +8339,39 @@ window.__ModuleLoader__.load({
 				try {
 					await runCommand('project.pmo.update', { pmoAuto: project.pmoAuto === false }, project.id);
 					say(project.pmoAuto === false ? t('pmoEnabled') : t('pmoDisabled'));
+					await reloadData();
+				} catch (error) {
+					say(tf(t, 'sendFailed', { message: error?.message ?? String(error) }));
+				}
+			}
+			async function editIntegrationCheck() {
+				if (!project) return;
+				const value = await askPrompt(t('gitCheckPrompt'), {
+					value: project.integrationCheck ?? '',
+					placeholder: 'npm test',
+					optional: true,
+				});
+				if (value === null) return;
+				try {
+					await runCommand('project.git.update', { integrationCheck: value.trim() }, project.id);
+					say(t('gitCheckSaved'));
+					await reloadData();
+				} catch (error) {
+					say(tf(t, 'sendFailed', { message: error?.message ?? String(error) }));
+				}
+			}
+			async function initLocalGit() {
+				try {
+					const preview = await runCommand('project.git.init', {}, project.id);
+					const dataPreview = preview?.preview;
+					if (!dataPreview) return;
+					const answer = await askPrompt(tf(t, 'gitInitPreview', {
+						n: dataPreview.count,
+						sample: (dataPreview.sample ?? []).slice(0, 5).join('、') || '—',
+					}), { options: [t('gitInitConfirm'), t('cancel')], value: '', optional: true });
+					if (answer !== t('gitInitConfirm')) return;
+					await runCommand('project.git.init', { token: dataPreview.token }, project.id);
+					say(t('gitInitDone'));
 					await reloadData();
 				} catch (error) {
 					say(tf(t, 'sendFailed', { message: error?.message ?? String(error) }));
@@ -9228,6 +9348,22 @@ window.__ModuleLoader__.load({
 					sayRight(tf(t, 'acceptFailed', { message: error?.message ?? String(error) }));
 				}
 			}
+			async function releaseGate(task, reason) {
+				if (!task || !reason.trim()) return false;
+				try {
+					await runCommand('task.release_gate', {
+						taskId: task.id,
+						expectedRevision: task.revision,
+						reason: reason.trim(),
+					});
+					sayRight(tf(t, 'gateReleaseDone', { n: taskNo(task) }));
+					await reloadData();
+					return true;
+				} catch (error) {
+					sayRight(tf(t, 'gateReleaseFailed', { message: error?.message ?? String(error) }));
+					return false;
+				}
+			}
 			async function requestChanges() {
 				if (!selectedTask || !isCurrentProject() || sendingRef.current) return;
 				const note = reply.trim();
@@ -9451,11 +9587,20 @@ window.__ModuleLoader__.load({
 					h('div', { className: 'at-peoplesum' },
 						h('span', { className: 'at-peoplename' }, t('riskTitle')),
 						h('span', { className: 'at-peoplebadges' }, tf(t, 'riskCounts', {
+							gates: risksData.counts.gates ?? 0,
 							blocked: risksData.counts.blocked,
 							failures: risksData.counts.failures,
 							stale: risksData.counts.staleDecisions,
 						}))),
 					h('div', { className: 'at-peopleprojects' },
+						(risksData.gates ?? []).map((row) => h('div', { key: 'g' + row.taskId, className: 'at-peopleproject' },
+							h('span', { className: 'at-peopleprojectname' }, '#' + (row.taskNumber ?? row.taskId) + ' ' + row.title),
+							h('span', { className: 'at-peoplestate' }, tf(t, 'riskGateWaiting', { minutes: row.waitedMinutes ?? 0, n: row.downstreamCount ?? 0 })),
+							h('span', { className: 'at-peoplefail' }, t(row.reason === 'irreversible' ? 'riskGateReasonIrreversible' : {
+								human_review: 'riskGateReasonHuman', no_reviewer: 'riskGateReasonNoReviewer',
+								rework: 'riskGateReasonRework', reviewing: 'riskGateReasonReviewing',
+							}[row.reason] ?? 'riskBlocked')),
+							h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => openInboxTask({ ref: { taskId: row.taskId }, projectId }) }, t('riskGateOpen')))),
 						risksData.blocked.map((row) => h('div', { key: 'b' + row.taskId, className: 'at-peopleproject' },
 							h('span', { className: 'at-peopleprojectname' }, '#' + (row.taskNumber ?? row.taskId) + ' ' + row.title),
 							h('span', { className: 'at-peoplestate' }, t('riskBlocked')),
@@ -9694,6 +9839,9 @@ window.__ModuleLoader__.load({
 											: (project.pmoAuto === false ? 'pmoEnable' : 'pmoHint')) },
 									{ icon:'layers', label:t('compactLabel'), pressed:project.compactHandoff === true,
 										hint:t(project.compactHandoff ? 'compactHint' : 'compactEnable'), onClick:toggleCompactHandoff },
+									{ icon:'check', label:t(data.gitMode?.mode==='git'?'gitModeReady':data.gitMode?.mode==='switching'?'gitModeSwitching':data.gitMode?.mode==='paused'?'gitModePaused':'gitModeShared'),
+										hint:(data.gitMode?.message ? data.gitMode.message + ' · ' : '') + t('gitCheckHint'), onClick:editIntegrationCheck },
+									...(data.gitMode?.reason==='not_repository' ? [{ icon:'folder', label:t('gitInitLabel'), hint:t('gitInitHint'), onClick:initLocalGit }] : []),
 									{ icon:'clock', label:t('backgroundWork'), hint:t('backgroundWorkHint'), onClick:()=>setBackgroundProject(project.id) },
 									{ icon:'power', pinned:true, label:t('runLabel'), pressed:!runStopped, off:'statePaused',
 										hint:t(runStopped ? 'runResumeHint' : 'runStateHint'), onClick:toggleRunState },
@@ -9780,6 +9928,7 @@ window.__ModuleLoader__.load({
 						}),
 						onAccept: acceptTask,
 						onChanges: requestChanges,
+						onRelease: releaseGate,
 						actions,
 						panelRef: rightRef,
 						replyRef,
