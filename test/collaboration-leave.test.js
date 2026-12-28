@@ -101,6 +101,40 @@ test('远程认领只读写自己的草稿，重送保存和交付不重复，�
 	assert.equal((await get(peer)).status,409);
 });
 
+test('远程认领须核对最新上游，冻结时发生新保存不得交付旧稿',async t=>{
+	const {center,git,commit,pair,request} = await hub(t,true);
+	const peer=await pair();
+	const issue=await center.create({type:'code',title:'核对草稿',body:'以最新稿为准'});
+	const old=center.integrationHead;
+	const latest=await commit('shared');
+	await git.run(git.workspacePath,['update-ref','refs/heads/'+git.integrationBranch,latest,old]);
+	await assert.rejects(center.claim(issue.id,peer.actor,{base:old}),{status:409});
+	assert.equal(center.task(issue.id).status,'pending');
+	const task=await center.claim(issue.id,peer.actor);
+	assert.equal(task.base,latest);
+	const ids={taskId:task.id,attemptId:task.attemptId,revision:task.revision};
+	const save=async(path,head)=>{
+		const result=await request('/v1/workspace/write',peer.credential,{...ids,op:'write',operationId:token(),
+			path,head,version:null,content:'sample\n'});
+		assert.equal(result.status,200);
+		return (await result.json()).head;
+	};
+	const draft=await save('a.txt',latest);
+	const perform=center.checkDelivery.bind(center);
+	let next;
+	center.checkDelivery=async(...args)=>{
+		center.checkDelivery=perform;
+		next=await save('b.txt',draft);
+		return perform(...args);
+	};
+	const submit=head=>request('/v1/issues/'+task.id+'/submit',peer.credential,{...ids,head});
+	assert.equal((await submit(draft)).status,409);
+	assert.ok(next && draft!==next);
+	assert.equal(center.task(issue.id).status,'in_progress');
+	const pr=await (await submit(next)).json();
+	assert.equal(pr.pr.draftHead,next);
+});
+
 test('远程保存已到写入队列时撤销设备，旧操作不能移动草稿或写回执', {timeout:30000},async t=>{
 	const {center,request,pair,claim,git} = await hub(t,true);
 	const peer = await pair();

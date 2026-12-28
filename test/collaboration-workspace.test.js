@@ -67,6 +67,30 @@ test('remote workspace reads ordinary Git objects only, with no checkout, no sec
 	assert.equal(cmd('worktree','list','--porcelain').match(/^worktree /gm).length,1);
 });
 
+test('同一版本只解析一次目录，草稿修改不污染同基线的其他认领，失败的查询可重试',async t=>{
+	const {git,base,read,save,cmd}=await setup(t);
+	const other=await prepareRemote(git,{id:'att_other',base});
+	const original=git.run.bind(git);
+	let loads=0;
+	git.run=async (cwd,args,options)=>{
+		if (args.includes('ls-tree') && ++loads===1) throw new Error('短暂不可用');
+		return original(cwd,args,options);
+	};
+	const input={op:'read',path:'文档/甲.md'};
+	await assert.rejects(read(input),/短暂不可用/);
+	const [file]=await Promise.all([read(input),workspaceRead(git,other,input)]);
+	assert.equal(loads,3);
+	await save({op:'write',path:input.path,head:base,version:file.version,operationId:'edit1',content:'改后\n'});
+	assert.equal((await workspaceRead(git,other,input)).content,file.content);
+	assert.equal((await read(input)).content,'改后\n');
+	cmd('update-ref','refs/heads/'+git.integrationBranch,base);
+	const next=await prepareRemote(git,{id:'att_check',base,verifyIntegration:true});
+	cmd('update-ref','refs/heads/'+git.integrationBranch,(await read(input)).head);
+	await assert.rejects(prepareRemote(git,{id:'att_stale',base,verifyIntegration:true}));
+	assert.equal(cmd('rev-parse',next.branch),base);
+	assert.equal(cmd('for-each-ref','--format=%(refname)','refs/dsh-ai-team/workspace/att_stale'),'');
+});
+
 test('save, idempotent receipt after restart, batch move, targeted undo and clean one-parent candidate',async t=>{
 	const {git,manager,attempt,base,read,save,write,cmd,repo}=await setup(t);
 	write('cover.txt','uncommitted');

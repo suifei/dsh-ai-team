@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { Resolver } from 'node:dns/promises';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,39 @@ import { ProjectRuntime } from '../lib/host/project-runtime.js';
 import { GitWorkspaceManager } from '../lib/host/git-workspace.js';
 import { fetchBaseline, uploadDelivery } from '../lib/host/collaboration-transfer.js';
 import { CollaborationPeer } from '../lib/host/collaboration-peer.js';
-import { DEFAULT_PROVISION_PROXY, parseProvisionProxy, publicTransport, startQuickTunnel } from '../lib/host/collaboration-public.js';
+import { DEFAULT_PROVISION_PROXY, parseProvisionProxy, publicGateway, publicTransport, startQuickTunnel } from '../lib/host/collaboration-public.js';
+
+test('加密入口在读取正文前排队，释放一个名额就补一位，断连和失败不占名额',async()=>{
+	const gateway=await publicGateway(()=>assert.fail('未解密请求不应进入业务层'));
+	const pending=[],entered=[];
+	function request(i) {
+		const res=new EventEmitter(), ready=Promise.withResolvers(), done=Promise.withResolvers();
+		const result=gateway.exchange({method:'POST',headers:{'content-type':'message/ohttp-req'}},res,()=>{
+			entered.push(i);
+			ready.resolve();
+			return done.promise;
+		});
+		const row={res,ready,result,finish:async()=>{
+			done.reject(new Error('模拟上传中断'));
+			await assert.rejects(result,/模拟上传中断/);
+		}};
+		pending.push(row);
+		return row;
+	}
+	for (let i=0;i<134;i++) request(i);
+	await Promise.all(pending.slice(0,6).map(r=>r.ready.promise));
+	assert.deepEqual(entered,[0,1,2,3,4,5]);
+	await assert.rejects(request(134).result,{status:429});
+	pending[6].res.emit('close');
+	await pending[6].result;
+	await pending[1].finish();
+	await pending[7].ready.promise;
+	assert.deepEqual(entered,[0,1,2,3,4,5,7]);
+	for (const r of pending.slice(8,134)) r.res.emit('close');
+	await Promise.all(pending.slice(8,134).map(r=>r.result));
+	await Promise.all([0,2,3,4,5,7].map(i=>pending[i].finish()));
+	assert.ok(pending.every(r=>r.res.listenerCount('close')===0));
+});
 
 test('天网优先绑定中心端口，只有默认端口已被占用时才自动换用可用端口', async()=>{
 	assert.equal(DEFAULT_CENTER_PORT,12345);
