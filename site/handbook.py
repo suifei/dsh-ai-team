@@ -197,7 +197,8 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
 
     collaboration = "天网 · 异地协作"
     pages.append(("collaboration", collaboration,
-                  _illustrated(_section_with_children(root / "GUIDE.md", collaboration), root, version, "collaboration")))
+                  _render("[独立工作区](gallery.html#60) · [主动退出](gallery.html#61) · [重新加入](gallery.html#62)", root, version)
+                  + _illustrated(_section_with_children(root / "GUIDE.md", collaboration), root, version, "collaboration")))
 
     add("next-step", "下一步建议",
         _part(suggestions, "打开已有会话", "需要模型分析"),

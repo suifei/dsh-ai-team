@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,6 +82,7 @@ test('workspace-less projects, activation gate and the global people pool', asyn
 		assert.equal(missingBody?.error?.code, 'NOT_FOUND');
 		// 新建项目必须指定一个真实存在的目录（服务端强制）。
 		const workspaceDir = await mkdtemp(join(tmpdir(), 'ai-team-mgmt-ws-'));
+		t.after(() => rm(workspaceDir, { recursive:true, force:true, maxRetries:3 }));
 
 		// 首次安装：默认项目**不带**工作目录，界面进入「必须先设目录」状态；
 		// 宿主只给一个建议值（配置 → 宿主 cwd → 主目录），不替用户落盘。
@@ -162,6 +163,32 @@ test('workspace-less projects, activation gate and the global people pool', asyn
 		} });
 		assert.equal(stale.status, 409);
 		assert.equal(stale.body.error.code, 'E_INVALID_STATE');
+		// The archive command must not hide the only way to withdraw or retry a leave.
+		const sky = async (projectId,action,input={}) => {
+			const result=await post('/ai-team/api/collaboration',{projectId,action,...input});
+			assert.equal(result.status,200,result.body?.error?.message);
+			return result.body;
+		};
+		await writeFile(join(workspaceDir,'sample.txt'),'sample','utf8');
+		const selection=await sky('prj_main','preview');
+		const hub=await sky('prj_main','create-center',{selection,port:0});
+		const invite=await sky(hub.projectId,'invite');
+		const {projectId,centerId,id}=await sky('prj_main','peer.join',{
+			address:hub.center.url,code:invite.code+'.'+invite.fingerprint,name:'协作者',
+		});
+		const archivePeer=()=>post('/ai-team/api/projects/'+projectId+'/commands',{type:'project.archive',payload:{}});
+		assert.match(projectId,/^prj_sky_/);
+		assert.equal((await archivePeer()).status,409);
+		await sky(hub.projectId,'approve',{id});
+		assert.equal((await sky(projectId,'peer.status')).approved,true);
+		assert.match((await archivePeer()).body.error.message,/退出协作/);
+		await sky(hub.projectId,'stop');
+		assert.equal((await sky(projectId,'peer.leave',{centerId,deviceId:id})).pendingLeave,true);
+		assert.match((await archivePeer()).body.error.message,/退出通知/);
+		const restarted=await sky(hub.projectId,'start',{port:0});
+		assert.equal((await sky(projectId,'peer.leave',{centerId,address:restarted.url})).pendingLeave,false);
+		assert.equal((await archivePeer()).status,200);
+		await sky(hub.projectId,'stop');
 		// 正常流程里不允许出现插件级的运行时错误。
 		const runtimeErrors = consoleErrors.filter((line) => /\[ai-team\].*(failed|error)/i.test(line));
 		assert.deepEqual(runtimeErrors, [], 'plugin must not log runtime errors during a healthy flow');

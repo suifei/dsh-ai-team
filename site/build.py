@@ -57,7 +57,7 @@ def layout(slug, title, content, kind):
 
 
 def home():
-    tabs = [(10, "工作台"), (59, "追加任务"), (13, "工作流画布"), (53, "天网协作"), (54, "同步上游"), (55, "Git 验收"), (57, "切换模型"), (58, "内存保护")]
+    tabs = [(10, "工作台"), (59, "追加任务"), (13, "工作流画布"), (60, "天网协作"), (54, "同步上游"), (55, "Git 验收"), (57, "切换模型"), (58, "内存保护")]
     demo = "".join(f'<button type="button" data-demo="{i}" aria-pressed="{str(i==10).lower()}">{label}</button>'
                    for i, label in tabs)
     intro = [
@@ -87,7 +87,7 @@ def home():
 <section class="wrap steps"><h2>选择协作方式</h2><div>
 <a href="start.html"><small>01</small><h3>DSH 桌面版 · 浏览器版{ARROW}</h3><p>最低 DSH 版本为 0.2.1-rc.2。打开完整工作台，交办任务、查看流程画布、并行验收和回放协作。</p></a>
 <a href="mobile.html"><small>02</small><h3>DSH Go · Remote-only{ARROW}</h3><p>通过 DSH Remote 连接主机后，在普通会话里用 /ai-team 概览；问团队进展，wenyuan_overview 返回原生只读卡片。</p></a>
-<a href="collaboration.html"><small>03</small><h3>两台电脑协作{ARROW}</h3><p>同一局域网直接邀请，跨网络手动开启临时公网。跟图练习发布问题、领取和评审 PR。</p></a>
+<a href="collaboration.html"><small>03</small><h3>两台电脑协作{ARROW}</h3><p>用天网在独立工作区领取任务、交付 PR。随时退出，保留本地代码和交付记录。</p></a>
 </div></section>
 <section class="closing"><div class="wrap"><div><h2>把第一件事交给文渊阁</h2><p>开源 · MIT 许可 · 适用于 DSH 桌面版、浏览器版和 DSH Go 手机端</p></div>
 <div class="ctas"><a class="gold" href="start.html">安装指南 {ARROW}</a><a class="outline" href="{REPO}">{STAR} 去 GitHub 点 Star</a></div></div></section>'''

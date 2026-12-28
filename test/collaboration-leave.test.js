@@ -9,6 +9,7 @@ import { exportCommit, LocalTransfer } from '../lib/host/collaboration-git.js';
 import { publicTransport } from '../lib/host/collaboration-public.js';
 import { GitWorkspaceManager } from '../lib/host/git-workspace.js';
 import { HUMAN_ID, ProjectRuntime } from '../lib/host/project-runtime.js';
+import { releaseTask } from '../lib/domain/task.js';
 
 const owner = {kind:'human',memberId:HUMAN_ID};
 const token = () => randomBytes(32).toString('hex');
@@ -150,6 +151,41 @@ test('撤销后归还中断，重复退出及中枢重启能补收原设备任�
 	assert.equal(center.task(orphan.id).status,'pending');
 	assert.equal(center.task(timedOut.id).status,'pending');
 	assert.equal(center.task(active.id).assigneeId,active.assigneeId);
+});
+
+test('离线退出补送时授权已过期，立即归还任务且不恢复访问权',async t=>{
+	const {center,request,pair,claim} = await hub(t);
+	const peer = await pair();
+	const other = await pair();
+	const task = await claim(peer);
+	center.db.prepare('UPDATE collab_devices SET expires_at = ? WHERE id = ?').run(Date.now()-1,peer.id);
+	const reply = await request('/v1/leave',peer.credential,{});
+	assert.equal(reply.status,401);
+	assert.equal((await reply.json()).error.code,'DEVICE_EXPIRED');
+	assert.equal(center.task(task.id).status,'pending');
+	assert.equal((await request('/v1/issues',peer.credential)).status,401);
+	assert.equal((await center.claim(task.id,other.actor)).assigneeId,other.memberId);
+});
+
+test('准备工作树后认领中断，退出清除预留且不扩大普通任务或参与者权限',async t=>{
+	const {center,request,pair} = await hub(t);
+	const peer = await pair();
+	const other = await pair();
+	const task = await center.create({type:'code',title:'准备后中断',body:'检查改动'});
+	const interrupted = t.mock.method(center.service,'recordGitAttemptSession',async()=>{throw Error('认领中断');});
+	await assert.rejects(center.claim(task.id,peer.actor),/认领中断/);
+	interrupted.mock.restore();
+	const reserved = center.task(task.id);
+	assert.equal(reserved.status,'pending');
+	assert.equal(reserved.gitAttempt.state,'prepared');
+	assert.throws(()=>releaseTask(reserved,peer.actor),{code:'E_INVALID_STATE'});
+	assert.equal((await request('/v1/issues/'+task.id+'/return',peer.credential,{})).status,409);
+	assert.equal((await request('/v1/leave',peer.credential,{})).status,200);
+	assert.equal(center.task(task.id).gitAttempt,null);
+	assert.equal(center.task(task.id).assigneeId,null);
+	assert.deepEqual(center.task(task.id).claimHistory,[]);
+	await assert.rejects(stat(reserved.gitAttempt.worktree),{code:'ENOENT'});
+	assert.equal((await center.claim(task.id,other.actor)).assigneeId,other.memberId);
 });
 
 test('并发退出只归还本设备未交任务，重加后旧凭据和旧移除请求均不影响新领取',async t=>{

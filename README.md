@@ -87,7 +87,7 @@ dsh --profile web --no-open --port 33271
 
 ## 天网 · 和异地同事一起交付
 
-手上有任务也能发起协作。用上次提交或团队集成版，未提交的修改留在本机。也能只共享核对过的已验收成果。发起和参与可以在同一项目中切换，本机枢纽无需 GitHub 账号或 DSH Remote。
+手上有任务也能发起协作。用上次提交或团队集成版，未提交的修改留在本机。也能只共享核对过的已验收成果。已有本机枢纽的项目可以切换到参与者身份，本机枢纽无需 GitHub 账号或 DSH Remote。
 
 | 中心枢纽 · 管理主仓库，邀请同事 | 参与者 · 发布问题，领取任务 |
 | --- | --- |
@@ -105,7 +105,17 @@ dsh --profile web --no-open --port 33271
 
 本机枢纽按版本准备浅仓库，复用已校验的对象，交付只传差量。成员可以重置或撤销初始化。选用原 GitHub 或 GitLab 仓库时，沿用各自的平台权限，通过共享分支或 Fork 提交 PR / MR，在原平台完成合入。
 
-从普通项目加入会打开独立的天网工作区。参与者点枢纽名称即可 **退出协作**，本地代码和已提交的 PR 保留。中枢离线时先在本机退出，恢复连接后自动通知中枢，把未交单任务退回待领。
+**加入同事的项目**　从普通项目加入，左侧会出现独立的「天网 · 项目名」。原项目的任务、会话和代码留在原处。
+
+[![在独立工作区查看同事发布的问题](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.3/site/screens/collaboration-isolated.png)](https://suifei.github.io/dsh-ai-team/gallery.html#60)
+
+**退出与重新加入**　点顶部枢纽名称，选择 **退出协作**。即使中枢离线，也能先在本机退出。中枢收到通知后自动归还未交单任务。本地代码、已提交的 PR 和讨论记录保留。想再参与，填入地址和新邀请码，等发起人批准。
+
+| 主动退出 · 保留本地改动 | 重新加入 · 申请新的设备授权 |
+| --- | --- |
+| [![点枢纽名称，展开退出协作入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.3/site/screens/collaboration-leave.png)](https://suifei.github.io/dsh-ai-team/gallery.html#61) | [![在原天网工作区重新加入](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.3/site/screens/collaboration-rejoin.png)](https://suifei.github.io/dsh-ai-team/gallery.html#62) |
+
+以上三张为隔离 DSH Web 演示，使用虚构数据。自动归还任务需要双方都升级到 0.6.4 或更高版本。
 
 优先使用可信局域网。临时公网默认关闭，开启需安装 `cloudflared`。请分开发送地址和邀请码，只授权可信设备。
 

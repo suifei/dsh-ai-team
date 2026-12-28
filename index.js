@@ -4474,6 +4474,15 @@ export function apply(ctx, config = {}) {
 							if (others.length === 0) {
 								return send(res, { error: { code: 'E_INVALID_STATE', message: 'cannot archive the last active project' } }, 409);
 							}
+							if (runtime.participant) {
+								// The workspace is also the only place to withdraw or correct an offline notification address.
+								const peer = await collaboration.run({action:'peer.connection',projectId});
+								if (peer.connected || peer.pendingLeave) {
+									const message = peer.pendingLeave ? '中枢还没收到退出通知，请在天网确认连接后再归档。'
+										: '请先在天网点枢纽名称，退出协作或撤回申请后再归档。';
+									return send(res, { error: { code:'E_INVALID_STATE', message } }, 409);
+								}
+							}
 						}
 						if (body.type === 'test.llm.fault') {
 							if (process.env.DSH_AI_TEAM_TEST !== '1') {

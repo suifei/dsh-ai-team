@@ -137,13 +137,18 @@ async function fixture(t,provider,fork,host=true) {
 	return {center,git,issue,platform,peer,exec,inspect,base,upstream,owner:workspacePath,bare,posts,pushes,transfers,teams,source,branch};
 }
 
-test('退出时先补已推送的原生 PR 回执，保留待验收且不重复推送',async t=>{
+for (const revised of [false,true]) test(`退出时先补已推送的原生 PR ${revised?'修订':'首次'}回执，保留待验收且不重复推送`,async t=>{
 	const {center,issue,platform,exec,inspect,teams,pushes,posts}=await fixture(t,'github',false);
 	const {projectId}=await exec('claim',await inspect());
 	const team=teams.get(projectId);
 	const local=team.service.gitWorkspaceFor(projectId);
-	const head=await commit(local,local.integrationWorktree(),'a.txt','delivery');
+	let head=await commit(local,local.integrationWorktree(),'a.txt','delivery');
 	team.service.state.tasks.one={title:'已验收',status:'done',gitAttempt:{state:'integrated'}};
+	if (revised) {
+		await exec('nativeSubmit',await inspect());
+		assert.equal(center.task(issue.id).gitAttempt.native.head,head);
+		head=await commit(local,local.integrationWorktree(),'a.txt','revised');
+	}
 	platform.interrupt=true;
 	await assert.rejects(exec('nativeSubmit',await inspect()),/补交回执/);
 	platform.interrupt=platform.offline=false;
@@ -152,6 +157,7 @@ test('退出时先补已推送的原生 PR 回执，保留待验收且不重复�
 	assert.equal(result.pendingLeave,false);
 	assert.equal(center.task(issue.id).status,'pending_acceptance');
 	assert.equal(center.task(issue.id).gitAttempt.native.head,head);
+	assert.equal((await syncUpstreamPR(center,issue.id)).native.head,head);
 	assert.equal(pushes.length,count);
 	assert.equal(posts.length,1);
 });
