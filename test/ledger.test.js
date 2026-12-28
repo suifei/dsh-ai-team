@@ -1311,6 +1311,23 @@ test('repair() rebuilds from disk and lifts the poison flag', async (t) => {
 	assert.equal(writer.head.seq >= 2, true);
 });
 
+test('重放旧配置时识别推理档位变化，迟到的确认不会覆盖后一次换模', () => {
+	const memberId = 'mem_route';
+	const sessionId = 'old';
+	const events = chain('prj_routes', [
+		{ type:'project/member-added',payload:{memberId,kind:'agent',name:'M',status:'idle'} },
+		{ type:'member/session-bound',payload:{memberId,sessionId} },
+		{ type:'member/config-updated',payload:{memberId,config:{provider:'p',model:'m'}} },
+		{ type:'member/config-updated',payload:{memberId,config:{provider:'p',model:'m',reasoningEffort:'high'},routeChanged:false} },
+		{ type:'member/model-applied',payload:{memberId,sessionId,routeSeq:3} },
+		{ type:'member/model-applied',payload:{memberId,sessionId:'other',routeSeq:4} },
+		{ type:'member/model-applied',payload:{memberId,sessionId,routeSeq:4} },
+	]);
+	assert.equal(fold(events.slice(0,3)).members[memberId].routeStale,true);
+	assert.equal(fold(events.slice(0,6)).members[memberId].routeStale,true);
+	assert.equal(fold(events).members[memberId].routeStale,false);
+});
+
 test('a provider/model change marks the member route stale until the session is rebuilt', () => {
 	// 实机事故：成员改到 qwen 后仍按 deepseek-official 调用（缺 key），且改完不会重建。
 	// 路由变更 → routeStale；新会话绑定 → 清除，避免每次唤醒都重建。

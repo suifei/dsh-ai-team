@@ -10,6 +10,9 @@ import { fold } from '../lib/ledger/fold.js';
 
 test('the live plugin setting follows the host by default and accepts only safe nonnegative integers', () => {
 	assert.equal(Config({}).maxConcurrentAgents.get(), 0);
+	assert.equal(Config({}).memoryStrategy.get(),'auto');
+	for (const value of ['auto','off','emergency']) assert.equal(Config({memoryStrategy:value}).memoryStrategy.get(),value);
+	assert.throws(()=>Config({memoryStrategy:'other'}));
 	assert.equal(Config({ maxConcurrentAgents: 16 }).maxConcurrentAgents.get(), 16);
 	for (const n of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => Config({ maxConcurrentAgents: n }));
 });
@@ -670,6 +673,9 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		changeLimit([['maxConcurrentAgents']]);
 		assert.deepEqual(await readLimit(), capacity);
 
+		const compact = await fetch(`${base}/ai-team/api/projects/prj_main/events?frames=1&compact=1`, {signal:controller.signal});
+		const compactStream = compact.body.pipeThrough(new TextDecoderStream()).getReader();
+		let notices = '';
 		const createSecond = await fetch(`${base}/ai-team/api/projects/prj_main/commands`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
@@ -691,6 +697,10 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		} while (!changed.board.columns.todo.some(task => task.id === createdSecond.id));
 		assert.ok(changed.rev > initial.rev);
 		assert.equal(changed.board.counts.todo, 3);
+		while (!notices.includes('event: change')) notices += (await compactStream.read()).value;
+		assert.match(notices, /event: ready/);
+		assert.doesNotMatch(notices, /"board":|"quadrants":/);
+		await compactStream.cancel();
 		await sessionEventListeners[0]({ id: reseatedSessionId }, { type: 'turn/start', data: { turn: 101 } });
 		let activityFrame;
 		do { activityFrame = await nextFrame(); } while (activityFrame.type !== 'change');
@@ -905,11 +915,14 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 			assert.equal(queued.receipt.payload.error,'E_SESSION_CHANGED');
 			assert.equal(queued.receipt.payload.sessionId,initial.binding);
 			assert.equal(wakeCalls.length,previousCalls);
-			const stale = await send('direct-stale','不能继续向旧模型发送',initial.binding);
-			assert.equal(stale.status,409);
-			assert.match(stale.error.message,/成员资料.*协作与管理.*重置会话/);
-			assert.equal(memberMessages(await read(),memberId).length,6);
-			assert.equal(activationSpecs.filter(spec=>spec.label==='直接对话').length,1);
+			const stale = await send('direct-stale','自动使用新模型',initial.binding);
+			assert.equal(stale.status,200);
+			const switched = await receipt('direct-stale');
+			assert.equal(switched.receipt.type,'wake/delivered');
+			assert.notEqual(switched.binding, initial.binding);
+			assert.equal(switched.binding, switched.receipt.payload.sessionId);
+			assert.equal(activationSpecs.filter(spec=>spec.label==='直接对话').length,2);
+			assert.equal(activationSpecs.findLast(spec=>spec.label==='直接对话').agentOptions.provider,'p1');
 			// 宿主已经接到 p1 的启动请求，返回 childId 前用户又改为 p2。旧回执不能清掉新配置的过期标记。
 			let switchedInFlight = false;
 			ctx.get = id => id !== 'subagents' ? originalGet(id) : {...originalGet(id),startActivation:async spec=>{
@@ -926,16 +939,27 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 			assert.equal(switchedInFlight,true);
 			assert.equal(late.member.routeStale,true);
 			assert.equal(fold(await read()).members[memberId].routeStale,true,'重放账本后仍保护已改模型的会话');
-			assert.equal((await send('direct-late','不能把新消息投给 p1',late.member.sessionId)).status,409);
-			assert.equal(memberMessages(await read(),memberId).length,6);
-			const reset = await post('member.activate',{memberId,force:true});
-			assert.equal(reset.status,200);
-			assert.equal(reset.member.routeStale,false);
-			assert.equal(activationSpecs.findLast(spec=>spec.label==='直接对话').agentOptions.provider,'p2');
-			assert.equal((await send('direct-late','改投新会话',reset.member.sessionId)).status,200);
+			assert.equal((await send('direct-late','不能把新消息投给 p1',late.member.sessionId)).status,200);
 			const afterReset = await receipt('direct-late');
 			assert.equal(afterReset.receipt.type,'wake/delivered');
-			assert.equal(afterReset.receipt.payload.sessionId,reset.member.sessionId);
+			assert.notEqual(afterReset.receipt.payload.sessionId,late.member.sessionId);
+			assert.equal(activationSpecs.findLast(spec=>spec.label==='直接对话').agentOptions.provider,'p2');
+			assert.equal(fold(await read()).members[memberId].routeStale,false);
+			const selections = [];
+			memberSessions.get(afterReset.binding).header = {id:afterReset.binding,origin:'subagent',parentSession:spec.parent.id};
+			ctx.get = id => id !== 'subagents' ? originalGet(id) : {...originalGet(id),selectModel:async (child,selection,authority)=>{
+				selections.push([child, selection, authority.kind]);
+				return selection;
+			}};
+			try {
+				assert.equal((await switchModel('p1','m1')).routeChanged,true);
+				assert.equal((await send('direct-native','原会话继续',afterReset.binding)).status,200);
+				const native = await receipt('direct-native');
+				assert.equal(native.receipt.type,'wake/delivered');
+				assert.equal(native.binding,afterReset.binding);
+				assert.deepEqual(selections,[[afterReset.binding,{provider:'p1',model:'m1'},'ancestor']]);
+				assert.equal(fold(await read()).members[memberId].routeStale,false);
+			} finally { ctx.get = originalGet; }
 		}
 		const oldHost = [...memberAgents.keys()].find((id) => id.startsWith('session-team-host'));
 		const renew = await renewCall('project.team.renew');

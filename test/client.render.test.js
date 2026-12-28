@@ -488,6 +488,7 @@ async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,
 			const ok=body=>({ok:true,json:async()=>body});
 			if (url.startsWith('/ai-team/api/bootstrap')) return bootstrap ? bootstrap(url,data) : ok(data);
 			if (url==='/ai-team/api/models') return ok(MODELS);
+			if (url==='/ai-team/api/people') return ok(PEOPLE);
 			if (url==='/ai-team/api/collaboration' && collaboration) return ok(await collaboration(JSON.parse(options.body)));
 			if (history && url.includes('/members/') && url.includes('/history')) return history(url,options);
 			if (url.startsWith('/ai-team/api/risks') && onRiskRequest) { onRiskRequest(url); return ok(RISKS); }
@@ -671,6 +672,7 @@ test('项目切换时同编号成员不能打开旧资料或对话，旧回调�
 	const send=find(current('at-memberchat'),'at-send').props.onClick;
 	click('at-memberback');
 	click('at-agentmore');
+	update(find(profile(),'input').props,'青岚归档');
 	const save=profile().props.onSubmit;
 	update(find(find(profile(),'at-inlineadd'),'input').props,'旧项目备忘');
 	find(find(profile(),'at-inlineadd'),'button').props.onClick();
@@ -697,10 +699,11 @@ test('项目切换时同编号成员不能打开旧资料或对话，旧回调�
 	save({preventDefault(){}});
 	await tick();
 	assert.deepEqual(commands.map(c=>c.type),['member.note']);
+	update(find(profile(),'input').props,'云帆一号');
 	profile().props.onSubmit({preventDefault(){}});
 	await tick();
 	assert.equal(commands[1].url,'/ai-team/api/projects/prj_other/commands');
-	assert.equal(commands[1].payload.name,'云帆');
+	assert.deepEqual(commands[1].payload,{memberId:'a1',name:'云帆一号',reason:'workbench profile'});
 });
 
 test('新建项目选团队后仍能直接交办，重试分别复用创建和交办凭据，刷新失败只重新读取',async()=>{
@@ -981,6 +984,65 @@ test('concurrency writes a validated value back through DSH with the revision fr
 	assert.match(JSON.stringify(form().children),/未保存/);
 });
 
+test('内存暂缓横幅直达并发设置，三档策略和并发数仅保存变更，共用编辑时的版本',async()=>{
+	const writes=[];
+	const state={value:{maxConcurrentAgents:0},writable:true,revision:15};
+	const native={
+		getSnapshot:()=>state,
+		mutate:async (changes,base)=>{
+			writes.push([Array.from(changes,c=>[c.path[0],c.value]),base]);
+			for(const change of changes) state.value[change.path[0]]=change.value;
+			state.revision++;
+			return true;
+		},
+	};
+	const {render,find,update}=await dispatchHarness({
+		setup(data){data.heapPressure=true;data.concurrency={running:0,limit:8,available:8,hostLimit:8,queue:[]};},
+		get:key=>key==='configForms'?{get:()=>native}:undefined,
+	});
+	const form=()=>find(render(),'at-limitform');
+	const choose=id=>byType(find(form(),'at-memory-setting'),'button').find(button=>button.props['data-strategy']===id).props;
+	const submit=()=>form().props.onSubmit({preventDefault(){}});
+	const adjust=find(find(render(),'at-memory-pause'),'button');
+	assert.match(JSON.stringify(adjust),/调整策略/);
+	adjust.props.onClick();
+	assert.equal(byClass(render(),'at-concurrency-dialog').length,1);
+	assert.equal(choose('auto')['aria-pressed'],true);
+	assert.match(JSON.stringify(form()),/同一 DSH 下的所有项目/);
+	await submit();
+	assert.equal(writes.length,0);
+	choose('emergency').onClick();
+	assert.match(JSON.stringify(form()),/85%.*70%/);
+	await submit();
+	assert.deepEqual(writes,[[[['memoryStrategy','emergency']],15]]);
+	find(render(),'at-concurrency-dialog').props.onClose();
+	assert.equal(form(),undefined);
+	find(render(),'at-concurrency').props.onClick();
+	assert.equal(choose('emergency')['aria-pressed'],true);
+	choose('off').onClick();
+	assert.match(JSON.stringify(form()),/可能崩溃/);
+	byClass(form(),'at-mode')[0].children[1].props.onClick();
+	update(find(form(),'input').props,'3');
+	await submit();
+	assert.deepEqual(writes[1],[[['maxConcurrentAgents',3],['memoryStrategy','off']],16]);
+	choose('auto').onClick();
+	await submit();
+	assert.deepEqual(writes[2],[[['memoryStrategy','auto']],17]);
+	assert.equal(state.value.maxConcurrentAgents,3);
+});
+
+test('没有并发快照时也能从内存提示调整策略，不显示虚构的并发数',async()=>{
+	const {render,find}=await dispatchHarness({
+		setup(data){data.heapPressure=true;},
+		get:key=>key==='configForms'?{get:()=>({getSnapshot:()=>({value:{maxConcurrentAgents:0},writable:true}),mutate:async()=>true})}:undefined,
+	});
+	find(render(),'at-members-all').props.onClick();
+	find(find(render(),'at-memory-pause'),'button').props.onClick();
+	assert.ok(find(render(),'at-memory-setting'));
+	assert.equal(find(render(),'at-concurrency-grid'),undefined);
+	assert.doesNotMatch(JSON.stringify(find(render(),'at-concurrency-dialog')),/暂无排队成员/);
+});
+
 test('同卡返工重提立即失效旧版验收勾选，同版推送保留确认与回复草稿',async()=>{
 	let refresh;
 	const {data,render,find,commands,tick}=await dispatchHarness({
@@ -1020,6 +1082,71 @@ test('同卡返工重提立即失效旧版验收勾选，同版推送保留确�
 	await thread().onAccept();
 	assert.deepEqual(commands.map(c=>[c.type,c.payload.expectedRevision,c.payload.confirmed,c.payload.checks]),
 		[['task.accept',9,true,[{item:'核对行数',passed:true}]]]);
+});
+
+test('项目操作一键切换本地 Git 自动验收，不覆盖自定义检查，根据当前项目回读开关',async()=>{
+	const {data,render,find,tick,commands,select}=await dispatchHarness({
+		setup(data){
+			Object.assign(data.project,{autoReview:false,integrationCheck:'npm test'});
+			Object.assign(data.projects[0],{integrationCheck:'npm test'});
+		},
+		post:async({payload})=>{
+			Object.assign(data.project,payload);
+			return {ok:true,json:async()=>({ok:true,project:data.project})};
+		},
+	});
+	const open=()=>{
+		find(render(),'at-project-controls').props.onClick();
+		return byClass(find(render(),'at-project-dialog'),'at-project-action').find(b=>b.props['aria-description'].includes('天网 PR'));
+	};
+	const enable=open();
+	assert.equal(enable.props['aria-pressed'],false);
+	assert.match(enable.props['aria-description'],/独立验收.*合入检查.*本地.*不推送.*空白/);
+	enable.props.onClick();
+	enable.props.onClick();
+	await tick();
+	const disable=open();
+	assert.equal(disable.props['aria-pressed'],true);
+	disable.props.onClick();
+	await tick();
+	assert.deepEqual(commands.map(c=>[c.url,c.type,c.payload]),[
+		['/ai-team/api/projects/prj_t/commands','project.git.update',{autoReview:true}],
+		['/ai-team/api/projects/prj_t/commands','project.git.update',{autoReview:false}],
+	]);
+	assert.equal(data.project.integrationCheck,'npm test');
+	await select(data.projects[1]);
+	enable.props.onClick();
+	await tick();
+	assert.equal(commands.length,2,'切换项目后旧按钮失效');
+	for (const fixture of [{collaboration:true},{blueprint:{stage:'working',taskId:'t2',manualMinutes:null}}]) {
+		const scoped=await dispatchHarness({setup:source=>Object.assign(source,fixture)});
+		scoped.find(scoped.render(),'at-project-controls').props.onClick();
+		assert.doesNotMatch(JSON.stringify(scoped.find(scoped.render(),'at-project-dialog')),/Git 自动验收/,'天网与试点项目不显示本机开关');
+	}
+});
+
+test('验收记录已完成但合入失败时，任务详情显示失败原因',async()=>{
+	const {render,data,find}=await dispatchHarness({setup(data){
+		Object.assign(data.tasks[1],{status:'done', gitIntegration:{state:'integration_failed',error:'a.txt:1: trailing whitespace.'}});
+	}});
+	find(render(),'TeamPulse').props.onOpen(data.tasks[1]);
+	assert.match(JSON.stringify(render()),/a\.txt:1: trailing whitespace\./);
+});
+
+test('按工作树创建时的人工验收策略展示处理方式，不提供补 QA 或先放行',async()=>{
+	const {render,data,find}=await dispatchHarness({setup(data){
+		data.project.autoReview=true;
+		data.concurrency={running:1,limit:2,available:1,queue:[]};
+		Object.assign(data.tasks[1],{irreversible:false,manualReview:true,needsHumanQa:true,submission:{summary:'待验收'}});
+	}});
+	find(render(),'at-concurrency').props.onClick();
+	assert.equal(find(render(),'at-add-qa'),undefined);
+	find(render(),'TeamPulse').props.onOpen(data.tasks[1]);
+	const panel=find(render(),'AcceptancePanel');
+	assert.equal(find(panel,'at-gaterelease'),undefined);
+	assert.match(JSON.stringify(panel),/人工验收.*合入检查/);
+	assert.doesNotMatch(JSON.stringify(panel),/补一位验收员|补充符合要求的成员/);
+	assert.equal(byType(find(panel,'at-acceptactions'),'button').length,2);
 });
 
 test('待验收任务可从真实验收面板填写理由放行后续，不提交验收请求',async()=>{
@@ -1386,7 +1513,7 @@ test('失败徽标直达成员模型设置，可切换模型并重试任务',asy
 	for(let i=0;i<4;i++) await tick();
 	assert.equal(profile(),undefined);
 	assert.deepEqual(commands.find(command=>command.type==='member.config.update').payload,{
-		memberId:'a1',patch:{provider:'prov',model:'m1'},reason:'workbench config',
+		memberId:'a1',expectedConfigVersion:3,patch:{provider:'prov',model:'m1'},reason:'workbench config',
 	});
 	assert.equal(data.agents[0].config.model,'m1');
 
@@ -1398,6 +1525,174 @@ test('失败徽标直达成员模型设置，可切换模型并重试任务',asy
 	assert.deepEqual(commands.slice(-2).map(command=>command.type),['member.retry','member.activate']);
 	assert.equal(commands.at(-1).payload.memberId,'a1');
 	assert.match(commands.at(-1).payload.prompt,/继续未完成的工作/);
+});
+
+async function failedModelPanel(post) {
+	const harness=await dispatchHarness({
+		setup(data){
+			Object.assign(data.agents[0],{status:'failed',working:false,config:{provider:'old',model:'stopped',reasoningEffort:'high'}});
+			data.agents[1].working=false;
+		},
+		async post(command){
+			const member=harness.data.agents.find(a=>a.id===command.payload.memberId);
+			const response=await post?.(command,member);
+			if(response) return response;
+			if(command.type==='member.config.update') {
+				member.config={...member.config,...command.payload.patch};
+				member.configVersion++;
+			}
+			if(command.type==='member.retry') member.status='provisioning';
+			if(command.type==='member.activate') member.status='running';
+			return {ok:true,json:async()=>({member:structuredClone(member)})};
+		},
+	});
+	const {render,find}=harness;
+	const openAgent=i=>byClass(find(render(),'at-member-shortcuts'),'at-agentstatus-action')[i].props.onClick({});
+	openAgent(0);
+	const profile=()=>find(render(),'at-profile-editor');
+	const fields=()=>byType(find(profile(),'at-modelfields'),'select').map(node=>node.props);
+	const retry=()=>byClass(profile(),'at-btn-warn').find(node=>node.type==='button');
+	return {...harness,profile,fields,retry,openAgent};
+}
+
+test('换模型后直接重试只保存一次，清除旧推理档位，依次重试并唤醒原成员', async()=>{
+	const {profile,fields,retry,commands,update}=await failedModelPanel();
+	update(fields()[0],'prov');
+	assert.deepEqual(fields().map(field=>field.value),['prov','m1','']);
+	assert.match(JSON.stringify(profile()),/old.*stopped.*prov.*m1/);
+	const button=retry();
+	assert.match(JSON.stringify(button),/保存.*重试任务/);
+	await Promise.all([button.props.onClick(),button.props.onClick()]);
+	assert.deepEqual(commands.map(c=>c.type),['member.config.update','member.retry','member.activate']);
+	assert.deepEqual(commands[0].payload.patch,{provider:'prov',model:'m1',reasoningEffort:null});
+	assert.equal(commands[0].payload.manualRetry,true);
+	assert.ok(commands.every(c=>c.payload.memberId==='a1'&&c.url.endsWith('/prj_t/commands')));
+	assert.equal(retry(),undefined);
+});
+
+test('选回系统默认清除原提供商、模型和旧档位，保存失败不重试，保留草稿',async()=>{
+	const {fields,profile,commands,update,retry}=await failedModelPanel(async()=>({ok:false,status:409,json:async()=>({error:{message:'配置已变更'}})}));
+	update(fields()[1],'');
+	assert.deepEqual(fields().map(field=>field.value),['','','']);
+	await retry().props.onClick();
+	assert.deepEqual(commands.map(c=>c.type),['member.config.update']);
+	assert.deepEqual(commands[0].payload.patch,{provider:'',model:'',reasoningEffort:null});
+	assert.match(JSON.stringify(profile()),/配置已变更/);
+	assert.deepEqual(fields().map(field=>field.value),['','','']);
+	assert.equal(retry().props.disabled,false);
+});
+
+test('打开成员后另一处已恢复或换过设置，旧的重试按钮不会覆盖或唤醒',async()=>{
+	for(const change of [{status:'running',working:true},{configVersion:4}]) {
+		const {data,commands,retry,fields,profile,update}=await failedModelPanel();
+		update(fields()[0],'prov');
+		const click=retry().props.onClick;
+		data.agents[0]={...data.agents[0],...change};
+		await click();
+		assert.deepEqual(commands,[]);
+		assert.match(JSON.stringify(profile()),/重新打开成员资料/);
+	}
+});
+
+test('等待换模型回执时切换成员或项目，不跟发重试，不修改新资料',async()=>{
+	for(const switchProject of [false,true]){
+		let resume;
+		const wait=new Promise(resolve=>{resume=resolve;});
+		const {data,fields,retry,commands,update,select,profile,openAgent}=await failedModelPanel(()=>wait);
+		update(fields()[0],'prov');
+		const done=retry().props.onClick();
+		if(switchProject) await select(data.projects[1]);
+		else { openAgent(1); assert.match(JSON.stringify(profile()),/墨渊/); }
+		resume();
+		await done;
+		assert.deepEqual(commands.map(c=>c.type),['member.config.update']);
+		if(switchProject) assert.equal(profile(),undefined);
+		else {
+			assert.match(JSON.stringify(profile()),/墨渊/);
+			assert.deepEqual(fields().map(field=>field.value),['','','']);
+		}
+	}
+});
+
+test('旧项目只有模型名时仍可选回系统默认，不误改成员资料',async()=>{
+	const {render,find,commands,tick,update}=await dispatchHarness({
+		setup(data){data.agents[0].status='failed';},
+		post:async()=>({ok:true,json:async()=>({member:{id:'a1',config:{model:''}}})}),
+	});
+	find(render(),'at-agentstatus-action').props.onClick({});
+	const profile=()=>find(render(),'at-profile-editor');
+	const model=byType(find(profile(),'at-modelfields'),'select')[1].props;
+	assert.equal(model.value,'glm-x');
+	assert.equal(model.disabled,false);
+	update(model,'');
+	profile().props.onSubmit({preventDefault(){}});
+	await tick();
+	assert.deepEqual(commands.map(c=>[c.type,c.payload.memberId,c.payload.patch]),[['member.config.update','a1',{model:''}]]);
+});
+
+test('模型异常仅凭宿主提示展示，关闭同一事件后不打扰，新一轮可再提示，恢复后自动消失',async()=>{
+	const {render,find,data,commands}=await dispatchHarness();
+	const banner=()=>find(render(),'at-model-alert');
+	assert.equal(banner(),undefined,'旧失败记录本身不触发');
+	const agent=data.agents[0];
+	for (const [kind,label] of [['quota',/配额/],['network',/网络/],['timeout',/超时/],['auth',/权限/],['unavailable',/不可用/]]) {
+		agent.modelAlert={kind,at:100};
+		assert.match(JSON.stringify(banner()),label);
+		find(banner(),'at-noteclose').props.onClick();
+		assert.equal(banner(),undefined);
+	}
+	agent.modelAlert={kind:'unavailable',at:200};
+	assert.ok(banner());
+	delete agent.modelAlert;
+	assert.equal(banner(),undefined);
+	assert.deepEqual(commands,[]);
+});
+
+test('异常提示直达原批量配置窗口，只勾本项目受影响成员，仅对仍在等待的同一请求发送切换标志',async()=>{
+	const {data,render,find,tick,commands,update}=await dispatchHarness({
+		setup(data) {
+			data.agents[0].modelAlert={kind:'timeout',at:101};
+			data.agents[1].modelAlert={kind:'quota',at:102};
+			data.agents.push({id:'a3',name:'青岚',role:'执行',status:'running'},
+				{id:'a4',name:'已退役成员',status:'retired',modelAlert:{kind:'auth',at:104}},
+				{id:'a5',name:'小五',status:'running',modelAlert:{kind:'timeout',at:105}});
+		},
+		post:async()=>({ok:true,json:async()=>({ok:true})}),
+	});
+	find(find(render(),'at-model-alert'),'at-btn-accent').props.onClick();
+	const dialog=()=>find(render(),'at-model-picker');
+	assert.match(JSON.stringify(dialog()),/只停止仍在等待的模型请求.*保留已完成操作.*不打断/);
+	assert.doesNotMatch(JSON.stringify(dialog()),/已退役成员/);
+	const checks=byType(find(dialog(),'at-peoplecheck'),'input');
+	assert.deepEqual(checks.map(box=>box.props.checked),[true,true,false,true]);
+	checks[2].props.onChange();
+	data.agents.at(-1).modelAlert={kind:'timeout',at:205};
+	update(find(find(dialog(),'at-modelfields'),'select').props,'prov');
+	find(dialog(),'at-btn-primary').props.onClick();
+	await tick();
+	assert.deepEqual(commands.map(c=>[c.payload.memberId,c.payload.switchNow,c.payload.switchAt]),[
+		['a1',true,101],['a2',true,102],['a3',undefined,undefined],
+	]);
+	assert.ok(commands.every(c=>c.type==='member.config.update'&&c.url.endsWith('/prj_t/commands')));
+	assert.equal(commands[0].payload.expectedConfigVersion,3);
+});
+
+test('人员池批量切换模型明确清除旧的推理档位，仅写入所选人的项目身份',async()=>{
+	const {render,find,tick,commands,update}=await dispatchHarness({post:async()=>({ok:true,json:async()=>({})})});
+	find(render(),'at-members-all').props.onClick();
+	byClass(render(),'at-tab').find(node=>node.props['data-section']==='people').props.onClick();
+	await tick();
+	find(find(render(),'at-peoplehead'),'at-btn-accent').props.onClick();
+	const dialog=()=>find(render(),'at-model-picker');
+	update(find(find(dialog(),'at-modelfields'),'select').props,'prov');
+	const apply=find(dialog(),'at-btn-primary').props.onClick;
+	apply();
+	apply();
+	await tick();
+	assert.equal(commands[0].payload.switchNow,undefined,'普通批量配置不打断运行中的请求');
+	assert.deepEqual(commands.map(c=>[c.url,c.type,c.payload.memberId,c.payload.patch]),[
+		['/ai-team/api/projects/prj_t/commands','member.config.update','a1',{provider:'prov',model:'m1',reasoningEffort:null}],
+	]);
 });
 
 test('工作台共用工具栏按页提供主操作，搜索与状态筛选可组合', async()=>{
@@ -2499,14 +2794,14 @@ test('headless render: workbench main path evaluates every component without ref
 	byClass(tree3, 'at-project-controls')[0].props.onClick();
 	const guide = byClass(mainRender(), 'at-project-dialog')[0];
 	const actions = byClass(guide, 'at-project-action');
-	assert.equal(actions.length, 9);
-	assert.deepEqual(actions.map(b=>b.props['aria-pressed']), [undefined,undefined,true,false,undefined,undefined,true,undefined,undefined]);
+	assert.equal(actions.length, 10);
+	assert.deepEqual(actions.map(b=>b.props['aria-pressed']), [undefined,undefined,true,false,undefined,false,undefined,true,undefined,undefined]);
 	for (const action of actions) {
 		assert.equal(action.type, 'button');
 		assert.equal(action.children.flat()[0].type, 'Ico');
 		assert.ok(action.props['aria-description']);
 	}
-	assert.deepEqual(actions.map(b=>b.props['aria-description']), ['collaborationHint','workspaceChangeHint','pmoHint','compactEnable','gitCheckHint','backgroundWorkHint',
+	assert.deepEqual(actions.map(b=>b.props['aria-description']), ['collaborationHint','workspaceChangeHint','pmoHint','compactEnable','gitCheckHint','gitAutoReviewHint','backgroundWorkHint',
 		'runStateHint','handoffHint','archiveHint'].map(k=>'agentTeam.'+k));
 	assert.deepEqual(byClass(guide, 'at-action-hint').map(n=>n.children[0]), actions.map(b=>b.props['aria-description']));
 	guide.props.onClose();

@@ -237,6 +237,32 @@ test('acceptance schedules a reflection wake for the executor', () => {
 	assert.match(plans[0].prompt, /evolve/);
 });
 
+test('Git chains wait for successful integration even with PMO off, keeping failed cards in the active Agent index', async () => {
+	const project = { ...state.projects.p1, pmoAuto:false };
+	const goalPath = { firstNumber:1 };
+	const current = { ...state.tasks.t1, status:'done', assigneeId:'a2', goalPath, gitAttempt:{id:'attempt',commit:'abc',state:'queued'} };
+	const next = { ...state.tasks.t2, status:'pending', blockedBy:['t1'], goalPath };
+	const tasks = { t1:current, t2:next };
+	const projectState = { ...state, projects:{ p1:project }, tasks };
+	const plans = (type, ok) => planWakes(projectState, {event:{type,seq:8,payload:{taskId:'t1',ok,attemptId:'attempt',commit:'abc'}}});
+	assert.deepEqual(plans('task/accepted'),[]);
+	current.gitAttempt.state = 'integration_failed';
+	assert.deepEqual(plans('task/integration-settled',false),[]);
+	assert.equal(canDeliverWake(projectState,{taskId:'t2',memberId:'a2',reason:'task_assigned'}),false);
+	for (let i = 3; i <= 23; i++) tasks['t'+i] = {id:'t'+i,number:i,status:'done'};
+	const tool = createTeamTool({getState:() => projectState});
+	const active = () => tool.execute({action:'tasks'}, {agent:{id:'s2'},projectId:'p1'});
+	const result = await active();
+	assert.equal(result.total,2);
+	assert.equal(result.tasks.find(task=>task.id==='t1').gitIntegration.state,'integration_failed');
+	assert.equal(result.tasks.find(task=>task.id==='t2').blocked,true);
+	current.gitAttempt.state = 'integrated';
+	assert.deepEqual(plans('task/integration-settled',true).map(plan=>[plan.taskId,plan.reason]),[['t2','task_assigned']]);
+	assert.equal((await active()).total,1);
+	delete tasks.t2;
+	assert.deepEqual(plans('task/integration-settled',true).map(plan=>plan.reason),['wave_done']);
+});
+
 test('a QA member is preferred as the submitted reviewer', () => {
 	const qaState = {
 		...state,
@@ -477,6 +503,16 @@ test('a route change wakes the member and rebuilds the session, even when it fai
 	assert.equal(plans[0].memberId, 'a1');
 	assert.equal(plans[0].reason, 'route_changed');
 	assert.match(plans[0].prompt, /模型\/提供方已切换/);
+	assert.deepEqual(planWakes(failed, {
+		event:{type:'member/config-updated',seq:31,payload:{memberId:'a1',routeChanged:true,manualRetry:true}},
+	}), [], '重试按钮自己负责投递，不额外唤醒');
+	const idle = {...failed,tasks:{},members:{a1:{...failed.members.a1,routeSeq:33}}};
+	const resume = planWakes(idle, {event:{type:'member/config-updated',seq:33,
+		payload:{memberId:'a1',routeChanged:true}}}, {}, {resumeRequest:true});
+	assert.equal(resume.length,1);
+	assert.equal(canDeliverWake(idle,resume[0]),true);
+	idle.members.a1.routeSeq++;
+	assert.equal(canDeliverWake(idle,resume[0]),false);
 
 	// 非路由变更（例如只改编排预算）不唤醒：避免每次改配置都重建会话。
 	const quiet = planWakes(failed, {

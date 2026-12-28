@@ -106,11 +106,26 @@ test('the declared integration check runs on the merged candidate and a failure 
 	const before = await manager.branchHead(manager.integrationBranch);
 	await assert.rejects(() => manager.mergeIntoIntegration(snap.head, { taskNumber: 3, check: 'node -e "process.exit(3)"' }), error => {
 		assert.equal(error.code, 'E_INTEGRATION_CHECK');
-		assert.match(error.message, /合入检查未通过/);
+		assert.match(error.message, /合入检查未通过：检查命令退出码 3/);
+		assert.doesNotMatch(error.message, /process\.exit/);
 		return true;
 	});
 	assert.equal(await manager.branchHead(manager.integrationBranch), before);
 	assert.equal(git(manager.integrationWorktree(), 'status', '--porcelain').trim(), '', 'failed merged candidate was rolled back');
 	const ok = await manager.mergeIntoIntegration(snap.head, { taskNumber: 3, check: 'node -e "process.exit(0)"' });
 	assert.equal(ok.merged, true);
+});
+
+test('integration failures prefer nonempty stderr, fall back to bounded stdout and never echo the command', async t => {
+	const { root, manager } = fixture(t);
+	const fail = command => manager.runIntegrationCheck(root, `node -e "${command};process.exitCode=1" secret-argument`);
+	await assert.rejects(fail("console.error('  ');console.log('x'.repeat(1200)+'\\x1b[31mproblem here\\x1b[0m')"), error => {
+		assert.equal(error.code, 'E_INTEGRATION_CHECK');
+		assert.ok(error.message.endsWith('problem here'));
+		assert.equal(error.message.length, '合入检查未通过：'.length + 600);
+		assert.doesNotMatch(error.message, /secret-argument|\x1b/);
+		return true;
+	});
+	await assert.rejects(fail("console.log('unrelated');console.error('failed test')"), /合入检查未通过：failed test$/);
+	await assert.rejects(fail(''), /合入检查未通过：检查命令退出码 1，没有输出。$/);
 });

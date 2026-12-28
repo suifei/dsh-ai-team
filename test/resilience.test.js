@@ -5,10 +5,46 @@ import {
 	applyMemberConfigPatch,
 	buildAgentOptions,
 	DEFAULT_MEMBER_CONFIG,
+	MODEL_ALERT_DELAY_MS,
+	modelAlert,
 	normalizeMemberConfig,
 	validateMemberConfigPolicy,
 } from '../lib/domain/member-config.js';
 import { DomainError } from '../lib/domain/errors.js';
+
+test('model alerts measure one actual request, ignoring previous turns and superseded failures', () => {
+	const now = 3_000_000;
+	const member = {kind:'agent',status:'running',activatedAt:1,attempts:9,config:{provider:'p1',model:'m1'}};
+	assert.equal(MODEL_ALERT_DELAY_MS,60_000);
+	for (const start of [undefined,null,NaN,now+1,now-60_000]) assert.equal(modelAlert(member,start,now),null);
+	assert.deepEqual(modelAlert(member,now-60_001,now),{kind:'timeout',at:now-60_001});
+	const lastFailure = {at:now-100_000,category:'billing',provider:'p1',model:'m1'};
+	const failed = {...member,lastFailure};
+	assert.equal(modelAlert(failed,now-30_000,now),null);
+	assert.deepEqual(modelAlert(failed,now-70_000,now),{kind:'timeout',at:now-70_000});
+	for (const change of [{lastRecoveredAt:lastFailure.at},{lastRetryRequestedAt:now},{activatedAt:now},{routeStale:true},
+		{config:{provider:'p2',model:'m1'}},{config:{provider:'p1',model:'m2'}},{config:{},configUpdatedAt:now}]) {
+		assert.equal(modelAlert({...failed,...change},null,now),null);
+	}
+	for (const change of [{archived:true},{status:'archived'},{status:'retired'},{kind:'human'}]) {
+		assert.equal(modelAlert({...failed,...change},null,now),null);
+		assert.equal(modelAlert({...member,...change},now-65_000,now),null);
+	}
+	assert.equal(modelAlert(failed,null,now+600_000),null);
+	assert.equal(modelAlert({...failed,status:'failed'},null,now+600_000).kind,'quota');
+});
+
+test('model alert reasons use the host failure category and distinguish transport and timeout codes', () => {
+	const alert = failure => modelAlert({kind:'agent',status:'running',lastFailure:{at:10,...failure}},null,20);
+	for (const [error,kind] of [
+		[{status:401},'auth'],[{status:402},'quota'],[{status:429},'quota'],[{code:'ECONNRESET'},'network'],
+		[{code:'TRANSPORT'},'network'],[{code:'TIMEOUT'},'timeout'],[{code:'ETIMEDOUT'},'timeout'],
+		[{status:504},'timeout'],[{status:503},'unavailable'],[{status:404},'unavailable'],
+		[{message:'模型不可用'},'unavailable'],[{message:'余额不足'},'quota'],
+	]) assert.deepEqual(alert(classifyLlmFailure(error)),{kind,at:10});
+	for (const category of ['policy','context_overflow','session','unknown']) assert.equal(alert({category,message:'tool failed'}),null);
+	assert.equal(alert({category:'session',message:'session timeout'}),null);
+});
 
 test('classifies auth, billing, rate limit, network, model, context and policy failures', () => {
 	assert.equal(classifyLlmFailure({ status: 401 }).category, FAILURE_CATEGORY.AUTH);

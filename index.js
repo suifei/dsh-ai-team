@@ -45,7 +45,8 @@ import { ensureHostAgent } from './lib/runtime/host-agent.js';
 import { activationSpec } from './lib/runtime/activation-spec.js';
 import { repairArchivedHosts as repairHostSessions, repairOnce } from './lib/runtime/host-repair.js';
 import { classifyLlmFailure, memberAttemptLimit, nextRequestAttempt, retryDecision } from './lib/runtime/failure-policy.js';
-import { memberIdentity } from './lib/domain/member-profile.js';
+import { memberIdentity, unfinishedTasksFor } from './lib/domain/member-profile.js';
+import { sameModelRoute, modelAlert, MODEL_ALERT_DELAY_MS } from './lib/domain/member-config.js';
 import { blocksBlueprintTask, blueprintFingerprint, blueprintUseCases, buildTeamBlueprint, renderTeamBlueprint } from './lib/domain/team-blueprint.js';
 import { findSkill, findSkillText, loadSkillContext } from './lib/runtime/skill-loader.js';
 import { skillKindForMember } from './lib/runtime/core-skill.js';
@@ -143,6 +144,8 @@ export const Config = z.object({
 	diagLevel: z.union(['off', 'errors', 'full']).default('errors'),
 	maxConcurrentAgents: z.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER)
 		.description('项目并发上限。0 跟随 DSH，正整数限制每个项目同时运行的子智能体数，最高不超过宿主上限。').default(0).volatile(),
+	memoryStrategy: z.union(['auto','emergency','off'])
+		.description('内存保护（所有项目）。auto 按宿主堆上限自动暂缓新派发，emergency 仅在达到 85% 时暂缓，off 关闭保护，可能导致宿主内存不足。').default('auto').volatile(),
 	afterDeliveryReflection: z.union(['auto','on','off']).default('auto'),
 	// Passive display is local unless the operator explicitly enables model calls.
 	suggestionMode: z.union(['local','auto','manual']).default('local'),
@@ -568,7 +571,7 @@ export function apply(ctx, config = {}) {
 			const session = serviceOf(ctx, 'sessions')?.get?.(member.sessionId);
 			if (!session || disposed) return;
 			const titles = serviceOf(ctx, 'sessionTitle');
-			const persist = boot && member.config?.provider && member.config?.model && !modelSelectionLogged.has(member.sessionId);
+			const persist = boot && !member.routeStale && member.config?.provider && member.config?.model && !modelSelectionLogged.has(member.sessionId);
 			if (!persist) {
 				if (typeof titles?.rename !== 'function') return;
 				try {
@@ -579,7 +582,7 @@ export function apply(ctx, config = {}) {
 				const current = runtime.service.state.members?.[member.id];
 				if (current?.sessionId !== member.sessionId) return;
 				await titleMemberSession(runtime, current);
-				if (persist) persistModelSelection(current.sessionId, current.config, current.name);
+				if (persist && !current.routeStale) persistModelSelection(current.sessionId, current.config, current.name);
 			});
 		};
 		const attachMemberWorkspace = async (projectRuntime, sessionId) => {
@@ -617,6 +620,15 @@ export function apply(ctx, config = {}) {
 		// A restored member session has no live AgentOptions; without a recorded
 		// model/selection event its prompt renders with an unresolvable {{model}}.
 		const modelSelectionLogged = new Map();
+		const withModel = current => {
+			if (current.config?.provider && current.config?.model) return current;
+			const selection = serviceOf(ctx, 'agentDefaultModel')?.currentSelection?.();
+			const provider = selection?.provider || current.config?.provider;
+			const model = selection?.model || current.config?.model;
+			if (!provider || !model) return null;
+			return { ...current, config: { ...current.config, provider, model,
+				reasoningEffort: current.config?.reasoningEffort || selection?.reasoningEffort || null } };
+		};
 		const persistModelSelection = (sessionId, selection, label) => {
 			if (typeof sessionId !== 'string' || sessionId === '') return;
 			if (typeof selection?.provider !== 'string' || selection.provider === ''
@@ -757,6 +769,12 @@ export function apply(ctx, config = {}) {
 		// limits end the turn too: no backoff clock means an immediate retry just
 		// burns the budget against a throttled route.
 		const requestAttempts = new Map();
+		// 每个真实模型步骤最多一个提醒，只通知 UI，不轮询、不唤醒模型。
+		const waitingRequests = new Map();
+		function endRequest(id) {
+			clearTimeout(waitingRequests.get(id)?.timer);
+			waitingRequests.delete(id);
+		}
 		const handleRequestFailure = async (payload, next) => {
 			if (booted === null) return next();
 			const failureRuntime = runtimeForAgent(payload?.agent?.id);
@@ -811,6 +829,7 @@ export function apply(ctx, config = {}) {
 		const offRequestError = ctx.on?.('agent/request-error', handleRequestFailure, { prepend:true });
 		const offRequestFinish = ctx.on?.('agent/request-finish', (payload, next) => {
 			const reason = payload?.reason;
+			if (!reason?.failure || payload.signal?.aborted) endRequest(payload?.agent?.id);
 			if (!reason?.failure || payload.signal?.aborted || !['error', 'aborted'].includes(reason.kind)) return next();
 			return handleRequestFailure({ ...payload, provider:payload.config?.provider,
 				model:payload.config?.model, failure:reason.failure }, next);
@@ -848,7 +867,8 @@ export function apply(ctx, config = {}) {
 		// 成员投影一旦 session-bound 就永远是 running；补派若拿它判忙，就永远不派（#18：
 		// il2c 2997 次唤醒里 pmo_dispatch 为 0）。进程内状态，重启即清空——重启时本就没有回合在跑。
 		const turnsInFlight = new Map();
-		const heap = watchHeap({ diag, onChange(active) {
+		const memoryStrategy = () => config.memoryStrategy?.get?.() ?? config.memoryStrategy ?? 'auto';
+		const heap = watchHeap({ diag, strategy:memoryStrategy(), onChange(active) {
 			if (active) {
 				suggestForSession.clearCache();
 				for (const timer of intentTimers.values()) clearTimeout(timer);
@@ -1016,6 +1036,18 @@ export function apply(ctx, config = {}) {
 			const config=await next();
 			const id=payload?.agent?.id;
 			if (!id) return config;
+			// 首次请求可能早于 childId 绑定。仅在确认父会话归属本插件后开始计时。
+			const parentId = payload.agent?.session?.header?.parentSession;
+			const runtime = runtimeForAgent(id) ?? (parentId && [...(booted?.runtimes.values() ?? [])]
+				.find(r => r.service.state.hostSessionId === parentId));
+			if (runtime && !payload.signal?.aborted && !waitingRequests.has(id)) {
+				const since = Date.now();
+				const timer = setTimeout(() => {
+					if (!disposed && waitingRequests.get(id)?.since === since) broadcast(undefined, runtime);
+				}, MODEL_ALERT_DELAY_MS + 1);
+				timer.unref?.();
+				waitingRequests.set(id, { since, timer });
+			}
 			try { return progress.reviewRequest(payload,config,deliveryScope(id)); }
 			catch (error) { diag.append({ev:'delivery.review.limit.fail',message:error.message}); return config; }
 		});
@@ -1064,6 +1096,7 @@ export function apply(ctx, config = {}) {
 				try { teamDiscipline.observe(session, event); } catch { /* 观察失败不影响事件流 */ }
 				try { deferredWakes.observe(session, event); } catch { /* 观察失败不影响事件流 */ }
 				if (typeof session?.id === 'string') {
+					if (['assistant/message', 'tool/call', 'turn/end'].includes(event?.type)) endRequest(session.id);
 					if (event?.type === 'assistant/message' || event?.type === 'turn/end') requestAttempts.delete(session.id);
 					if (event?.type === 'turn/start') turnsInFlight.set(session.id, null);
 					else if (event?.type === 'turn/end') turnsInFlight.delete(session.id);
@@ -1185,12 +1218,9 @@ export function apply(ctx, config = {}) {
 			});
 		}
 		function requireRunning(runtime, human = false) {
-			if (heap.active || (!human && paused(runtime))) throw Object.assign(new Error('项目已暂停自动派发'), { code: 'E_PROJECT_PAUSED' });
+			if (!heap.checkBeforeStart() || (!human && paused(runtime))) throw Object.assign(new Error('项目已暂停自动派发'), { code: 'E_PROJECT_PAUSED' });
 		}
-		// 路由过期对账：账本重新折叠时，凡是「上次失败的路由 ≠ 当前配置」的成员
-		// 都会带上 routeStale（老数据无需迁移脚本），但那条标记只有**新配置事件**
-		// 才会触发唤醒计划，失败成员又被排除在自动唤醒之外。所以 boot 后补一次
-		// 强制重建，让升级本身就把卡住的成员救回来。
+		// 失败成员不会收到普通启动唤醒。恢复时沿用同一投递路径，优先保留会话。
 		function reconcileRoutes(runtime) {
 			if (paused(runtime)) { needsRouteRepair.add(runtime.id); return; }
 			needsRouteRepair.delete(runtime.id);
@@ -1202,13 +1232,17 @@ export function apply(ctx, config = {}) {
 				const runtimeUnavailable = isRuntimeUnavailableFailure(member);
 				if (member.routeStale !== true && runtimeUnavailable !== true) continue;
 				if (member.status === 'retired') continue;
-				// 只改过模型、还没开过会话的空闲成员没有旧路由要修复。首条消息自己激活，
-				// 避免重启时抢先发出一条与用户无关的重建指令。已有失败的成员照常恢复。
-				if (!member.sessionId && member.status === 'idle' && !member.lastFailure) continue;
-				// 一个成员一个会话：只有「路由过期」（Human 换了 provider/model，会话的路由在
-				// 创建时钉死）才新建会话。运行时不可用恢复后，已有会话原样复用——重新绑定同一
-				// 会话把成员拉回 running，之后照常经 subagents.sendMessage 投递（冷恢复归宿主）；
-				// 还没有会话的才首次创建。
+				// 空闲成员等到下一条实际消息再应用配置，不为换模型额外消耗一次请求。
+				if (turnsInFlight.has(member.sessionId) || (!runtimeUnavailable && !member.lastFailure &&
+					member.status !== 'failed' && unfinishedTasksFor(runtime.service.state, member.id).length === 0)) continue;
+				if (member.sessionId && member.routeStale && serviceOf(ctx,'subagents')?.selectModel) {
+					if (member.status === 'failed') {
+						void wakeFromResult(runtime, {event: {type:'member/config-updated', seq:member.routeSeq,
+							payload:{memberId:member.id,routeChanged:true}}}).catch(error =>
+							diag.append({ev:'member.route-reconcile.fail',projectId:runtime.id,memberId:member.id,message:error.message}));
+					}
+					continue;
+				}
 				const reuse = member.routeStale !== true && typeof member.sessionId === 'string' && member.sessionId !== '';
 				if (reuse) {
 					void runtime.service.bindMemberSession(
@@ -1250,9 +1284,31 @@ export function apply(ctx, config = {}) {
 		const wakeKeys = new Map();
 		const directRow = (runtime, plan) => memberMessages(runtime.ledger.events, plan.memberId)
 			.findLast(row => row.event.seq === plan.directSeq && row.event.projectId === runtime.id);
-		// 首次激活直接使用最新配置。已有会话的模型不可原地替换，排队中的消息也不能跟随换绑。
-		const directSessionChanged = (row, member) => !row || (member.sessionId && member.routeStale)
-			|| (row.binding && row.binding !== member.sessionId);
+		// 旧队列不能自动改投。换模后新发的消息带有新配置的序号，应当正常触发切换。
+		const directSessionChanged = (row, member) => !row || !member || (row.binding && row.binding !== member.sessionId)
+			|| (row.event.payload.sessionId && (row.event.payload.routeSeq ?? 0) !== (member.routeSeq ?? 0));
+		// DSH 的 selectModel 会对休眠会话做短时维护，落盘后才确认。不占用模型请求。
+		async function applyMemberRoute(runtime, parent, member) {
+			const { sessionId, routeSeq } = member;
+			const subagents = serviceOf(ctx, 'subagents');
+			if (!subagents?.selectModel) return;
+			const sessions = serviceOf(ctx, 'sessions');
+			const header = sessions?.get?.(sessionId)?.header ?? (await sessionReader.stat(sessionId))?.header;
+			if (!matchesMemberHeader(header, sessionId, parent.agent.id)) return;
+			await withMemberStart(memberStarts, 'metadata', async () => {
+				const current = runtime.service.state.members[member.id];
+				if (!canUseSession(runtime, parent, member) || !current?.routeStale || current.routeSeq !== routeSeq) return;
+				const config = withModel(current)?.config;
+				if (!config) throw Object.assign(new Error('没有可用的模型配置'), {code:'MODEL_UNAVAILABLE'});
+				const choice = {provider:config.provider, model:config.model,
+					...(config.reasoningEffort && {reasoningEffort:config.reasoningEffort})};
+				const selected = await subagents.selectModel(sessionId, choice, {kind:'ancestor', agent:parent.agent}, new AbortController().signal);
+				if (!sameModelRoute(selected, choice)) throw Object.assign(new Error('宿主未确认模型切换'), {code:'PERSISTENCE_UNCONFIRMED'});
+				modelSelectionLogged.set(sessionId, choice.provider + '/' + choice.model + (choice.reasoningEffort ? '#' + choice.reasoningEffort : ''));
+				await runtime.service.append({actor: {kind:'system'}}, 'member/model-applied', { memberId: member.id, sessionId, routeSeq });
+				diag.append({ev:'member.model.applied',projectId:runtime.id,memberId:member.id,sessionId,routeSeq});
+			});
+		}
 		// DSH 接收消息和账本写入是两个边界。回执落盘失败时只补回执，不能再发一次。
 		async function recordDirect(runtime, plan, error) {
 			plan.directReceipt ??= { ok: false, error, sessionId: directRow(runtime, plan)?.binding ?? null };
@@ -1337,7 +1393,11 @@ export function apply(ctx, config = {}) {
 			for (const host of hosts.values()) resampleCapacity(host.agent);
 			for (const client of sseClients) markConcurrency(client.projectId);
 		}
-		const offConcurrency = ctx.on?.('loader/volatile-update', refreshConcurrency);
+		const offConcurrency = ctx.on?.('loader/volatile-update', () => {
+			if (disposed) return;
+			heap.setStrategy(memoryStrategy());
+			refreshConcurrency();
+		});
 		// Loader events are scoped to the changed plugin. Host limit edits
 		// arrive separately through the public settings document event.
 		const offHostLimit = ctx.on?.('settings/document-updated', ns => {
@@ -1512,7 +1572,30 @@ export function apply(ctx, config = {}) {
 				&& ['member/message', 'stream/posted'].includes(result?.event?.type);
 			if (gateProject?.runState === 'stopped' && (result?.event?.type === 'team/startup' || result?.event?.type?.startsWith('pmo/'))) return;
 			const reflect = config.afterDeliveryReflection;
+			let resumeRequest = false;
+			const event = result.event;
+			if (event?.type === 'member/config-updated' && event.actor?.kind === 'human' && event.payload.switchNow && !whilePaused && !heap.active) {
+				const member = projectRuntime.service.state.members[event.payload.memberId];
+				const sessionId = member?.sessionId;
+				const pending = waitingRequests.get(sessionId);
+				const parent = hosts.get(projectRuntime.id);
+				const subagents = serviceOf(ctx, 'subagents');
+				// 只对用户点过的那一次等待生效。选择持久化后复核，不能打断后来的请求或工具。
+				if (pending && pending.since === event.payload.switchAt && member.routeSeq === event.seq &&
+					parent && subagents?.selectModel && subagents.interrupt && turnsInFlight.has(sessionId)) {
+					await applyMemberRoute(projectRuntime, parent, member);
+					const fresh = projectRuntime.service.state.members[member.id];
+					if (fresh?.routeSeq !== event.seq || fresh?.sessionId !== sessionId) return;
+					if (!fresh.routeStale && !paused(projectRuntime) && canUseSession(projectRuntime, parent, fresh) &&
+						waitingRequests.get(sessionId) === pending && turnsInFlight.has(sessionId)) {
+						subagents.interrupt(sessionId, {kind:'ancestor',agent:parent.agent});
+						resumeRequest = true;
+						diag.append({ev:'member.model.resume',projectId:projectRuntime.id,memberId:member.id,sessionId});
+					}
+				}
+			}
 			const plans = planWakes(projectRuntime.service.state, result, actor, {
+				resumeRequest,
 				projectId: projectRuntime.id, reflect: reflect === 'on' ? true : reflect === 'off' ? false : undefined,
 			});
 			if (human && result.event.type === 'stream/posted' && !plans.some(plan => plan.reason === 'human_message')) {
@@ -1688,11 +1771,6 @@ export function apply(ctx, config = {}) {
 					// activate them first; otherwise the first Human message is
 					// silently dropped in a fresh Project.
 					let messageId = null;
-					// 路由过期（成员 provider/model 改过）：已存活会话的 provider 是创建时
-					// 固定的，直接唤醒只会继续用旧路由——实机表现就是「模型换成 Qwen，
-					// provider 还是 deepseek-official，一直报缺 DEEPSEEK_API_KEY」。
-					// 重建一次会话，让新配置真正生效；上下文由 wakePrompt 带上。
-					const routeStale = !!member.sessionId && member.routeStale === true;
 					// A pre-existing session is still the previous attempt's terminal
 					// directory. It cannot be chdir'd, so this attempt opens its own
 					// session inside the allocated worktree.
@@ -1706,12 +1784,21 @@ export function apply(ctx, config = {}) {
 					};
 					const reviewRelocate = Boolean(reviewCheckout && !sameSessionCwd(reviewCheckout.path));
 					const gitRelocate = Boolean(gitAttempt && member.sessionId !== gitAttempt.sessionId) || reviewRelocate;
-					if (routeStale) {
-						diag?.append({ ev: 'wake.route-stale', projectId: projectRuntime.id, memberId: plan.memberId, reason: plan.reason });
+					// 正在运行的回合继续用原模型。下一次投递先让宿主在原会话切换，旧宿主才重建。
+					if (member.routeStale && member.sessionId && !gitRelocate && !turnsInFlight.has(member.sessionId)) {
+						await applyMemberRoute(projectRuntime, parentInfo, member);
+						member = projectRuntime.service.state.members[plan.memberId];
 					}
 					if (plan.directSeq && directSessionChanged(directRow(projectRuntime, plan), member)) {
 						return recordDirect(projectRuntime, plan, 'E_SESSION_CHANGED');
 					}
+					const routeStale = !!member.sessionId && member.routeStale === true;
+					if ((routeStale || plan.reason === 'route_changed') && turnsInFlight.has(member.sessionId)) {
+						wakeKeys.delete(plan.key);
+						deferredWakes.defer({ kind:'stale-tree', sessionId:member.sessionId, projectId:projectRuntime.id, memberId:member.id, plan, retry });
+						return;
+					}
+					if (routeStale) diag?.append({ ev: 'wake.route-stale', projectId: projectRuntime.id, memberId: plan.memberId, reason: plan.reason });
 					let sendToSession = true;
 					if (member.sessionId === undefined || member.sessionId === null || routeStale || gitRelocate) {
 						const activationKey = `${projectRuntime.id}:${member.id}`;
@@ -1729,7 +1816,8 @@ export function apply(ctx, config = {}) {
 									...(Array.isArray(plan.attachments) ? { attachments: plan.attachments } : {}),
 								},
 							}, projectRuntime, beforeDelivery, inOrder, plan.taskId,
-								() => canDeliverWake(projectRuntime.service.state, plan), reviewCheckout?.path ?? ''))();
+								() => canDeliverWake(projectRuntime.service.state, plan) && (!plan.directSeq ||
+									!directSessionChanged(directRow(projectRuntime, plan), projectRuntime.service.state.members[plan.memberId])), reviewCheckout?.path ?? ''))();
 							activationTasks.set(activationKey, activation);
 							activation.finally(() => activationTasks.delete(activationKey)).catch(() => {});
 						}
@@ -1753,8 +1841,9 @@ export function apply(ctx, config = {}) {
 						const stillNeeded = () => {
 							const state = projectRuntime.service.state;
 							return canUseSession(projectRuntime, parentInfo, member) && canDeliverWake(state, plan)
-								&& (!plan.directSeq || (validMemberSession(state, member) && directRow(projectRuntime, plan)?.binding === member.sessionId &&
-									state.projects[projectRuntime.id]?.status !== 'archived' && !state.members[member.id]?.routeStale));
+								&& !state.members[member.id]?.routeStale
+								&& (!plan.directSeq || (validMemberSession(state, member) && !directSessionChanged(directRow(projectRuntime, plan), state.members[member.id]) &&
+									state.projects[projectRuntime.id]?.status !== 'archived'));
 						};
 						// 共用验收人可能在本次协同激活或冷恢复排队期间已验完其它卡。
 						if (!stillNeeded()) {
@@ -2979,7 +3068,7 @@ export function apply(ctx, config = {}) {
 		};
 		const heapBusy = { code: 'E_PROJECT_PAUSED', message: 'DSH 内存紧张，已暂停创建成员会话。请等内存恢复后重试。' };
 		const activateMember = async (body, projectRuntime, beforeDelivery, inOrder, taskId, stillNeeded, workspaceOverride = '') => {
-			if (heap.active) return { error: heapBusy, status: 409 };
+			if (!heap.checkBeforeStart()) return { error: heapBusy, status: 409 };
 			const project = projectRuntime.service.state.projects?.[projectRuntime.id];
 			if (project?.blueprint && !blueprintGuardReady) return { error: { code: 'E_RUNTIME_UNAVAILABLE', message: '宿主未注册首发试跑工具门禁' }, status: 503 };
 			const member = projectRuntime.service.state.members?.[body.payload?.memberId];
@@ -3023,14 +3112,6 @@ export function apply(ctx, config = {}) {
 			}
 			let capacityRoot, releaseStart, started = false;
 			try {
-				const withModel = current => {
-					if (current.config?.provider && current.config?.model) return current;
-					const selection = serviceOf(ctx, 'agentDefaultModel')?.currentSelection?.();
-					const provider = selection?.provider || current.config?.provider;
-					const model = selection?.model || current.config?.model;
-					if (!provider || !model) return null;
-					return { ...current, config: { ...current.config, provider, model } };
-				};
 				const noModel = { error: { code: 'E_RUNTIME_UNAVAILABLE', message: 'no member or default provider/model is configured' }, status: 503 };
 				let activationMember = withModel(member);
 				if (!activationMember) return noModel;
@@ -3077,7 +3158,7 @@ export function apply(ctx, config = {}) {
 				const recheck = () => {
 					if (stillNeeded?.() === false) return {skipped:true};
 					beforeDelivery?.(projectRuntime);
-					if (heap.active) return { error: heapBusy, status: 409 };
+					if (!heap.checkBeforeStart()) return { error: heapBusy, status: 409 };
 					const current = projectRuntime.service.state.members?.[member.id];
 					if (!current || current.status === 'retired') return { error: { code: 'E_INVALID_STATE', message: 'member is retired' }, status: 409 };
 					if (hosts.get(projectRuntime.id) !== parentInfo || current.sessionId !== member.sessionId
@@ -3170,11 +3251,11 @@ export function apply(ctx, config = {}) {
 		};
 		let attachRuntime = null;
 		const currentRuntime = () => projectRuntime(booted?.activeProjectId) ?? booted?.runtime ?? null;
-		const snapshot = (runtime = currentRuntime()) => ({
+		// 工作台收到通知会重新读取 bootstrap。只有订阅完整快照的外部客户端才需要看板正文。
+		const snapshot = (runtime, compact) => ({
 			rev: runtime?.ledger?.head?.seq ?? 0,
 			generatedAt: Date.now(),
-			board: runtime?.service?.board(runtime.id),
-			quadrants: runtime?.service?.quadrants(runtime.id),
+			...(!compact && {board: runtime.service.board(runtime.id), quadrants: runtime.service.quadrants(runtime.id)}),
 		});
 		// #166: a fresh project accepts chat before it has a cwd. Park the existing
 		// durable queue until setup completes instead of waiting for a 10-minute retry.
@@ -3326,13 +3407,7 @@ export function apply(ctx, config = {}) {
 		}).catch(() => {});
 		const broadcastNow = (event, runtime = currentRuntime()) => {
 			if (runtime === null || runtime === undefined) return;
-			const payload = {
-				...snapshot(runtime),
-				projectId: runtime.id,
-				type: 'change',
-				event: event === undefined ? null : { id: event.id, type: event.type, seq: event.seq },
-			};
-			const frame = `event: change\ndata: ${JSON.stringify(payload)}\n\n`;
+			const frames = {};
 			for (const client of sseClients) {
 				if (client.projectId !== runtime.id) continue;
 				if (client.res.writableEnded || client.res.destroyed) {
@@ -3340,7 +3415,11 @@ export function apply(ctx, config = {}) {
 					continue;
 				}
 				try {
-					client.res.write(frame);
+					frames[client.compact] ??= `event: change\ndata: ${JSON.stringify({
+						...snapshot(runtime, client.compact), projectId: runtime.id, type: 'change',
+						event: event === undefined ? null : { id: event.id, type: event.type, seq: event.seq },
+					})}\n\n`;
+					client.res.write(frames[client.compact]);
 				} catch {
 					memberStarts.disconnect(client);
 				}
@@ -4107,6 +4186,7 @@ export function apply(ctx, config = {}) {
 							plugin: name,
 							version: VERSION,
 							heapPressure: heap.active,
+							memoryStrategy: heap.strategy,
 							projectId: booted.activeProjectId,
 							activeProjectId: booted.activeProjectId,
 							ledger: { events: booted.ledger.headSeq, head },
@@ -4220,6 +4300,13 @@ export function apply(ctx, config = {}) {
 						// service 的严格校验报错（保留审计修复，不再静默返回空壳）。
 						const servedProjectId = servedProjects(bootstrapRuntime)[0] ?? bootstrapRuntime.id;
 						const bootstrap = bootstrapRuntime.service.bootstrap(requested === null ? servedProjectId : bootstrapRuntime.id);
+						if (!bootstrap.project?.archived && bootstrap.project?.runState !== 'stopped') {
+							for (const agent of bootstrap.agents) {
+								const member = bootstrapRuntime.service.state.members[agent.id];
+								const alert = modelAlert(member, waitingRequests.get(member?.sessionId)?.since, Date.now());
+								if (alert) agent.modelAlert = alert;
+							}
+						}
 						const queue = deferredWakes.streamQueue(bootstrapRuntime.id);
 						for (const entry of bootstrap.stream) {
 							if (entry.delivery || !queue.has(entry.seq)) continue;
@@ -4252,6 +4339,7 @@ export function apply(ctx, config = {}) {
 							collaboration: bootstrapRuntime.collaboration,
 							concurrency: concurrencySnapshot(bootstrapRuntime),
 							heapPressure: heap.active,
+							memoryStrategy: heap.strategy,
 							gitMode,
 							// 新建项目对话框的默认「工作目录」：初装默认项目也用它，避免
 							// 建出一个没有工作目录的项目（成员只能在插件数据目录里跑）。
@@ -4277,6 +4365,7 @@ export function apply(ctx, config = {}) {
 										compactHandoff: booted.runtimes.get(project.id)?.service.state.projects[project.id]?.compactHandoff === true,
 										runState: active?.runState ?? 'running',
 										integrationCheck: active?.integrationCheck ?? '',
+										autoReview: active?.autoReview ?? false,
 										archived: project.archived === true,
 										active: project.id === booted.activeProjectId,
 									};
@@ -4301,8 +4390,9 @@ export function apply(ctx, config = {}) {
 							connection: 'keep-alive',
 							'x-accel-buffering': 'no',
 						});
-						res.write(`event: ready\ndata: ${JSON.stringify({ ...snapshot(runtime), type: 'ready' })}\n\n`);
-						const client = { res, projectId, frames: url.searchParams.get('frames') === '1' };
+						const compact = url.searchParams.get('compact') === '1';
+						res.write(`event: ready\ndata: ${JSON.stringify({ ...snapshot(runtime, compact), type: 'ready' })}\n\n`);
+						const client = { res, projectId, frames: url.searchParams.get('frames') === '1', compact };
 						sseClients.add(client);
 						sendConcurrency(client, JSON.stringify(concurrencySnapshot(runtime)));
 						const cleanup = () => memberStarts.disconnect(client);
@@ -4672,6 +4762,7 @@ export function apply(ctx, config = {}) {
 			// session-controller graph half-disposed and broke plugin toggles.
 			disposed = true;
 			for (const timer of concurrencyFrames.values()) clearTimeout(timer);
+			for (const id of waitingRequests.keys()) endRequest(id);
 			concurrencyFrames.clear();
 			memberStarts.dispose();
 			try { avatarLib.dispose(); } catch { /* already disposed */ }

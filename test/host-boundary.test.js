@@ -84,6 +84,36 @@ async function withHome(fn) {
 	}
 }
 
+test('调整内存保护立即重判，释放内存队列不会启动人手动暂停的项目', async t => {
+	let strategy = 'auto';
+	const mib = 1024*1024;
+	t.mock.method(v8,'getHeapStatistics',()=>({used_heap_size:900*mib,heap_size_limit:1100*mib}));
+	await withHome(async () => {
+		const host = makeCtx();
+		let update;
+		host.ctx.on = (event, listener) => {
+			if (event === 'loader/volatile-update') update = listener;
+			return () => {};
+		};
+		apply(host.ctx,{diagLevel:'off',memoryStrategy:{get:()=>strategy}});
+		const read = async () => (await call(host.routes[0],'GET','/ai-team/api/bootstrap')).body;
+		try {
+			const before = await read();
+			assert.equal(before.heapPressure,true);
+			const stopped = await call(host.routes[0],'POST','/ai-team/api/projects/'+before.project.id+'/commands',
+				{type:'project.runState',payload:{runState:'stopped'}});
+			assert.equal(stopped.status,200);
+			for (const value of ['emergency','auto','off','auto']) {
+				strategy=value;
+				update([['memoryStrategy']]);
+				const state=await read();
+				assert.equal(state.heapPressure,value==='auto');
+				assert.equal(state.project.runState,'stopped');
+			}
+		} finally { await host.dispose(); }
+	});
+});
+
 test('启动时内存紧张，在创建会话或释放旧会话前拒绝激活和重建', async t => {
 	t.mock.method(v8,'getHeapStatistics',()=>({used_heap_size:90,heap_size_limit:100}));
 	await withHome(async () => {

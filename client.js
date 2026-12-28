@@ -84,7 +84,13 @@ window.__ModuleLoader__.load({
 			slotsTitle:'并发与排队', slotsRunning:'并发', slotsAvailable:'可用', slotsQueued:'排队', slotsUnknown:'未知',
 			slotsLimit:'生效上限', slotsHost:'宿主上限', slotsConfigured:'插件设置', slotsFollow:'跟随宿主',
 			slotsLive:'按当前项目的子智能体统计，包含主理人和验收人', slotsRecorded:'按宿主提供的上限统计', slotsDefault:'宿主未返回实时数据',
-			slotsManual:'自定义上限', slotsApply:'应用到所有项目', slotsSaved:'并发设置已保存', slotsFailed:'未保存，请核对 DSH 插件设置后重试。',
+			slotsManual:'自定义上限', slotsApply:'应用到所有项目', slotsSaved:'设置已保存，已应用到此 DSH 的所有项目。', slotsFailed:'未保存，请核对 DSH 插件设置后重试。',
+			memorySettings:'调整策略', memoryTitle:'内存保护', memoryScope:'影响同一 DSH 下的所有项目。',
+			memoryAuto:'自动（默认）',memoryEmergency:'仅紧急时',memoryOff:'关闭',
+			memoryAutoHint:'根据宿主可用的内存自动调整暂停和恢复时机。',
+			memoryEmergencyHint:'DSH 堆内存使用率达到 85% 时暂缓派发和生成建议，回落至 70% 或以下时恢复。',
+			memoryOffHint:'内存紧张时也继续派发和生成建议，DSH 可能崩溃。',
+			memoryReadOnly:'当前无法在工作台修改设置，请前往 DSH 的文渊阁插件设置。',
 			slotsHelp:'每个项目单独计数，最高不超过 DSH 上限。调低时已运行的成员会继续工作。', slotsExcess:'高于宿主上限，当前最多可同时运行 {n} 个。',
 			slotsEmpty:'暂无排队成员', slotsCapacity:'等待空闲名额', slotsInbox:'等待投递', slotsTree:'等待旧会话释放', slotsStarting:'正在启动',
 			reviewLoad:'待验收', reviewAssigned:'已分配', reviewWaiting:'等待验收人', reviewPeople:'验收人 {n} 位', slotsMemberQueue:'排队成员',
@@ -339,7 +345,9 @@ window.__ModuleLoader__.load({
 			memberRecoveryAction: '处理 {name} 的失败：切换模型或重试任务',
 			memberRecoveryTitle: '成员暂时不可用',
 			memberRecoveryReason: '失败原因：{reason}',
-			memberRecoveryHint: '可切换到可用模型后保存，或点「重试任务」让成员继续未完成的工作。',
+			memberRecoveryHint: '直接重试可沿用当前设置。换模型后点「保存模型并重试任务」，下一轮就会使用新模型。',
+			memberModelChange: '当前设置 {before} → 下一轮 {after}',
+			memberConfigConflict: '成员设置已变化，请重新打开成员资料核对后再试。',
 			memberLimit: '消息长度不能超过 16,000 个字符。', memberSettings: '成员管理',
 			memberDelivery_queued: '等待投递', memberDelivery_delivered: '已送达', memberDelivery_failed: '未送达，请检查成员状态后重发',
 			agentChatUnavailable: '宿主没有可用的 Session 打开能力。',
@@ -356,6 +364,9 @@ window.__ModuleLoader__.load({
 			teamPulseStarting: '正在处理请求，有新任务时会显示在这里。',
 			memberShortcuts:'当前协作', memberAll:'{n} 人', memberOpenWork:'在手 {n} 项', memberSearch:'搜索成员姓名或职责', memberEmpty:'没有匹配的成员',
 			memberFilterLabel:'成员显示范围', memberFilterAll:'全部', memberFilterWorking:'工作中', memberNoWorking:'暂无正在工作的成员',
+			switchModels:'换模型', modelTimeout:'等待模型响应超时', modelAlertOthers:'{name} 等 {n} 位成员',
+			modelQuota:'配额不足或请求被限流', modelUnavailable:'模型服务不可用',
+			switchModelNote:'已选中本项目受影响的成员。只停止仍在等待的模型请求，保留已完成操作，不打断正在运行的工具。其他成员下一轮切换。',
 			newProject: '新建项目',
 			addAgent: '添加成员',
 			newProjectTitle: '新建项目',
@@ -408,6 +419,7 @@ window.__ModuleLoader__.load({
 			flowPrevious: '前一页', flowNext: '后一页', flowCurrent: '定位当前步骤',
 			goalAdvice: 'PMO 下一步建议',
 			goalBlocked: '阻塞', goal_decision: '等你决定', goal_dependency: '等待前置任务 #', goal_failure: '成员运行失败',
+			goal_integration: '合入失败', goal_integrating: '等待合入',
 			goal_changes: '退回修改', goal_humanQa: '等你验收', goalUpdated: '目标更新',
 			workspace: '工作目录',
 			workspaceUnset: '这个项目还没有工作目录',
@@ -443,9 +455,14 @@ window.__ModuleLoader__.load({
 			compactHint: '接手任务时，成员先看上一步的验收结论和证据索引，按需查原文。关闭后恢复常规交接。',
 			compactEnable: '多人接力、资料较多时开启。成员先看上一步的验收结论和证据索引，需要时再查原文。',
 			gitCheckLabel: '设置 Git 合入检查',
-			gitCheckHint: '合入团队集成分支前运行的命令。命令在该集成分支的独立检出里执行；没有设置时不会启用工作树并行。',
+			gitCheckHint: '设置合入前运行的测试或构建命令。本机普通项目首次设置会启用自动验收，手动关闭后改命令不会重新开启。',
+			gitAutoReview: 'Git 自动验收',
+			gitAutoReviewHint: '只影响新分配的独立工作树。开启后，独立验收和合入检查都通过才合入本地，不推送远端。保留自定义检查，未设置时只检查空白错误，请另设项目测试。关闭后由你验收。不可逆操作、天网 PR 仍需确认。',
+			gitAutoOn: 'Git 自动验收已开启。新分配的工作树通过独立验收和合入检查后会合入本地。',
+			gitAutoOff: 'Git 自动验收已关闭。新分配的工作树由你验收，已有任务的验收方式不变。',
+			gitManualHint: '这张任务创建工作树时选择了人工验收。请核对交付证据后通过或退回，通过后还会执行合入检查。',
 			gitCheckPrompt: '填入合入检查命令（在团队集成分支的独立检出里运行）',
-			gitCheckSaved: '已保存合入检查。项目就绪后，新任务会自动进入 Git 独立工作树模式。',
+			gitCheckSaved: '已更新合入检查。',
 			gitModeReady: 'Git 并行：已就绪',
 			gitAutoCommit: '独立工作树 · 交单时自动保存为本地提交，无需手动提交或推送。',
 			gitSubmitted: '交付版本 {commit} · 复验以此版本为准。',
@@ -659,6 +676,7 @@ window.__ModuleLoader__.load({
 			addSkill: '加技能',
 			retry: '重试',
 			retryTask: '重试任务',
+			retryWithModel: '保存模型并重试任务',
 			retried: '已重试并重新激活。',
 			save: '保存',
 			saving: '保存中…',
@@ -673,7 +691,7 @@ window.__ModuleLoader__.load({
 			talentPoolCount: '人才库 {n}',
 			talentPool: '人才库',
 			recruit: '重新招募',
-			profileSaved: '成员资料已保存，下一次唤醒生效。',
+			profileSaved: '成员资料已保存，下一轮使用新设置。',
 			profileDistilled: '已重新蒸馏并记录新版本。',
 			discussSent: '消息已保存，投递状态见消息旁。',
 			submittedRefreshFailed: '已提交，暂时无法刷新工作区。请稍后刷新，无需重复发送。',
@@ -844,7 +862,13 @@ window.__ModuleLoader__.load({
 			slotsTitle:'Concurrency and queue', slotsRunning:'Running', slotsAvailable:'Free', slotsQueued:'Queued', slotsUnknown:'Unknown',
 			slotsLimit:'Effective limit', slotsHost:'Host limit', slotsConfigured:'Plugin setting', slotsFollow:'Follow host',
 			slotsLive:'Includes all active child agents in this project, including leads and reviewers', slotsRecorded:'Based on the host limit', slotsDefault:'No live host data',
-			slotsManual:'Custom limit', slotsApply:'Apply to all projects', slotsSaved:'Concurrency setting saved', slotsFailed:'Could not save. Check the DSH plugin settings and retry.',
+			slotsManual:'Custom limit', slotsApply:'Apply to all projects', slotsSaved:'Settings saved for all projects in this DSH instance.', slotsFailed:'Could not save. Check the DSH plugin settings and retry.',
+			memorySettings:'Adjust policy', memoryTitle:'Memory protection', memoryScope:'Applies to all projects in this DSH instance.',
+			memoryAuto:'Auto (default)',memoryEmergency:'Emergency only',memoryOff:'Off',
+			memoryAutoHint:'Adjust when to pause and resume based on the memory available to the host.',
+			memoryEmergencyHint:'Pause dispatch and suggestions at 85% DSH heap usage. Resume at 70% or below.',
+			memoryOffHint:'Dispatch and suggestions continue even under memory pressure. DSH may crash.',
+			memoryReadOnly:'These settings are read-only here. Open the plugin settings in DSH to make changes.',
 			slotsHelp:'Each project has its own slots, capped by DSH. Lowering the limit keeps active agents running.', slotsExcess:'Above the host limit. At most {n} can run at once.',
 			slotsEmpty:'No members queued', slotsCapacity:'Waiting for a slot', slotsInbox:'Waiting for delivery', slotsTree:'Waiting for the previous session to end', slotsStarting:'Starting',
 			reviewLoad:'Awaiting review', reviewAssigned:'Assigned', reviewWaiting:'Waiting for a reviewer', reviewPeople:'Reviewers assigned: {n}', slotsMemberQueue:'Members queued',
@@ -1099,7 +1123,9 @@ window.__ModuleLoader__.load({
 			memberRecoveryAction: 'Resolve {name} failure: switch model or retry tasks',
 			memberRecoveryTitle: 'Member temporarily unavailable',
 			memberRecoveryReason: 'Failure reason: {reason}',
-			memberRecoveryHint: 'Switch to an available model and save, or retry tasks so the member can continue unfinished work.',
+			memberRecoveryHint: 'Retry with the current settings, or choose a different model and select “Save model and retry tasks” to use it on the next turn.',
+			memberModelChange: 'Current setting {before} → Next turn {after}',
+			memberConfigConflict: 'Member settings changed. Reopen the profile and check the settings before trying again.',
 			memberLimit: 'Messages cannot exceed 16,000 characters.', memberSettings: 'Manage member',
 			memberDelivery_queued: 'Queued', memberDelivery_delivered: 'Delivered', memberDelivery_failed: 'Not delivered. Check member status before resending.',
 			agentChatUnavailable: 'This host cannot open a Session.',
@@ -1116,6 +1142,9 @@ window.__ModuleLoader__.load({
 			teamPulseStarting: 'Work is in progress. New tasks will appear here.',
 			memberShortcuts:'Team members', memberAll:'{n} members', memberOpenWork:'{n} open', memberSearch:'Search by name or role', memberEmpty:'No matching members',
 			memberFilterLabel:'Member list filter', memberFilterAll:'All', memberFilterWorking:'Working', memberNoWorking:'No members working now',
+			switchModels:'Switch model', modelTimeout:'Timed out waiting for a model response', modelAlertOthers:'{n} members including {name}',
+			modelQuota:'Quota or rate limit reached', modelUnavailable:'Model service unavailable',
+			switchModelNote:'Affected members of this project are selected. Only pending model requests stop. Tools keep running and completed work is preserved. Other members switch next turn.',
 			newProject: 'New project',
 			addAgent: 'Add member',
 			newProjectTitle: 'New project',
@@ -1168,6 +1197,7 @@ window.__ModuleLoader__.load({
 			flowPrevious: 'Previous', flowNext: 'Next', flowCurrent: 'Current step',
 			goalAdvice: 'PMO recommendation',
 			goalBlocked: 'Blocked', goal_decision: 'Decision needed', goal_dependency: 'Waiting for task #', goal_failure: 'Member failed',
+			goal_integration: 'Merge failed', goal_integrating: 'Waiting for merge',
 			goal_changes: 'Changes requested', goal_humanQa: 'Your review needed', goalUpdated: 'Goals updated',
 			workspace: 'Workspace',
 			workspaceUnset: 'This Project has no workspace yet',
@@ -1203,9 +1233,14 @@ window.__ModuleLoader__.load({
 			compactHint: 'Members start with acceptance notes and evidence links, then consult the originals as needed. Turn off for standard handoffs.',
 			compactEnable: 'Turn on for long task chains. Members start with acceptance notes and evidence links and can still read the originals.',
 			gitCheckLabel: 'Set Git integration check',
-			gitCheckHint: 'Command run in a clean team-integration checkout before a Task is merged. Git worktree parallelism stays off until this is set.',
+			gitCheckHint: 'Set a test or build command to run before merging. The first command enables auto-review for local projects unless you explicitly turned it off.',
+			gitAutoReview: 'Git auto-review',
+			gitAutoReviewHint: 'Applies to newly assigned worktrees. When enabled, both independent review and integration checks must pass before a local merge. Nothing is pushed. Custom checks are preserved. Without one, only whitespace is checked, so add your project tests. Turn off to review yourself. Irreversible actions and Skynet PRs still need approval.',
+			gitAutoOn: 'Git auto-review enabled. New worktrees merge locally after independent review and integration checks pass.',
+			gitAutoOff: 'Git auto-review disabled. You review newly assigned worktrees. Existing tasks keep their review settings.',
+			gitManualHint: 'This worktree was assigned with manual review. Check the evidence, then approve or request changes. Integration checks still run after approval.',
 			gitCheckPrompt: 'Enter the integration check command (runs in the team integration checkout)',
-			gitCheckSaved: 'Integration check saved. Once the project is ready, new Tasks will automatically use isolated Git worktrees.',
+			gitCheckSaved: 'Integration check updated.',
 			gitModeReady: 'Git parallel: ready',
 			gitAutoCommit: 'Isolated worktree · Submission automatically records a local commit. No manual push required.',
 			gitSubmitted: 'Submitted revision {commit} · Review this version.',
@@ -1419,6 +1454,7 @@ window.__ModuleLoader__.load({
 			addSkill: 'Add skill',
 			retry: 'Retry',
 			retryTask: 'Retry tasks',
+			retryWithModel: 'Save model and retry tasks',
 			retried: 'Retried and re-activated.',
 			save: 'Save',
 			saving: 'Saving…',
@@ -1433,7 +1469,7 @@ window.__ModuleLoader__.load({
 			talentPoolCount: 'Talent pool {n}',
 			talentPool: 'Talent pool',
 			recruit: 'Recruit',
-			profileSaved: 'Profile saved; effective on the next wake.',
+			profileSaved: 'Profile saved. New settings take effect on the next turn.',
 			profileDistilled: 'Re-distilled and recorded as a new version.',
 			discussSent: 'Message saved. See its delivery status in the conversation.',
 			submittedRefreshFailed: 'Submitted, but the workspace could not refresh. Refresh later without resending.',
@@ -1710,8 +1746,8 @@ window.__ModuleLoader__.load({
 		const memberOfTask = (task, id) => id && taskMembers(task).includes(id);
 		const reviewBucket = task => task.status !== 'pending_acceptance' ? null : task.needsHumanQa ? 'stHumanQa'
 			: task.reviewTargetId ? 'reviewAssigned' : task.reviewQueued ? 'reviewWaiting' : null;
-	const canAddQaFor = task => task.qaRequired && !task.blueprintRun && !task.irreversible &&
-		['reviewWaiting','stHumanQa'].includes(reviewBucket(task));
+		const canAddQaFor = task => task.qaRequired && !task.blueprintRun && !task.irreversible && !task.manualReview &&
+			['reviewWaiting','stHumanQa'].includes(reviewBucket(task));
 		function nextQa(agents) {
 			const ids=new Set(agents.map(agent=>agent.id));
 			const names=new Set(agents.map(agent=>String(agent.name ?? '').trim().toUpperCase()));
@@ -2312,6 +2348,11 @@ window.__ModuleLoader__.load({
 			.at-review-load [role=alert] { color:var(--dsw-alias-state-error-primary); overflow-wrap:anywhere; }
 			.at-limitform { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-block:10px; padding:12px; border:1px solid var(--dsw-alias-border-l2); border-radius:var(--dsw-radius-md); }
 			.at-limitform .at-mode button { padding:6px 9px; font-size:12px; }
+			.at-limitform .at-memory-setting { flex:1 0 100%; min-width:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; }
+			.at-limitform .at-memory-setting .at-mode { flex-wrap:wrap; }
+			.at-limitform .at-memory-warning { color:var(--dsw-alias-state-warn-label); }
+			.at-banner.at-memory-pause { display:flex; align-items:center; gap:8px; }
+			.at-memory-pause .at-btn { flex:none; margin-inline-start:auto; }
 			.at-limitform input { width:6em; min-height:30px; padding:4px 6px; }
 			.at-limitform > .at-btn { margin-inline-start:auto; }
 			.at-limitform small { flex-basis:100%; font-size:12px; line-height:1.5; color:var(--dsw-alias-label-secondary); }
@@ -2459,6 +2500,9 @@ window.__ModuleLoader__.load({
 			.at-noteclose:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 			.at-banner { flex: 0 0 auto; margin: 8px 18px 0; padding: 6px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }
 			.at-banner b { color: var(--dsw-alias-state-warn-label); font-weight: 500; }
+			.at-banner.at-model-alert { display:flex; align-items:center; gap:8px; background:var(--dsw-alias-state-warn-tertiary,var(--dsw-alias-bg-layer-2)); }
+			.at-model-alert > svg { color:var(--dsw-alias-state-warn-label); flex:none; }
+			.at-model-alert .at-btn { flex:none; }
 			.at-stream { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 18px 8px; scrollbar-width: thin; scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent; }
 			.at-streaminner { width: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 			.at-streamjumpanchor { position: relative; height: 0; }
@@ -3475,7 +3519,11 @@ window.__ModuleLoader__.load({
 			return h('svg', common, h('circle', { cx: 6, cy: 6, r: 4.2, fill: 'currentColor', stroke: 'none' }));
 		}
 
-		function StatusPill({ t, status, size, needsHumanQa }) {
+		function StatusPill({ t, status, size, needsHumanQa, gitIntegration }) {
+			if (status === 'done' && gitIntegration && gitIntegration.state !== 'integrated') {
+				const failed = gitIntegration.state === 'integration_failed';
+				return h(Tag, {tone:failed ? 'danger' : 'warning'},t(failed ? 'goal_integration' : 'goal_integrating'));
+			}
 			const meta = statusMeta(status);
 			const label = t(needsHumanQa ? 'stHumanQa' : meta.label);
 			return h('span', { className: cx('at-pill', 'at-tone-' + meta.tone, size === 'md' && 'at-pill-md'), 'aria-label': label, title: label },
@@ -3602,7 +3650,7 @@ window.__ModuleLoader__.load({
 			h('div', { className: 'at-cardtop' },
 				fromDiscussion ? h('span', { className: 'at-origin', title: t('fromDiscussion'), 'aria-hidden': 'true' }, h(Ico, { name: 'reply', size: 12 })) : null,
 				h('span', { className: 'at-num' }, 'Task #' + no),
-				h(StatusPill, { t, status: card.status, needsHumanQa: card.needsHumanQa }),
+				h(StatusPill, { t, status: card.status, needsHumanQa: card.needsHumanQa, gitIntegration:card.gitIntegration }),
 				card.irreversible ? h('span', { className: 'at-blocked', title: t('irreversibleBadge') }, t('irreversibleBadge')) : null,
 				blocked ? h('span', { className: 'at-blocked' }, h(Ico, { name: 'block', size: 12 }), t('blocked')) : null,
 				!board && dependencies ? h('span', { className: 'at-dep', title: dependencies }, dependencies) : null,
@@ -3954,34 +4002,44 @@ window.__ModuleLoader__.load({
 			React.useEffect(()=>form?.subscribe?.(()=>refresh(n=>n+1)),[form]);
 			const state=form?.getSnapshot?.();
 			const current=state?.value?.maxConcurrentAgents;
-			if (!state?.writable || !Number.isSafeInteger(current) || typeof form.mutate!=='function') return null;
+			if (!state?.writable || !Number.isSafeInteger(current) || typeof form.mutate!=='function') return h('p',null,t('memoryReadOnly'));
 			const value=draft?.value ?? current;
+			const memory=state.value.memoryStrategy ?? 'auto';
+			const strategy=draft?.strategy ?? memory;
+			const choices={auto:'memoryAuto',emergency:'memoryEmergency',off:'memoryOff'};
 			const follow=value===0, busy=status==='saving';
-			const edit=value=>{ setDraft({value,revision:state.revision}); setStatus(''); };
+			const edit=patch=>{ setDraft(prev=>({revision:state.revision,...prev,...patch})); setStatus(''); };
 			const valid=follow || (Number.isSafeInteger(Number(value)) && Number(value)>0);
+			const changes=[];
+			if (Number(value)!==current) changes.push({op:'set',path:['maxConcurrentAgents'],value:Number(value)});
+			if (strategy!==memory) changes.push({op:'set',path:['memoryStrategy'],value:strategy});
 			async function save(event) {
 				event.preventDefault();
-				if (!valid || busy || !draft || Number(value)===current) return;
+				if (!valid || busy || !draft || !changes.length) return;
 				setStatus('saving');
 				try {
-					const ok=await form.mutate([{op:'set',path:['maxConcurrentAgents'],value:Number(value)}],draft.revision);
+					const ok=await form.mutate(changes,draft.revision);
 					setStatus(ok?'slotsSaved':'slotsFailed');
 				} catch { setStatus('slotsFailed'); }
 				setDraft(null);
 			}
 			return h('form',{className:'at-limitform','aria-label':t('slotsConfigured'),onSubmit:save},
 				h('div',{className:'at-mode',role:'group','aria-label':t('slotsConfigured')},
-					h('button',{type:'button',disabled:busy,'aria-pressed':follow,onClick:()=>edit(0)},t('slotsFollow')),
-					h('button',{type:'button',disabled:busy,'aria-pressed':!follow,onClick:()=>{if(follow) edit(current || hostLimit || 1);}},t('slotsManual'))),
+					h('button',{type:'button',disabled:busy,'aria-pressed':follow,onClick:()=>edit({value:0})},t('slotsFollow')),
+					h('button',{type:'button',disabled:busy,'aria-pressed':!follow,onClick:()=>{if(follow) edit({value:current || hostLimit || 1});}},t('slotsManual'))),
 				!follow ? inputControl({type:'number',min:1,max:Number.MAX_SAFE_INTEGER,step:1,required:true,value,disabled:busy,
-					'aria-label':t('slotsManual'),onChange:e=>edit(e.target.value)}) : null,
-				h('button',{type:'submit',className:'at-btn at-btn-primary',disabled:busy || !valid || Number(value)===current},t('slotsApply')),
+					'aria-label':t('slotsManual'),onChange:e=>edit({value:e.target.value})}) : null,
 				h('small',null,t('slotsHelp'),hostLimit && Number(value)>hostLimit ? ' '+tf(t,'slotsExcess',{n:hostLimit}):null),
+				h('div',{className:'at-memory-setting'},h('strong',null,t('memoryTitle')),
+					h('div',{className:'at-mode',role:'group','aria-label':t('memoryTitle')},Object.entries(choices).map(([id,label])=>
+						h('button',{key:id,type:'button',disabled:busy,'aria-pressed':strategy===id,'data-strategy':id,
+							onClick:()=>edit({strategy:id})},t(label))))),
+				h('small',{className:strategy==='off'?'at-memory-warning':undefined,'aria-live':'polite'},t('memoryScope'),' ',t(choices[strategy]+'Hint')),
+				h('button',{type:'submit',className:'at-btn at-btn-primary',disabled:busy || !valid || !changes.length},t('slotsApply')),
 				status && !busy ? h('small',{role:status==='slotsFailed'?'alert':'status'},t(status)):null);
 		}
 
-		function Concurrency({t,ctx,projectId,feed,agents,tasks,onMember,onTask,onReview,onAddQa}) {
-			const [openFor,setOpenFor] = React.useState(null);
+		function Concurrency({t,ctx,projectId,feed,agents,tasks,onMember,onTask,onReview,onAddQa,openFor,setOpenFor,panelOnly}) {
 			const [join,setJoin] = React.useState(null);
 			const joining = React.useRef(null);
 			const trigger = React.useRef(null);
@@ -3993,8 +4051,9 @@ window.__ModuleLoader__.load({
 				return () => { channel.notify = null; };
 			},[feed]);
 			const {latest} = feed.current;
-			if (latest?.projectId !== projectId || !isConcurrency(latest.stats)) return null;
-			const {running,limit,available,queue,hostLimit,configuredLimit,source,paused} = latest.stats;
+			const hasStats=latest?.projectId === projectId && isConcurrency(latest.stats);
+			if (!hasStats && openFor!==projectId) return null;
+			const {running,limit,available,queue=[],hostLimit,configuredLimit,source,paused} = hasStats ? latest.stats : {};
 			const count = n => Number.isSafeInteger(n) && n >= 0 ? n : t('slotsUnknown');
 			const rows = new Map();
 			const reasons = {capacity:'slotsCapacity',inbox:'slotsInbox','stale-tree':'slotsTree',starting:'slotsStarting'};
@@ -4035,7 +4094,7 @@ window.__ModuleLoader__.load({
 			}
 			const drill = (fn,value) => { close(); fn(value,{currentTarget:trigger.current}); };
 			return h(React.Fragment,null,
-				h('button',{type:'button',className:'at-concurrency',ref:trigger,title:summary,'aria-label':summary,
+				!panelOnly && hasStats && h('button',{type:'button',className:'at-concurrency',ref:trigger,title:summary,'aria-label':summary,
 					'aria-haspopup':'dialog','aria-expanded':open,'data-running':running,'data-limit':limit ?? 'unknown',
 					'data-available':available ?? 'unknown','data-queued':rows.size,onClick:()=>{if (!joining.current) setJoin(null); setOpenFor(projectId);}},
 					limit > 0 ? h('svg',{className:'at-capacity-ring','aria-hidden':true,width:16,height:16,viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',strokeWidth:2.5},
@@ -4046,7 +4105,7 @@ window.__ModuleLoader__.load({
 					h(Ico,{name:'chevron',size:13})),
 				open ? h(Modal,{open,onClose:close,title:t('slotsTitle'),closeLabel:t('close'),
 					className:'at-workbench-dialog at-concurrency-dialog',contentClassName:'at-dialog-content'},
-					h('dl',{className:'at-concurrency-grid'},metrics.map(([key,value])=>h('div',{key},h('dt',null,t(key==='slotsQueued'?'slotsMemberQueue':key)),h('dd',null,value)))),
+					hasStats && h('dl',{className:'at-concurrency-grid'},metrics.map(([key,value])=>h('div',{key},h('dt',null,t(key==='slotsQueued'?'slotsMemberQueue':key)),h('dd',null,value)))),
 					h('p',{className:'at-action-hint'},detail,paused ? ' · '+t('statePaused') : null),
 					pending.length || status ? h('section',{className:'at-review-load','aria-label':t('reviewLoad'),
 						'data-reviewers':reviewers,'data-assigned':counts[0][1],'data-waiting':counts[1][1]},
@@ -4072,7 +4131,7 @@ window.__ModuleLoader__.load({
 								return task ? h('button',{key:taskId,type:'button',className:'at-tasklink at-concurrency-task',onClick:()=>drill(onTask,taskId)},
 									'#'+taskNo(task)+' '+task.title) : h('span',{key:taskId},taskId);
 							}));
-					}) : h('p',null,t('slotsEmpty'))) : null);
+					}) : hasStats ? h('p',null,t('slotsEmpty')) : null) : null);
 		}
 
 		// Each page supplies its own controls. Layout, identity and keyboard focus
@@ -5548,7 +5607,7 @@ window.__ModuleLoader__.load({
 					},onBlur:()=>setHighlight(null)},
 					h('div',{className:'at-nodehead'},h('span',{className:'at-num'},'#'+taskNo(task)),
 						task.awaitingDecomposition ? h(Tag,{tone:'info'},t('taskDecomposing')) : null,
-						note ? h(Tag,{tone:'warning'},t(note)) : null, h(StatusPill,{t,status:task.status,needsHumanQa:task.needsHumanQa})),
+						note ? h(Tag,{tone:'warning'},t(note)) : null, h(StatusPill,{t,status:task.status,needsHumanQa:task.needsHumanQa,gitIntegration:task.gitIntegration})),
 					h('button',{type:'button',className:'at-ct',title:task.title,onClick:e=>open(task,e)},task.title),
 					h(TaskLinks,{t,task,byId,onOpen:open,limit:compare?undefined:3}),
 					compare ? h('div',{className:'at-kvbody'},h('span',{className:'at-kvlabel'},t('resultDefinition')),h('div',null,task.resultDefinition || '—'),
@@ -5772,7 +5831,7 @@ window.__ModuleLoader__.load({
 							h('button',{type:'button',className:'at-tasklink at-rowtitle','aria-expanded':current,'aria-controls':current ? 'at-task-inspector' : undefined,onClick:e=>open(task,e)},'#'+taskNo(task)+' '+task.title),links(task)),
 							h('td',{'data-label':t('centerAgent')},task.assignee ? h(MemberLink,{t,name:task.assignee,size:20,human:task.assigneeId==='mem_human',onClick:e=>onMember(task.assigneeId,e)}) : '—'),
 							h('td',{'data-label':t('centerProgress')},h('button',{type:'button',key:task.status,className:'at-tasklink at-statusjump',title:t('mapReplay'),onClick:e=>open(task,e,'replay')},
-								h(StatusPill,{t,status:task.status,needsHumanQa:task.needsHumanQa}),task.blocked?h('small',null,t('blocked')):null)),
+								h(StatusPill,{t,status:task.status,needsHumanQa:task.needsHumanQa,gitIntegration:task.gitIntegration}),task.blocked?h('small',null,t('blocked')):null)),
 							h('td',{className:'at-review-cell','data-label':t('centerReview'),'data-reviewer':task.reviewTargetId??undefined},
 								review ? h('div',null,
 									reviewer ? h(MemberLink,{t,className:'at-review-member',name:reviewer.name,avatar:reviewer.avatar,size:20,onClick:e=>onMember(reviewer.id,e)})
@@ -6140,7 +6199,7 @@ window.__ModuleLoader__.load({
 						h('button',{className:'at-teampulsetask',type:'button',onClick:event=>onOpen(task,event)},
 							h('span',{className:'at-teampulseno'},'#'+taskNo(task)),
 							h('span',{className:'at-teampulsetasktitle'},task.title),
-							h(StatusPill,{t,status:task.status,needsHumanQa:task.needsHumanQa})),
+							h(StatusPill,{t,status:task.status,needsHumanQa:task.needsHumanQa,gitIntegration:task.gitIntegration})),
 						member ? h(MemberLink,{t,name:member.name,className:'at-teampulseowner',onClick:e=>onMember(member,e)})
 							: h('span',{className:'at-teampulseowner'},task.assignee ?? task.owner ?? ''));
 				})) : running ? h('div', { className: 'at-teampulsehint' }, t('teamPulseStarting')) : null);
@@ -6191,41 +6250,60 @@ window.__ModuleLoader__.load({
 				h('button', { className: 'at-btn at-btn-primary at-btn-small', type: 'button', disabled: !complete || busy, onClick: submit }, busy ? t('saving') : t('decisionSubmit')));
 		}
 
-		/**
-		 * 人员池「配置模型」：一次给选中的多位成员（在其所在的全部项目）设同一模型；单人入口也走这里（只勾那一位）。
-		 * 成员资料里的单独设置照旧保留。
-		 */
-		function PeopleModelDialog({ t, catalog, catalogError, people, initial, onApply, onClose }) {
+		const modelAlerts = {quota:'modelQuota',auth:'failureAuth',network:'failureNetwork',timeout:'modelTimeout',unavailable:'modelUnavailable'};
+		const hasModelAlert = a => a.status !== 'retired' && Number.isFinite(a.modelAlert?.at) && Object.hasOwn(modelAlerts,a.modelAlert.kind);
+		function ModelAlert({t,agents,projectId,onSwitch}) {
+			const [dismissed,setDismissed] = React.useState('');
+			const affected=agents.filter(hasModelAlert);
+			const key=JSON.stringify([projectId,affected.map(a=>[a.id,a.modelAlert.kind,a.modelAlert.at])]);
+			if (!affected.length || key===dismissed) return null;
+			const name=affected[0].name;
+			const who=affected.length===1 ? name : tf(t,'modelAlertOthers',{name,n:affected.length});
+			const reasons=[...new Set(affected.map(a=>t(modelAlerts[a.modelAlert.kind])))];
+			return h('div',{className:'at-banner at-model-alert',role:'status'},
+				h(Ico,{name:'alert',size:16}),
+				h('span',{className:'at-notetext'},h('b',null,who),' · ',reasons.join(' / ')),
+				h('button',{type:'button',className:'at-btn at-btn-small at-btn-accent','aria-haspopup':'dialog',onClick:onSwitch},withIco('layers',t('switchModels'),12)),
+				h('button',{type:'button',className:'at-noteclose','aria-label':t('close'),onClick:()=>setDismissed(key)},h(Ico,{name:'close'})));
+		}
+
+		// 异常时只选中本项目受影响的成员，跨项目人员页仍按人管理多个项目的模型。
+		function PeopleModelDialog({ t, catalog, catalogError, people, initial, projectOnly, onApply, onClose }) {
+			const personKey = person => person.memberId ?? person.name;
 			const [picked, setPicked] = React.useState(() => new Set(initial));
 			const [provider, setProvider] = React.useState(catalog?.defaultModel?.provider ?? '');
 			const [model, setModel] = React.useState(catalog?.defaultModel?.model ?? '');
 			const [effort, setEffort] = React.useState('');
 			const [busy, setBusy] = React.useState(false);
+			const applying = React.useRef(false);
+			const incomplete = !!provider !== !!model || (!provider && !catalog && !catalogError);
 			const toggle = (name) => setPicked((prev) => { const next = new Set(prev); if (next.has(name)) next.delete(name); else next.add(name); return next; });
 			const apply = async () => {
-				if (busy || model === '' || picked.size === 0) return;
+				if (applying.current || incomplete || picked.size === 0) return;
+				applying.current = true;
 				setBusy(true);
-				try { await onApply([...picked], { provider, model, ...(effort === '' ? {} : { reasoningEffort: effort }) }); } finally { setBusy(false); }
+				try { await onApply(people.filter(person=>picked.has(personKey(person))), { provider, model, reasoningEffort: effort || null }); }
+				finally { applying.current=false; setBusy(false); }
 			};
 			return h(ModalBack, { onClose, busy },
 				h('div', { className: 'at-modal at-model-picker', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('peopleModelTitle') },
 					h('h2', { className: 'at-modaltitle' }, withIco('layers', t('peopleModelTitle'), 16)),
 					h('div', { className: 'at-modalactions' },
 						h('button', { className: 'at-btn', type: 'button', onClick: onClose, disabled: busy }, withIco('close', t('cancel'))),
-						h('button', { className: 'at-btn at-btn-primary', type: 'button', onClick: () => void apply(), disabled: busy || model === '' || picked.size === 0, title: model === '' ? t('peopleModelNeed') : '' }, withIco('check', busy ? t('saving') : tf(t, 'peopleModelPick', { n: picked.size })))),
-					h('div', { className: 'at-modalmeta' }, t('peopleModelHint')),
+						h('button', { className: 'at-btn at-btn-primary', type: 'button', onClick: () => void apply(), disabled: busy || incomplete || picked.size === 0, title: incomplete ? t('peopleModelNeed') : '' }, withIco('check', busy ? t('saving') : tf(t, 'peopleModelPick', { n: picked.size })))),
+					h('div', { className: 'at-modalmeta' }, t(projectOnly?'switchModelNote':'peopleModelHint')),
 					h('div', { className: 'at-fieldgrid3' },
-						h(ModelFields, { t, catalog, provider, effort, onEffort: setEffort, model, onProvider: setProvider, onModel: setModel, error: catalogError })),
+						h(ModelFields, { t, catalog, provider, effort, onEffort: setEffort, model, onProvider: setProvider, onModel: setModel, error: catalogError, busy })),
 					h('div', { className: 'at-pane' },
 						h('div', { className: 'at-tcpick' },
-							h('span', { className: 'at-panetitle' }, t('peopleTitle') + ' · ' + picked.size + '/' + people.length),
-							h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => setPicked(new Set(people.map((p) => p.name))) }, t('peopleModelAll')),
-							h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => setPicked(new Set()) }, t('peopleModelNone'))),
-						h('div', { className: 'at-peoplecheck' }, people.map((person) => h('label', { key: person.name, className: 'at-checkcard' },
-							inputControl({ type: 'checkbox', checked: picked.has(person.name), onChange: () => toggle(person.name) }),
+							h('span', { className: 'at-panetitle' }, t(projectOnly?'memberShortcuts':'peopleTitle') + ' · ' + picked.size + '/' + people.length),
+							h('button', { className: 'at-btn at-btn-small', type: 'button', disabled:busy, onClick: () => setPicked(new Set(people.map(personKey))) }, t('peopleModelAll')),
+							h('button', { className: 'at-btn at-btn-small', type: 'button', disabled:busy, onClick: () => setPicked(new Set()) }, t('peopleModelNone'))),
+						h('div', { className: 'at-peoplecheck' }, people.map((person) => h('label', { key: personKey(person), className: 'at-checkcard' },
+							inputControl({ type: 'checkbox', disabled:busy, checked: picked.has(personKey(person)), onChange: () => toggle(personKey(person)) }),
 							h(Avatar, { name: person.name, human: false, size: 32 }),
 							h('span', null, h('b', null, person.name + (person.role ? ' · ' + person.role : '')),
-								h('small', null, (person.projects ?? []).map((row) => row.projectName).join('、')))))))));
+								h('small', null, projectOnly ? [person.model || t('memberModelDefault'),person.reason].filter(Boolean).join(' · ') : (person.projects ?? []).map((row) => row.projectName).join('、')))))))));
 		}
 
 		/**
@@ -6503,7 +6581,7 @@ window.__ModuleLoader__.load({
 						},
 							h('span', { className: 'at-membertaskno' }, '#' + taskNo(task)),
 							h('span', { className: 'at-membertasktitle' }, task.title),
-							h(StatusPill, { t, status: task.status, needsHumanQa: task.needsHumanQa }),
+							h(StatusPill, { t, status: task.status, needsHumanQa: task.needsHumanQa, gitIntegration:task.gitIntegration }),
 							h('span', { className: 'at-membertaskmeta' }, roles(task)))))
 						: status !== 'all' ? h('p',{className:'at-filternote'}, t('centerFiltered'))
 						: h(EmptyState, { t, title: t('memberNoTasks'), body: t('memberNoTasksBody'), compact: true })));
@@ -6703,7 +6781,7 @@ window.__ModuleLoader__.load({
 					h('span', { className: 'at-accepttitle', id: 'at-accept-title' }, t('acceptance')),
 					h('span', { className: 'at-candidate' }, t('candidate')),
 					h(StatusPill, { t, status: 'pending_acceptance', needsHumanQa: task.needsHumanQa })),
-				task.needsHumanQa ? h('p', { className: 'at-kvbody' }, t(task.irreversible ? 'irreversibleHint' : canAddQaFor(task) ? 'missingQaHint' : 'humanQaHint'))
+				task.needsHumanQa ? h('p', { className: 'at-kvbody' }, t(task.irreversible ? 'irreversibleHint' : task.manualReview ? 'gitManualHint' : canAddQaFor(task) ? 'missingQaHint' : 'humanQaHint'))
 					: task.reviewTargetName ? h('p', { className: 'at-elig' }, tf(t, task.reviewDelegated ? 'acceptDelegated' : 'acceptAssigned', { name: task.reviewTargetName }))
 					: task.reviewQueued ? h('p', { className: 'at-elig' }, t('reviewWaiting')) : null,
 				task.gateReleased ? h('p', { className: 'at-elig', role: 'status' }, tf(t, 'gateReleasedHint', { reason: task.gateRelease?.reason ?? '' })) : null,
@@ -6754,7 +6832,7 @@ window.__ModuleLoader__.load({
 						disabled: Boolean((task.irreversible && !checked) || audit?.issues.length),
 						onClick: onAccept,
 					}, task.irreversible ? t('acceptIrreversibleCta') : t('acceptCta'))),
-				!task.irreversible && !task.gateReleased ? h('div', { className: 'at-gaterelease' },
+				!task.irreversible && !task.manualReview && !task.gateReleased ? h('div', { className: 'at-gaterelease' },
 					h('button', { className: 'at-btn at-btn-small', type: 'button', 'aria-expanded': releaseOpen, onClick: () => setReleaseOpen(open => !open) }, t('gateReleaseCta')),
 					releaseOpen ? h('div', { className: 'at-gatereleaseform' },
 						h('p', { className: 'at-kvbody' }, t('gateReleaseHint')),
@@ -7944,7 +8022,7 @@ window.__ModuleLoader__.load({
 									h('button', { type: 'button', className: 'at-btn at-btn-small at-iconbtn', 'aria-label': t('tcRemove'), title: t('tcRemove'), onClick: () => remove(i) }, h(Ico, { name: 'close', size: 12 })));
 							}))))));
 		}
-		function ModelFields({ t, catalog, provider, model, effort, onEffort, onProvider, onModel, error }) {
+		function ModelFields({ t, catalog, provider, model, effort, onEffort, onProvider, onModel, error, saved, busy }) {
 			const providers = Array.isArray(catalog?.providers) ? catalog.providers.slice() : [];
 			// 推理等级按「提供商 + 模型」按需解析：不同模型支持的档位不同，宿主也随时可能
 			// 换适配器，写死一份档位表必然漂移。查不到（服务/适配器报错）与「该模型没有档位」
@@ -8007,20 +8085,20 @@ window.__ModuleLoader__.load({
 			if (model !== '' && !models.some((entry) => entry.id === model)) models.unshift({ id: model, name: model });
 			const fallbackProvider = catalog?.defaultModel?.provider ?? '';
 			const fallbackModel = catalog?.defaultModel?.model ?? '';
+			const chooseRoute = (nextProvider, nextModel) => {
+				if (provider !== nextProvider || model !== nextModel) onEffort('');
+				onProvider(nextProvider);
+				onModel(nextModel);
+			};
 			const chooseProvider = (event) => {
 				const next = event.target.value;
-				onProvider(next);
-				if (next === '') {
-					onModel('');
-					return;
-				}
-				if (fallbackProvider === next && fallbackModel !== '') {
-					onModel(fallbackModel);
-					return;
-				}
+				if (next === '') return chooseRoute('', '');
 				const entry = providers.find((candidate) => candidate.id === next);
-				onModel(entry?.models?.[0]?.id ?? '');
+				chooseRoute(next, fallbackProvider === next && fallbackModel ? fallbackModel : entry?.models?.[0]?.id ?? '');
 			};
+			const modelLabel = (source, id, level) => [source, id || t('memberModelDefault'), level].filter(Boolean).join(' · ');
+			const before = saved && modelLabel(saved.provider, saved.model, saved.reasoningEffort);
+			const after = modelLabel(provider, model, effort);
 			const hint = error
 				? error
 				: catalog === null
@@ -8033,7 +8111,7 @@ window.__ModuleLoader__.load({
 			return h('div', { className: 'at-modelfields' },
 				h('div', { className: 'at-fieldrow' },
 					h('label', { className: 'at-field' }, h('span', null, t('memberProvider')),
-						selectControl({ value: provider, onChange: chooseProvider },
+						selectControl({ value: provider, disabled: busy, onChange: chooseProvider },
 							h('option', { value: '' }, t('memberProviderDefault')),
 							providers.map((entry) => h('option', { key: entry.id, value: entry.id }, entry.name + (entry.modelCount ? ' · ' + entry.modelCount : ''))),
 						)
@@ -8041,8 +8119,9 @@ window.__ModuleLoader__.load({
 					h('label', { className: 'at-field' }, h('span', null, t('memberModel')),
 						selectControl({
 							value: model,
-							disabled: provider === '' || models.length === 0,
-							onChange: (event) => onModel(event.target.value),
+							// 旧项目可能只保存了模型名，仍要允许用户选回系统默认。
+							disabled: busy || models.length === 0,
+							onChange: (event) => chooseRoute(event.target.value ? provider : '', event.target.value),
 						},
 							h('option', { value: '' }, t('memberModelDefault')),
 							models.map((entry) => h('option', { key: entry.id, value: entry.id }, entry.name === entry.id ? entry.id : entry.name + ' · ' + entry.id)),
@@ -8051,7 +8130,7 @@ window.__ModuleLoader__.load({
 					h('label', { className: 'at-field' }, h('span', null, t('memberReasoning')),
 						selectControl({
 							value: typeof effort === 'string' ? effort : '',
-							disabled: provider === '' || model === '' || effortsLoading,
+							disabled: busy || provider === '' || model === '' || effortsLoading,
 							onChange: (event) => onEffort(event.target.value),
 						},
 							h('option', { value: '' }, t('memberReasoningDefault')),
@@ -8059,6 +8138,7 @@ window.__ModuleLoader__.load({
 						)
 					)
 				),
+				before && before!==after ? h('div', { className: 'at-fieldhint', role: 'status' }, tf(t,'memberModelChange',{before,after})) : null,
 				hint ? h('div', { className: 'at-fieldhint' }, hint) : null,
 				effortHint ? h('div', { className: 'at-fieldhint' }, effortHint) : null);
 		}
@@ -8500,6 +8580,9 @@ window.__ModuleLoader__.load({
 			const [mBusy, setMBusy] = React.useState(false);
 			const [mError, setMError] = React.useState('');
 			const [profile, setProfile] = React.useState(null);
+			const profileToken = React.useRef(null);
+			profileToken.current = profile?.token;
+			const profileSaving = React.useRef(false);
 			const profileAgent = profile?.projectId===projectId && data?.project?.id===projectId ? profile.agent : null;
 			// 不同项目可复用同一成员编号。旧弹窗的异步回执只能更新原来打开的资料。
 			function setProfileAgent(agent) {
@@ -8523,7 +8606,7 @@ window.__ModuleLoader__.load({
 			const memberDrafts = React.useRef(new Map());
 			const [pEvolve, setPEvolve] = React.useState('');
 			const [pTab, setPTab] = React.useState('basic');
-			// 人员池「配置模型」弹窗：选中的成员名（null = 关）。
+			// 人员池保持打开时展示的项目身份，后台刷新不能把新加入的项目带进本次批量操作。
 			const [peopleModel, setPeopleModel] = React.useState(null);
 			const [newOpen, setNewOpen] = React.useState(false);
 			const [nAdvanced,setNAdvanced] = React.useState(false);
@@ -8540,6 +8623,7 @@ window.__ModuleLoader__.load({
 			const [teamComposeOpen, setTeamComposeOpen] = React.useState(false);
 			const [teamSwitching, setTeamSwitching] = React.useState(false);
 			const projectSwitchRef = React.useRef(false);
+			const updatingGit = React.useRef(new Set());
 			const teamLoadSeqRef = React.useRef(0);
 			const selectedTeam = (teamList || []).find((entry) => !entry.broken && entry.id === nTeam) || null;
 			const [workspaceOpen, setWorkspaceOpen] = React.useState(false);
@@ -8695,13 +8779,14 @@ window.__ModuleLoader__.load({
 			const dataRef = React.useRef(null);
 			const loadSeqRef = React.useRef(0);
 			const concurrencyFeed = React.useRef({});
+			const [slotsOpenFor,setSlotsOpenFor] = React.useState(null);
 			const applyData = (next) => {
 				// 加载期间送达的并发帧比同一次 bootstrap 的快照更新，不能随看板回读倒退。
 				const {latest} = concurrencyFeed.current;
 				if (latest?.seq !== loadSeqRef.current || latest?.projectId !== next.project?.id) {
 					concurrencyFeed.current.latest = {projectId:next.project?.id,stats:next.concurrency};
 				}
-				if (dataRef.current?.project?.id !== next.project?.id) setProfile(null);
+				if (dataRef.current?.project?.id !== next.project?.id) { setProfile(null); setPeopleModel(null); setSlotsOpenFor(null); }
 				dataRef.current = next;
 				setData(next);
 				// 首次使用：默认项目没有工作目录时，插件还不完整可用——直接把「工作
@@ -8772,7 +8857,7 @@ window.__ModuleLoader__.load({
 				document.addEventListener?.('visibilitychange', flushHidden);
 				const openStream = () => {
 					if (!alive || typeof EventSource !== 'function' || !projectId) return;
-					source = new EventSource('/ai-team/api/projects/' + encodeURIComponent(projectId) + '/events?frames=1');
+					source = new EventSource('/ai-team/api/projects/' + encodeURIComponent(projectId) + '/events?frames=1&compact=1');
 					const stream = source;
 					stream.addEventListener('concurrency', raw => {
 						if (!alive || source !== stream) return;
@@ -9023,6 +9108,8 @@ window.__ModuleLoader__.load({
 				workspacePath: projectRecord.workspacePath || (data.project?.id === projectRecord.id ? data.project.workspacePath ?? '' : ''),
 			};
 			const blueprintProgress = data.project?.id === project?.id ? data.blueprint ?? null : null;
+			const canSetReview = project && data.project?.id === project.id && !data.collaboration && !blueprintProgress && !project.archived;
+			const autoReview = data.project?.autoReview === true;
 			const mode = blueprintProgress ? 'discuss' : draftMode;
 			const tasks = data.tasks;
 			const blueprintTask = blueprintProgress ? tasks.find((task) => task.id === blueprintProgress.taskId) : null;
@@ -9093,17 +9180,39 @@ window.__ModuleLoader__.load({
 			// 成员资料里的单独设置保留，不受影响（以后再单独改即可）。
 			function configPersonModel(names) {
 				if (!Array.isArray(names) || names.length === 0) return;
-				setPeopleModel(names);
+				setPeopleModel({names,people:peopleData ?? []});
 			}
-			async function applyPeopleModel(names, patch) {
-				const chosen = new Set(names);
+			function configProjectModels() {
+				if (!isCurrentProject()) return;
+				const members=dataRef.current.agents.filter(a=>a.status!=='retired');
+				const names=members.filter(hasModelAlert).map(a=>a.id);
+				if (!names.length) return;
+				const people=members.map(a=>({
+					memberId:a.id,name:a.name,role:a.role,model:a.config?.model,
+					reason:hasModelAlert(a)?t(modelAlerts[a.modelAlert.kind]):null,
+					alert:hasModelAlert(a)?a.modelAlert:null,
+					projects:[{projectId,memberIds:[a.id],expectedConfigVersion:a.configVersion ?? 0}],
+				}));
+				setPeopleModel({names,people,local:true});
+			}
+			async function applyPeopleModel(chosen, patch) {
+				if (!isCurrentProject()) return;
 				let done = 0; let failed = 0;
-				for (const person of peopleData ?? []) {
-					if (!chosen.has(person.name)) continue;
+				for (const person of chosen) {
 					for (const row of person.projects ?? []) {
 						for (const memberId of Array.isArray(row.memberIds) ? row.memberIds : []) {
+							if (!row.projectId || !memberId) { failed++; continue; }
+							const alert=peopleModel.local && person.alert;
+							if (alert) {
+								const active=dataRef.current.agents.find(a=>a.id===memberId);
+								if (!isCurrentProject() || !active || !hasModelAlert(active) ||
+									active.modelAlert.at!==alert.at || active.modelAlert.kind!==alert.kind) { failed++; continue; }
+							}
 							try {
-								await runCommand('member.config.update', { memberId, patch, reason: 'people pool model' }, row.projectId);
+								await runCommand('member.config.update', {
+									memberId,patch,expectedConfigVersion:row.expectedConfigVersion,reason:'people pool model',
+									...(alert ? {switchNow:true,switchAt:alert.at} : {}),
+								}, row.projectId);
 								done += 1;
 							} catch {
 								failed += 1;
@@ -9111,10 +9220,11 @@ window.__ModuleLoader__.load({
 						}
 					}
 				}
-				setPeopleModel(null);
-				sayRight(tf(t, 'peopleModelDone', { people: chosen.size, model: patch.model, done, failed }));
-				await reloadData();
-				loadPeople();
+				if (!isCurrentProject()) return;
+				setPeopleModel(current=>current===peopleModel ? null : current);
+				sayRight(tf(t, 'peopleModelDone', { people: chosen.length, model: patch.model || t('memberModelDefault'), done, failed }));
+				refreshAfterSubmit();
+				if (scopeRef.current==='people') loadPeople();
 			}
 			// P6：项目运行态（启动/停止）+ 交接文档落盘。
 			const runStopped = (project?.runState ?? 'running') === 'stopped';
@@ -9401,12 +9511,21 @@ window.__ModuleLoader__.load({
 					optional: true,
 				});
 				if (value === null) return;
+				await updateGitSettings({integrationCheck:value.trim()});
+			}
+			async function updateGitSettings(patch) {
+				if (!project || !isCurrentProject(project.id) || updatingGit.current.has(project.id)) return;
+				updatingGit.current.add(project.id);
 				try {
-					await runCommand('project.git.update', { integrationCheck: value.trim() }, project.id);
-					say(t('gitCheckSaved'));
+					const result = await runCommand('project.git.update', patch, project.id);
+					if (!isCurrentProject(project.id)) return;
+					const changed = typeof result?.project?.autoReview === 'boolean' && result.project.autoReview !== autoReview;
+					say(t(changed ? result.project.autoReview ? 'gitAutoOn' : 'gitAutoOff' : 'gitCheckSaved'));
 					await reloadData();
 				} catch (error) {
-					say(tf(t, 'sendFailed', { message: error?.message ?? String(error) }));
+					if (isCurrentProject(project.id)) say(tf(t, 'sendFailed', { message: error?.message ?? String(error) }));
+				} finally {
+					updatingGit.current.delete(project.id);
 				}
 			}
 			async function initLocalGit() {
@@ -9939,42 +10058,86 @@ window.__ModuleLoader__.load({
 				setProfileAgent(null);
 				openMemberView(a, undefined, projectId, page);
 			}
-			async function saveProfile() {
-				if (!profileAgent || pBusy || !isCurrentProject()) return;
+			function profileConfigPatch() {
+				const config = profileAgent.config ?? {};
+				const patch = {};
+				if (pPreset !== (config.preset ?? profileAgent.preset ?? 'standard')) patch.preset = pPreset;
+				if (pProvider.trim() !== (config.provider ?? '')) patch.provider = pProvider.trim();
+				if (pModel.trim() !== (config.model ?? '')) patch.model = pModel.trim();
+				// 空串 = 跟随模型默认，显式写 null 才能真正清掉账本里的旧档位。
+				const nextEffort = pEffort.trim();
+				if (nextEffort !== (config.reasoningEffort ?? '')) patch.reasoningEffort = nextEffort || null;
+				const maxTokens = Number(pMaxTokens);
+				if (Number.isSafeInteger(maxTokens) && maxTokens > 0 && maxTokens !== config.maxTokens) patch.maxTokens = maxTokens;
+				return patch;
+			}
+			async function saveProfile(retry = false) {
+				const current = () => profileAgent && profileToken.current === profile.token && isCurrentProject(profile.projectId);
+				if (!current() || pBusy || profileSaving.current) return;
+				const memberId = profileAgent.id;
+				const latest = () => dataRef.current?.agents.find(a => a.id === memberId);
+				const failed = () => agentStatusKey(latest()) === 'failed';
+				const expectedConfigVersion = profileAgent.configVersion ?? 0;
+				const patch = profileConfigPatch();
+				const changed = Object.keys(patch).length > 0;
+				if ((retry && (!failed() || agentStatusKey(profileAgent) !== 'failed')) ||
+					((retry || changed) && (latest()?.configVersion ?? 0) > expectedConfigVersion)) {
+					setPError(t('memberConfigConflict'));
+					return;
+				}
+				if (patch.provider && !pModel.trim()) { setPError(t('memberNoModels')); return; }
+				profileSaving.current = true;
 				setPBusy(true);
 				setPError('');
 				try {
-					await runCommand('member.profile.update', {
-						memberId: profileAgent.id,
-						name: pName.trim(),
-						role: pRole.trim(),
-						personality: pPersonality,
-						...(pAvatar ? { avatar: pAvatar } : {}),
-						reason: 'workbench profile',
-					});
-					const config = profileAgent.config ?? {};
-					const patch = {};
-					if (pPreset !== (config.preset ?? profileAgent.preset ?? 'standard')) patch.preset = pPreset;
-					if (pProvider.trim() !== (config.provider ?? '')) patch.provider = pProvider.trim();
-					if (pModel.trim() !== (config.model ?? '')) patch.model = pModel.trim();
-					// 空串 = 跟随模型默认，显式写 null 才能真正清掉账本里的旧档位。
-					const nextEffort = pEffort.trim();
-					if (nextEffort !== (config.reasoningEffort ?? '')) patch.reasoningEffort = nextEffort === '' ? null : nextEffort;
-					const maxTokens = Number(pMaxTokens);
-					if (Number.isSafeInteger(maxTokens) && maxTokens > 0 && maxTokens !== config.maxTokens) patch.maxTokens = maxTokens;
-					if (Object.keys(patch).length > 0) {
-						await runCommand('member.config.update', {
-							memberId: profileAgent.id,
-							patch,
-							reason: 'workbench config',
-						});
+					// 重试只保存模型页设置。普通保存也只写有改动的资料，避免覆盖成员刚蒸馏出的工作方法。
+					if (!retry) {
+						const edits = {};
+						if (pName.trim() !== (profileAgent.name ?? '')) edits.name = pName.trim();
+						if (pRole.trim() !== (profileAgent.role ?? '')) edits.role = pRole.trim();
+						if (pPersonality !== (profileAgent.personality ?? '')) edits.personality = pPersonality;
+						if (Object.entries(pAvatar ?? {}).some(([key,value])=>memberAvatarOf(profileAgent,talents)?.[key]!==value)) edits.avatar = pAvatar;
+						if (Object.keys(edits).length) {
+							await runCommand('member.profile.update', {memberId, ...edits, reason: 'workbench profile'});
+							if (!current()) return;
+						}
 					}
-					setProfileAgent(null);
-					say(t('profileSaved'));
-					await reloadData();
+					if (changed) {
+						const saved = await runCommand('member.config.update', {
+							memberId, expectedConfigVersion, patch, reason: 'workbench config',
+							// 由本次显式重试唤醒，避免路由变更事件同时再发一轮。
+							...(retry ? {manualRetry:true} : {}),
+						});
+						if (!current()) return;
+						if (saved?.member?.id !== memberId || saved.ok === false) throw new Error(t('memberConfigConflict'));
+						setProfileAgent(saved.member);
+						if (retry && (agentStatusKey(saved.member) !== 'failed' || !failed() ||
+							(latest()?.configVersion ?? 0) > (saved.member.configVersion ?? expectedConfigVersion))) {
+							throw new Error(t('memberConfigConflict'));
+						}
+					}
+					if (retry) {
+						await runCommand('member.retry', {memberId});
+						if (!current()) return;
+						const result = await runCommand('member.activate', {
+							memberId,
+							prompt: '你已被重试。先读 tasks/inbox，继续未完成的工作；不要修改无关文件。',
+						});
+						if (!current()) return;
+						setProfileAgent(result.member);
+						say(t('retried'));
+					} else {
+						setProfileAgent(null);
+						say(t('profileSaved'));
+					}
+					refreshAfterSubmit();
 				} catch (error) {
-					setPError(error?.message ?? String(error));
+					if (current()) {
+						setPError(error?.code === 'E_REVISION' ? t('memberConfigConflict') : error?.message ?? String(error));
+						refreshAfterSubmit();
+					}
 				} finally {
+					profileSaving.current = false;
 					setPBusy(false);
 				}
 			}
@@ -10011,25 +10174,7 @@ window.__ModuleLoader__.load({
 					setPBusy(false);
 				}
 			}
-			async function retryProfile() {
-				if (!profileAgent || pBusy) return;
-				setPBusy(true);
-				setPError('');
-				try {
-					await runCommand('member.retry', { memberId: profileAgent.id });
-					const result = await runCommand('member.activate', {
-						memberId: profileAgent.id,
-						prompt: '你已被重试。先读 tasks/inbox，继续未完成的工作；不要修改无关文件。',
-					});
-					setProfileAgent(result.member);
-					say(t('retried'));
-					await reloadData();
-				} catch (error) {
-					setPError(error?.message ?? String(error));
-				} finally {
-					setPBusy(false);
-				}
-			}
+			function retryProfile() { return saveProfile(true); }
 			// 会话重建（reseat）：旧会话 cwd 是创建时钉死的（历史账本目录兜底
 			// 或先建项目后设目录的成员），resume 不覆盖；force 重建让新会话落
 			// 在当前项目工作目录。
@@ -10840,6 +10985,11 @@ window.__ModuleLoader__.load({
 									}))),
 							h(JumpToLatest, { t, unseen: streamUnseen, onJump: jumpToLatest }));
 
+			const showSlots=scope==='project' && teamProject && !data.collaboration && !memberViewAgent;
+			const slots=showSlots || (projectId && slotsOpenFor===projectId) ? h(Concurrency,{
+				t,ctx,projectId,feed:concurrencyFeed,agents:data.agents,tasks,openFor:slotsOpenFor,setOpenFor:setSlotsOpenFor,
+				panelOnly:!showSlots,onMember:openMemberView,onTask:openTaskById,onReview:drill,onAddQa:addQa,
+			}) : null;
 			return h('div', { className: 'at-root', role: 'region', 'aria-label': t('panel') },
 				h('div', { className: 'at-top' },
 					h('details', { className: 'at-mobile', ref: mobileRef, onToggle:e=>{
@@ -10880,7 +11030,12 @@ window.__ModuleLoader__.load({
 						h('div',{className:'at-brand'},h(PavilionMark,{size:28}),h('strong',null,t('panel')),h(CommunityLinks,{t,qqOpen:communityQQOpen,onQQ:()=>setCommunityQQOpen(true)})),
 						h(LeftPanel,leftProps)),
 					h('main', { className: 'at-center' },
-						data.heapPressure ? h('div', { className: 'at-banner', role: 'status' }, h('b', null, t('heapPressure'))) : null,
+						data.heapPressure ? h('div', { className: 'at-banner at-memory-pause', role: 'status' }, h('b', null, t('heapPressure')),
+							projectId ? h('button',{type:'button',className:'at-btn at-btn-small','aria-haspopup':'dialog',
+								onClick:()=>setSlotsOpenFor(projectId)},t('memorySettings')) : null) : null,
+						!showSlots ? slots : null,
+						scope==='project' && project && data.project?.id===projectId && !project.archived
+							? h(ModelAlert,{t,agents:data.agents,projectId,onSwitch:configProjectModels}) : null,
 						memberViewAgent ? null : h('header', { className: 'at-chead' },
 							h(ProjectHeader, {
 								key:project?.id, t, title:headerTitle, project:scope==='project' ? project : null,
@@ -10890,8 +11045,7 @@ window.__ModuleLoader__.load({
 										if (next==='center') setCenterFilter(null);
 										selectTab(next);
 									}}) : null,
-								concurrency:scope==='project' && teamProject && !data.collaboration ? h(Concurrency, {t,ctx,projectId,feed:concurrencyFeed,agents:data.agents,tasks,
-									onMember:openMemberView,onTask:openTaskById,onReview:drill,onAddQa:addQa}) : null,
+								concurrency:showSlots ? slots : null,
 								onDispatch:teamProject&&!data.collaboration?()=>setQuickFor(projectId):null,
 								hasDraft:!!(quickDraft?.text || quickDraft?.files?.length),
 								goal:data.collaboration ? null : teamProject && data.goalProgress && !inInbox && !inPeople && !inTeam
@@ -10914,6 +11068,8 @@ window.__ModuleLoader__.load({
 										hint:t(project.compactHandoff ? 'compactHint' : 'compactEnable'), onClick:toggleCompactHandoff },
 									{ icon:'check', label:t(data.gitMode?.mode==='git'?'gitModeReady':data.gitMode?.mode==='switching'?'gitModeSwitching':data.gitMode?.mode==='paused'?'gitModePaused':'gitModeShared'),
 										hint:(data.gitMode?.message ? data.gitMode.message + ' · ' : '') + t('gitCheckHint'), onClick:editIntegrationCheck },
+									...(canSetReview ? [{ icon:'loop', label:t('gitAutoReview'), pressed:autoReview, hint:t('gitAutoReviewHint'),
+										onClick:()=>updateGitSettings({autoReview:!autoReview}) }] : []),
 									...(data.gitMode?.reason==='not_repository' ? [{ icon:'folder', label:t('gitInitLabel'), hint:t('gitInitHint'), onClick:initLocalGit }] : []),
 									{ icon:'clock', label:t('backgroundWork'), hint:t('backgroundWorkHint'), onClick:()=>setBackgroundProject(project.id) },
 									{ icon:'power', pinned:true, label:t('runLabel'), pressed:!runStopped, off:'statePaused',
@@ -11103,7 +11259,7 @@ window.__ModuleLoader__.load({
 							h('div', { className: 'at-profile-tools' },
 								h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', disabled: pBusy, onClick: () => profilePage('chat') }, withIco('chat', t('agentChat'), 14)),
 								h('button', { className: 'at-btn at-btn-small', type: 'button', disabled: pBusy, onClick: () => profilePage('tasks') }, withIco('board', t('memberTasks'), 14)),
-								agentStatusKey(profileAgent) === 'failed' ? h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', onClick: retryProfile, disabled: pBusy }, withIco('sync', t('retryTask'), 12)) : null,
+								agentStatusKey(profileAgent) === 'failed' ? h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', onClick: retryProfile, disabled: pBusy }, withIco('sync', t(Object.keys(profileConfigPatch()).length ? 'retryWithModel' : 'retryTask'), 12)) : null,
 								h('span', { className:'at-modalmeta' }, tf(t, 'memberProfileMeta', {
 									status:t(AGENT_STATUS[agentStatusKey(profileAgent)] ?? 'agentIdle'),
 									version:profileAgent.profileVersion ?? 1, distill:profileAgent.distillVersion ?? 0,
@@ -11161,6 +11317,8 @@ window.__ModuleLoader__.load({
 									t,
 									catalog: modelCatalog,
 									provider: pProvider,
+									saved: profileAgent.config ?? {},
+									busy: pBusy,
 									effort: pEffort,
 									onEffort: setPEffort,
 									model: pModel,
@@ -11286,7 +11444,8 @@ window.__ModuleLoader__.load({
 						onInbox: () => { setBlueprintOpen(''); switchInbox(); },
 					}) : null,
 					teamComposeOpen ? h(TeamComposer, { t, talents, onSaved: (team) => { setTeamComposeOpen(false); void loadTeams(team && team.id); }, onCancel: () => setTeamComposeOpen(false) }) : null,
-					peopleModel ? h(PeopleModelDialog, { t, catalog: modelCatalog, catalogError: modelCatalogError, people: peopleData ?? [], initial: peopleModel, onApply: applyPeopleModel, onClose: () => setPeopleModel(null) }) : null,
+					peopleModel ? h(PeopleModelDialog, { t, catalog: modelCatalog, catalogError: modelCatalogError, people: peopleModel.people, initial: peopleModel.names,
+						projectOnly:peopleModel.local, onApply:applyPeopleModel, onClose:()=>setPeopleModel(null) }) : null,
 					workspacePicker && (workspacePicker.form === 'new' ? newOpen : workspaceOpen) ? h(WorkspaceDirectoryBrowser, {
 						t, service: workspacePicker.service, initialPath: workspacePicker.initialPath,
 						onPick: (path) => { workspacePicker.onPick(path); setWorkspacePicker(null); },
