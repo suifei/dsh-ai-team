@@ -60,7 +60,7 @@ dsh --profile web --no-open --port 33271
 
 点 **＋ 派任务** 发出这句话。主理人分工，执行人提交改动，验收人核对两笔订单。点总览里的数字，就能回到任务卡查看文件、讨论和验收记录。
 
-[![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.1/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
+[![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.2/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
 
 [快速派任务](https://suifei.github.io/dsh-ai-team/dispatch.html) · [工作流画布](https://suifei.github.io/dsh-ai-team/workflow.html) · [并行验收](https://suifei.github.io/dsh-ai-team/reviews.html) · [成员对话](https://suifei.github.io/dsh-ai-team/teams.html) · [下一步建议](https://suifei.github.io/dsh-ai-team/next-step.html) · [用量与耗时](https://suifei.github.io/dsh-ai-team/cost.html)
 
@@ -69,7 +69,7 @@ dsh --profile web --no-open --port 33271
 <details>
 <summary>查看自动补位复验的任务详情</summary>
 
-[![任务详情显示后备评审自动接手，原交单和验收清单仍在同一张卡上](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.1/site/screens/qa-standby.png)](https://suifei.github.io/dsh-ai-team/gallery.html#52)
+[![任务详情显示后备评审自动接手，原交单和验收清单仍在同一张卡上](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.2/site/screens/qa-standby.png)](https://suifei.github.io/dsh-ai-team/gallery.html#52)
 
 <sub>隔离的 DSH 0.4.0-rc.1 实测，使用演示数据和受控模型。</sub>
 
@@ -81,13 +81,13 @@ dsh --profile web --no-open --port 33271
 
 | 中心枢纽 · 管理主仓库，邀请同事 | 参与者 · 发布问题，领取任务 |
 | --- | --- |
-| [![本机枢纽的邀请、网络和问题发布入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.1/site/screens/collaboration-hub.png)](https://suifei.github.io/dsh-ai-team/gallery.html#49) | [![切到参与者，给订单体验组提出需求](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.1/site/screens/collaboration-participant.png)](https://suifei.github.io/dsh-ai-team/gallery.html#50) |
+| [![本机枢纽的邀请、网络和问题发布入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.2/site/screens/collaboration-hub.png)](https://suifei.github.io/dsh-ai-team/gallery.html#49) | [![切到参与者，给订单体验组提出需求](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.2/site/screens/collaboration-participant.png)](https://suifei.github.io/dsh-ai-team/gallery.html#50) |
 
 **参与者提交 PR → 评审人核对并批准 → 发起人合入集成分支**
 
 执行者不能自审。批准只对当前提交有效，合入后原工作分支保持不变。
 
-[![评审人逐文件对照订单样例，核对 79 元和 80 元两项运费结果，批准或退回修改](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.1/site/screens/collaboration-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#44)
+[![评审人逐文件对照订单样例，核对 79 元和 80 元两项运费结果，批准或退回修改](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.2/site/screens/collaboration-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#44)
 
 优先使用可信局域网。临时公网默认关闭，开启需安装 `cloudflared`。请分开发送地址和邀请码。领取时会同步 Git 基线和历史，只授权可信设备。
 
@@ -152,6 +152,8 @@ suifei 把 GitHub 的问题、提交和评审放进同一张任务卡，也提�
 <!-- readme: contributors -end -->
 
 ## 最近更新
+
+**0.6.2**　QA 自己交单时可由已有评审员自动补位复验。沿用原交单、证据和清单，验收通过后解锁依赖任务。
 
 **0.6.1**　新版工作台把常用操作放进蓝色工具栏。同一项目可同时主持天网枢纽、加入同事的枢纽，切换身份就能向任一方发布问题。
 
