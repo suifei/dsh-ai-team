@@ -1647,9 +1647,10 @@ window.__ModuleLoader__.load({
 			done: 'catDone',
 		};
 		const PROJECT_TABS = [['main','main','chat'],['board','boardTab','board'],['center','centerTab','menu'],['situation','tabSituation','layers']];
-		const projectTabs = hosted => hosted
+		const skyTab = ['sky','collaborationBoard','skynet'];
+		const projectTabs = (hosted, participant) => participant ? [skyTab] : hosted
 			? PROJECT_TABS.map(tab=>tab[0]==='center'?['center','collaborationBoard','skynet']:tab)
-			: [...PROJECT_TABS,['sky','collaborationBoard','skynet']];
+			: [...PROJECT_TABS,skyTab];
 		const TEAM_TABS = [['members','teamMembersTab','users'],['presets','teamPresets','layers'],['people','teamPeople','folder']];
 		const cx = (...parts) => parts.filter(Boolean).join(' ');
 		// R-04 失败人话化：账本事件语言（member/llm-failed 的 category）转译为
@@ -4172,8 +4173,8 @@ window.__ModuleLoader__.load({
 			return h('div',{role:'group','aria-label':label,className:cx('at-workbar',className),...attrs},...controls);
 		}
 
-		function WorkspaceTabs({t,team=false,active,onSelect,count,collaboration=false}) {
-			const tabs = team ? TEAM_TABS : projectTabs(collaboration);
+		function WorkspaceTabs({t,team=false,active,onSelect,count,collaboration=false,participant=false}) {
+			const tabs = team ? TEAM_TABS : projectTabs(collaboration,participant);
 			const keyDown = event=>{
 				const index = tabs.findIndex(([id])=>id===active);
 				const next = {Home:0,End:tabs.length-1,ArrowRight:(index+1)%tabs.length,ArrowLeft:(index+tabs.length-1)%tabs.length}[event.key];
@@ -4191,7 +4192,7 @@ window.__ModuleLoader__.load({
 					id==='board'?h('span',{className:'at-tabcount'},count):null)));
 		}
 
-		function ProjectHeader({ t, title, project, goal, actions, onDispatch, hasDraft, concurrency, tabs, back }) {
+		function ProjectHeader({ t, title, project, participant, goal, actions, onDispatch, hasDraft, concurrency, tabs, back }) {
 			const [open, setOpen] = React.useState(false);
 			const [mutedTip, setMutedTip] = React.useState(null);
 			const close = () => setOpen(false);
@@ -4213,7 +4214,7 @@ window.__ModuleLoader__.load({
 				if (detailed) return h('div', { key:icon, className:'at-action-row' }, button, h('span', { className:'at-action-hint' }, hint));
 				return Tooltip ? h(Tooltip, { key:icon, label:hint, disabled:mutedTip === icon, portal:true, side:'bottom', maxWidth:300, delayMs:250 }, button) : button;
 			};
-			const path = project && h('div', { className:'at-workspacepath', title:project.workspacePath || t('workspaceHint') },
+			const path = project && !participant && h('div', { className:'at-workspacepath', title:project.workspacePath || t('workspaceHint') },
 				project.workspacePath ? t('workspace') + '：' + project.workspacePath : t('workspaceUnset'));
 			return h(React.Fragment, null,
 				h('div', { className:'at-project-title' },
@@ -4275,7 +4276,7 @@ window.__ModuleLoader__.load({
 					})));
 		}
 
-		function CollaborationPane({ t, projectId, hosted:hasHub, onProject, onTask }) {
+		function CollaborationPane({ t, projectId, hosted:hasHub, participant, onProject, onTask, askConfirm }) {
 			const [visiting,setVisiting]=React.useState(!hasHub);
 			const [preview,setPreview]=React.useState(null);
 			const [transfer,setTransfer]=React.useState(null);
@@ -4319,6 +4320,7 @@ window.__ModuleLoader__.load({
 			const [busy, setBusy] = React.useState(false);
 			const [notice, setNotice] = React.useState('');
 			const guard = React.useRef(false);
+			const revision = React.useRef(0);
 			const zh = t('projectControls') === '项目操作';
 			const label = (ch, en) => zh ? ch : en;
 			const title = t('collaborationBoard');
@@ -4338,12 +4340,26 @@ window.__ModuleLoader__.load({
 					method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({action, projectId, centerId:pin,...body}),
 				});
 				const result = await res.json();
-				if (!res.ok) throw Object.assign(new Error(result.error?.message || t('loadFail')), {status:res.status});
+				if (!res.ok) throw Object.assign(new Error(result.error?.message || t('loadFail')), {status:res.status,action});
 				return result;
 			};
-			const syncFailed=error=>{
+			const receivePeer=next=>{
+				if (peer?.centerId && next.centerId!==peer.centerId || peer?.id && next.id && peer.id!==next.id ||
+					!next.connected && (peer?.connected || next.reason!==peer?.reason)) {
+					revision.current++;
+					clearRemoteDraft();
+					if (!hosted) setNotice('');
+				}
+				setPeer(next);
+				setUnreachable(false);
+			};
+			const syncFailed=async error=>{
+				// A proxy may also send HTTP 401. Only the host knows if the device was revoked.
 				if (!hosted && error.status===401) {
-					setPeer(null); clearRemoteDraft(); setNotice(error.message);
+					const before=revision.current;
+					const connection=await call('peer.connection').catch(()=>null);
+					if (before!==revision.current) return;
+					if (connection && !connection.connected) return receivePeer(connection);
 				}
 				setUnreachable(true);
 			};
@@ -4353,25 +4369,30 @@ window.__ModuleLoader__.load({
 				setListen(previous=>value.center?.url ? new URL(value.center.url).hostname :
 					value.addresses.includes(previous) ? previous : value.addresses.find(item=>/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(item)) || value.addresses[0]);
 				const connection = await call('peer.connection');
+				if (!connection.connected) return receivePeer(connection);
 				if (peer?.centerId && connection.centerId!==peer.centerId) clearRemoteDraft();
-				setPeer(previous=>previous?.centerId === connection.centerId && previous?.address === connection.address ? {...previous,...connection} : connection);
-				if (!hosted && connection.connected) {
-					setPeer(await call('peer.status',{centerId:connection.centerId}).catch(error=>{syncFailed(error);throw error;}));
-				}
-				setUnreachable(false);
+				// Last known approval identifies the leave action offline, never grants board access.
+				setPeer(previous=>previous?.connected && previous.centerId===connection.centerId && previous.address===connection.address &&
+					previous.id===connection.id ? {...previous,...connection} : {...connection,cached:true});
+				if (hosted) setUnreachable(false);
+				else await call('peer.status',{centerId:connection.centerId}).then(receivePeer,syncFailed);
 			};
 			const run = async (work, refresh = true) => {
 				if (guard.current) return;
+				revision.current++;
 				guard.current = true;
 				setBusy(true);
 				setNotice('');
 				try { await work(); if (refresh) await reload(); }
-				catch (error) { if (error.status===401) syncFailed(error); setNotice(error.message); }
+				catch (error) {
+					if (error.status===401 && peer?.connected && !hosted && error.action!=='peer.join') await syncFailed(error);
+					else setNotice(error.message);
+				}
 				finally { guard.current = false; setBusy(false); }
 			};
-			React.useEffect(()=>{ void run(reload,false); }, [projectId,hosted]);
+			React.useEffect(()=>{ void run(reload,false); return ()=>{revision.current++;}; }, [projectId,hosted]);
 			React.useEffect(()=>{
-				if (!busy || hosted || !peer?.approved) {setTransfer(null);return;}
+				if (!busy || hosted || !peer?.connected || !peer.approved || peer.cached) {setTransfer(null);return;}
 				let retired=false, timer;
 				const poll=async()=>{
 					const next=await call('peer.progress').catch(()=>null);
@@ -4383,21 +4404,26 @@ window.__ModuleLoader__.load({
 				return ()=>{retired=true;clearTimeout(timer);};
 			},[busy,projectId,hosted,peer?.centerId]);
 			React.useEffect(()=>{
-				if (!hosted && !peer?.connected) return;
+				const notifying=!hosted && peer?.pendingLeave;
+				if (!hosted && !peer?.connected && !notifying) return;
 				let pending=false, retired=false;
 				const update=async()=>{
 					if(document.hidden || guard.current || pending || retired) return;
+					const before=revision.current;
 					pending=true;
 					try {
-						const current=await call(hosted?'info':'peer.status');
-						if (!retired && !guard.current) { (hosted ? setInfo : setPeer)(current); setUnreachable(false); }
-					} catch (error) { if(!retired && !guard.current) syncFailed(error); }
+						const current=await call(hosted?'info':notifying?'peer.connection':'peer.status');
+						if (retired || before!==revision.current) return;
+						if (hosted) {setInfo(current); setUnreachable(false);}
+						else if (notifying && current.connected) receivePeer({...current,cached:true});
+						else receivePeer(current);
+					} catch (error) { if(!notifying && !retired && before===revision.current) await syncFailed(error); }
 					finally { pending=false; }
 				};
-				const timer=setInterval(update,hosted?6000:peer?.approved?30000:7000);
+				const timer=setInterval(update,hosted?6000:notifying || peer?.approved?30000:7000);
 				document.addEventListener('visibilitychange',update);
 				return ()=>{retired=true; clearInterval(timer); document.removeEventListener('visibilitychange',update);};
-			},[projectId,hosted,peer?.connected,peer?.approved,peer?.address,peer?.centerId,busy]);
+			},[projectId,hosted,peer?.connected,peer?.pendingLeave,peer?.approved,peer?.address,peer?.centerId,peer?.id,busy]);
 			const issueText = draft.trim().split('\n');
 			const create = () => run(async ()=>{
 				setPublishing(true);
@@ -4465,7 +4491,7 @@ window.__ModuleLoader__.load({
 				setNativePreview(null);
 				const {taskId,action,base,source,sourceId,repoId,branch,provider,repo,commit,attemptId}=preview;
 				const result=await call('peer.'+action,{taskId,confirmed:true,base,source,sourceId,repoId,branch,provider,repo,commit,attemptId});
-				if (action==='claim') await onProject(result.projectId,false);
+				if (action==='claim') await onProject(result.projectId);
 				else if (action==='nativeSync') setNotice(result.updated?label('已同步，请团队复验后再交付。','Synced. Verify before submitting.'):label('已是最新版本','Already up to date'));
 			},preview.action!=='claim');
 			const nativeCard=(item,remote,job)=>{
@@ -4523,7 +4549,7 @@ window.__ModuleLoader__.load({
 				return h('article',{key:item.id,className:'at-collab-issue','data-issue':item.number},
 					h('div',{className:'at-collab-head'},h('strong',null,highlight(heading)),
 						claimable && button(job?label('继续团队任务','Continue team task'):label('领取并交给本机团队','Claim for local team'),
-							()=>item.remote && !job?.ready?inspectNative(item,'claim'):run(async()=>{const result=await call('peer.claim',{taskId:item.id}); await onProject(result.projectId,false);},false),
+							()=>item.remote && !job?.ready?inspectNative(item,'claim'):run(async()=>{const result=await call('peer.claim',{taskId:item.id}); await onProject(result.projectId);},false),
 							false,'users','at-collab-accent',undefined,job?label('继续','Resume'):label('领取','Claim')),
 						button(label('讨论与记录','Discussion and history'),()=>remote?showDiscussion(item):onTask(item.id),false,'chat','at-icon-action'),
 						!item.parentId && button(label('添加子问题','Add sub-issue'),e=>{setParent(item); e.currentTarget.closest('.at-collab').querySelector('textarea')?.focus();},false,'plus','at-icon-action'),
@@ -4650,12 +4676,30 @@ window.__ModuleLoader__.load({
 			const internet = addressLine(center?.publicUrl,label('复制公网地址','Copy public address'));
 			const lanControl = center?.url ? button(label('关闭局域网入口','Stop LAN access'),()=>run(()=>call('stop')),false,'power')
 				: button(label('开启局域网','Start on LAN'),()=>run(()=>call('start',{host:listen})),!listen,'power');
+			const saved = peer?.migrate ? peer : peer?.saved;
+			const membership = peer?.connected ? peer : saved;
+			const withdrawing = membership?.approved===false || !membership?.approved && !!membership?.id;
+			const leaveLabel = withdrawing ? label('撤回申请','Withdraw request') : label('退出协作','Leave collaboration');
+			const leave = async()=>{
+				const before=revision.current;
+				const confirmed=await askConfirm(leaveLabel+' · '+(membership.name || membership.address),
+					label('本机代码、已提交的 PR 和历史记录都会保留。未交单的任务退回待领。枢纽离线时，恢复连接后再通知。',
+						'Local code, submitted PRs and history are kept. Unsubmitted work returns to the queue. An offline hub will be notified when it reconnects.'));
+				if (confirmed && before===revision.current) await run(async()=>{
+					receivePeer(await call('peer.leave',{centerId:membership.centerId,deviceId:membership.id}));
+				},false);
+			};
+			const leaveButton = membership?.centerId && button(leaveLabel,leave,false,'close','at-btn-warn');
 			const joining = !peer?.connected || joinAnother;
-			const connect = () => run(async()=>{
-				const target=await call(joining?'peer.join':'peer.address',joining ? {address,code:joinCode} : {address});
-				if (target.centerId!==peer?.centerId) clearRemoteDraft();
-				setPeer(target); setUnreachable(false); setPanel('');
-				setAddress(''); setJoinCode(''); setJoinAnother(false);
+			const connect = (action,input) => run(async()=>{
+				const before=revision.current;
+				const target=await call(action,input);
+				if (before!==revision.current) return;
+				setAddress(''); setJoinCode(''); setJoinAnother(false); setPanel('');
+				if (action==='peer.address' || action==='peer.join' && hasHub && !target.projectId) return receivePeer(target);
+				if (!target.projectId) throw new Error(label('没有取得独立工作区，请刷新后重试。','Workspace unavailable. Refresh and try again.'));
+				if (target.projectId===projectId) await reload();
+				else await onProject(target.projectId,'sky');
 			},false);
 			const canConnect = address.trim() && (joining ? joinCode.trim() : address.trim()!==peer?.address);
 			const showDiscussion=(task,body)=>run(async()=>{
@@ -4731,22 +4775,28 @@ window.__ModuleLoader__.load({
 									}),false,'flow','at-pr-merge') : null))) : null));
 			};
 			// A saved endpoint is not evidence of a live connection or of device approval.
-			const role=hosted?label('中心枢纽','Hub'):peer?.approved?label('参与者','Participant'):
-				peer?.id?label('申请加入中','Joining'):peer?.connected?label('已保存连接','Saved connection'):label('尚未加入','Not joined');
+			const ended=!peer?.connected && (peer?.reason==='left' ? label('已退出协作','Left collaboration') :
+				peer?.reason==='revoked' ? label('枢纽已移除本机','Device removed by hub') :
+				peer?.reason==='expired' ? label('授权已过期','Access expired') : '');
+			const role=hosted?label('中心枢纽','Hub'):saved?label('已保存授权','Saved access'):peer?.approved?label('参与者','Participant'):
+				withdrawing?label('申请加入中','Joining'):peer?.connected?label('已保存连接','Saved connection'):label('尚未加入','Not joined');
+			const ready=hosted || peer?.connected && peer.approved && !peer.cached;
 			const state=unreachable?'offline':hosted?(local||internet?'active':'idle'):
-				peer?.approved?'active':peer?.connected?'waiting':'idle';
+				ready?'active':peer?.connected?'waiting':'idle';
 			const connectionText=unreachable?label('同步失败 · 请检查连接','Sync failed · Check connection'):
 				!info?label('读取连接状态…','Checking connection…'):
 				hosted?(openingPublic?label('验证公网回连…','Checking public access…'):!local&&!internet?label('入口已关闭','Access closed'):
 					label('已授权 '+(devices.length-waiting.length)+' 台设备',(devices.length-waiting.length)+' devices approved')):
-				!peer?.connected?label('加入项目或在本机发起','Join or host a project'):
+				ended?ended+(peer.pendingLeave?label(' · 恢复连接后通知枢纽',' · Hub notification pending'):label(' · 可用新邀请码重新加入',' · Rejoin with a new code')):
+				saved?label('原授权可转到独立工作区','Move saved access to a separate workspace'):
+				!peer?.connected?participant?label('使用邀请码加入项目','Join with a code'):label('加入项目或在本机发起','Join or host a project'):
+				peer.cached?label('正在核对授权…','Checking access…'):
 				peer.approved?(peer.role==='reviewer'?label('已连接 · 可评审','Connected · Reviewer'):label('已连接 · 可领取','Connected · Contributor')):
-					peer.id?label('等待发起人批准','Waiting for approval'):label('正在核对授权…','Checking access…');
-			const ready=hosted || peer?.approved;
+				withdrawing?label('等待发起人批准','Waiting for approval'):label('正在核对授权…','Checking access…');
 			const inspect=mode=>run(async()=>{setPreview(null);setPreview(await call('preview',{mode}));},false);
 			const openCenter=selection=>run(async()=>{
 				const result=await call('create-center',{host:listen,selection});
-				await onProject(result.projectId,true);
+				await onProject(result.projectId,'center');
 			},false);
 			const shortId=sha=>sha?.slice(0,10) || '—';
 			const hostChoices=preview && h('div',{className:'at-collab-panel'},
@@ -4798,8 +4848,8 @@ window.__ModuleLoader__.load({
 							toolbar('public','cloud',center?.publicUrl ? label('临时公网 · 已开启','Temporary internet access · On') : label('临时公网 · 已关闭','Temporary internet access · Off')),
 							toolbar('people','users',label('设备授权','Devices')+(waiting.length?' · '+waiting.length+label(' 待批',' pending'):''))) :
 						h('div',{className:'at-collab-group at-target'},
-							peer?.connected ? toolbar('connection','flow',destination,false,label('更换枢纽地址','Change hub address')+' · '+peer.address) : h('b',null,label('加入同事的项目','Join a project')),
-							!hasHub && peer?.connected && toolbar('host','folderPlus',label('在本机发起协作','Host a project'))),
+							peer?.connected ? toolbar('connection','flow',destination,false,label('更换枢纽地址','Change hub address')+' · '+leaveLabel+' · '+peer.address) : h('b',null,ended?label('重新加入','Rejoin'):label('加入同事的项目','Join a project')),
+							!participant && !hasHub && peer?.connected && toolbar('host','folderPlus',label('在本机发起协作','Host a project'))),
 					ready && views,ready && search,
 						h('div',{className:'at-collab-actions'},
 							button(t('refresh'),()=>run(reload,false),false,'sync','at-icon-action'),
@@ -4821,7 +4871,7 @@ window.__ModuleLoader__.load({
 					transfer.total>0 && h('progress',{max:transfer.total,value:transfer.received ?? 0}),
 					transfer.total>0 && h('small',null,[transfer.received ?? 0,transfer.total].map(n=>(n/1048576).toFixed(2)).join(' / ')+' MiB'),
 					transfer.cancellable && h('button',{type:'button',className:'at-btn',onClick:()=>call('peer.cancel').catch(e=>setNotice(e.message))},label('停止准备','Stop'))),
-				!hosted && peer?.approved && !peer.remote && h('div',{className:'at-collab-actions'},
+				!hosted && ready && !peer.remote && h('div',{className:'at-collab-actions'},
 					h('strong',null,label('本机工作区','Local workspace')),
 					h('small',null,workspace ? shortId(workspace.head)+(workspace.head===peer.head ? label(' · 已就绪',' · Ready'):label(' · 上游已更新',' · Update available'))
 						:label('领取时自动准备，仅取一版','One version, prepared on claim')),
@@ -4863,16 +4913,24 @@ window.__ModuleLoader__.load({
 							waiting.length ? h('details',null,h('summary',null,label('默认长期有效','No expiry by default')),field(expiry,setExpiry,label('可选到期时间','Optional expiration'),'datetime-local')) : null),
 						waiting.map(device),panel==='people' ? devices.filter(d=>d.memberId).map(device) : null,
 						!devices.length ? h('small',null,label('点击「邀请同事」发出第一份邀请。','Invite your first collaborator.')) : null) : null) : h(React.Fragment,null,
+					saved && h('div',{className:'at-collab-actions at-connection-line'},h('b',{className:'at-collab-copy'},saved.name || saved.address),
+						button(label('转到独立工作区','Move to separate workspace'),()=>connect('peer.isolate',{centerId:saved.centerId}),
+							false,'flow','at-collab-accent',saved.address),leaveButton),
 					(!peer?.connected || panel==='connection' || unreachable) &&
-					h('form',{className:'at-collab-actions at-connection-line',onSubmit:e=>{e.preventDefault(); if (canConnect) void connect();}},
+					h('form',{className:'at-collab-actions at-connection-line',onSubmit:e=>{
+						e.preventDefault();
+						if (canConnect) void connect(joining?'peer.join':'peer.address',joining?{address,code:joinCode}:{address});
+					}},
 						field(address,setAddress,label('任务中心地址','Center address')),
 						joining ? field(joinCode,setJoinCode,label('邀请码','Invitation code')) : null,
-						h('button',{type:'submit',className:'at-btn at-collab-primary',disabled:busy||!canConnect},joining ? label('申请加入','Request access') : label('使用新地址继续','Continue at new address')),
-						peer?.saved && button(label('沿用原授权','Use saved connection'),()=>run(async()=>{
-							setPeer(await call('peer.address',peer.saved)); setJoinCode(''); setAddress(''); setUnreachable(false);
-						},false),!!(address || joinCode),'flow','',peer.saved.address),
-						peer?.connected ? button(joining ? label('返回换地址','Back to change address') : label('使用邀请码加入','Join with a code'),()=>{setJoinAnother(!joining); setAddress(''); setJoinCode('');}) : null),
-					!hasHub && (!peer?.connected || panel==='host') && h('div',{className:'at-collab-panel'},
+						h('button',{type:'submit',className:'at-btn at-collab-primary',disabled:busy||!canConnect},joining ? ended?label('重新加入','Rejoin'):label('申请加入','Request access') : label('使用新地址继续','Continue at new address')),
+						peer?.pendingLeave && peer.centerId && button(label('更新地址并通知','Update address and notify'),()=>run(async()=>{
+							receivePeer(await call('peer.leave',{centerId:peer.centerId,address:address.trim()}));
+							setAddress('');
+						},false),!address.trim() || !!joinCode.trim(),'sync'),
+						peer?.connected && button(joining ? label('返回换地址','Back to change address') : label('使用邀请码加入','Join with a code'),()=>{setJoinAnother(!joining); setAddress(''); setJoinCode('');}),
+						peer?.connected && leaveButton),
+					!participant && !hasHub && (!peer?.connected || panel==='host') && h('div',{className:'at-collab-panel'},
 						h('div',{className:'at-collab-title'},h('strong',null,label('在本机发起协作','Host a project')),
 							h('details',null,h('summary',null,label('选择网络','Choose network')),addressPicker),
 							button(label('创建协作项目','Create collaboration project'),()=>inspect('local'),!info?.workspace || !listen,'folderPlus','at-collab-accent')),
@@ -4892,7 +4950,7 @@ window.__ModuleLoader__.load({
 							!reportOnly && toolbar('scope','folder',label('限制修改范围','Limit changed paths')+(scopeDraft.trim()?' ✓':''),!scopeDraft.trim()),
 							!reportOnly && !hosted && !peer?.remote && button(label('交给本机团队','Start with local team'),()=>run(async()=>{
 								const result=await call('peer.propose',{title:issueText[0].slice(0,200),body:draft.trim()});
-								await onProject(result.projectId,false);
+								await onProject(result.projectId);
 							},false),!draft.trim()||!!parent||!!scopeDraft.trim()||unreachable,'users','at-icon-action',
 								label('主动提出改进并由本机团队领取','Propose and claim for this team')),
 							h('button',{type:'submit',className:'at-btn at-collab-primary',title:label('发布问题（Ctrl / ⌘ + Enter）','Publish issue (Ctrl / ⌘ + Enter)'),disabled:busy||!draft.trim()||!hosted && (unreachable||!peer?.centerId)},
@@ -6006,7 +6064,7 @@ window.__ModuleLoader__.load({
 			};
 			if (local) {
 				add('place','action:dispatch',t('quickTask'),'plus',data.project.name,onFindDispatch);
-				for (const [key,label,icon] of projectTabs(data.collaboration)) add('place','tab:'+key,t(label),icon,data.project.name,()=>onFindTab(key));
+				for (const [key,label,icon] of projectTabs(data.collaboration,data.participant)) add('place','tab:'+key,t(label),icon,data.project.name,()=>onFindTab(key));
 			}
 			add('place','tab:inbox',t('inbox'),'inbox',t('findPlace'),onInbox);
 			for (const [key,label,icon] of TEAM_TABS) add('place','team:'+key,t(label),icon,t('teamManagement'),()=>onFindTeam(key),t('teamManagement'));
@@ -6620,7 +6678,7 @@ window.__ModuleLoader__.load({
 		function LeftPanel({ t, data, projectId, activeId, scope, inboxUnread, onInbox, teamActive, onTeam, onProject, onNewProject, onFindOpen, onAgentMore, onAgentChat, onAgentRecover, memberListMode, onMemberListMode, collaborationActive, onCollaboration }) {
 			const projects = data.projects.filter((project) => !project.archived);
 			// 完整名册和人才池只在团队管理。项目内保留正在协作的成员直达会话。
-			const local = scope==='project' && projectId && data.project?.id===projectId && !data.project.archived;
+			const local = scope==='project' && projectId && data.project?.id===projectId && !data.project.archived && !data.participant;
 			const activeAgents = local ? data.agents.filter(agent=>agent.status!=='retired') : [];
 			const workingAgents = activeAgents.filter(agent=>agentStatusKey(agent)==='running');
 			const mode = memberListMode === 'working' ? 'working' : 'all';
@@ -8552,7 +8610,8 @@ window.__ModuleLoader__.load({
 			const [loadError, setLoadError] = React.useState('');
 			const [projectId, setProjectId] = React.useState(initialBoardProject);
 			const [scope, setScope] = React.useState('project');
-			const [tab, setTab] = React.useState(initialBoardProject ? 'board' : 'main');
+			const [selectedTab, setTab] = React.useState(initialBoardProject ? 'board' : 'main');
+			const tab = data?.participant ? 'sky' : selectedTab;
 			const [selected, setSelected] = React.useState('');
 			const [threadOpen, setThreadOpen] = React.useState(false);
 			const [draftMode, setMode] = useProjectValue(projectId, 'discuss');
@@ -8821,7 +8880,7 @@ window.__ModuleLoader__.load({
 				setData(next);
 				// 首次使用：默认项目没有工作目录时，插件还不完整可用——直接把「工作
 				// 目录」编辑器打开，并把宿主建议的目录填进去，用户确认后才继续。
-				if (next?.setupRequired === true && next?.project?.workspacePath === '') {
+				if (!next.participant && next.setupRequired === true && next.project?.workspacePath === '') {
 					setWorkspaceDraft(next.defaultWorkspace ?? '');
 					setWorkspaceError('');
 					setWorkspaceOpen(true);
@@ -9470,22 +9529,23 @@ window.__ModuleLoader__.load({
 				setBoardFilter('all');
 				setNote('');
 			}
-			async function switchProject(next, nextScope = 'project') {
+			async function switchProject(next, nextScope = 'project', alreadyActive = false) {
 				closeMobile();
 				if (next.id === projectId && scope === nextScope) return true;
 				if (projectSwitchRef.current) return false;
 				projectSwitchRef.current = true;
 				if (nextScope === 'team') setTeamSwitching(true);
 				try {
-					await runCommand('project.activate', { projectId: next.id }, projectId || next.id);
+					if (!alreadyActive) await runCommand('project.activate', { projectId: next.id }, projectId || next.id);
 					if (nextScope === 'project' || scopeRef.current === nextScope) setScope(nextScope);
-					setTab('main');
+					if (!alreadyActive) setTab('main');
 					setMemberView(null);
 					setBoardFilter('all');
 					setCenterFilter(null);
 					setDecisionFilter(null);
 					setThreadOpen(false);
 					await reloadData(next.id,true);
+					if (nextScope==='team' && dataRef.current?.participant) setScope('project');
 					if (nextScope === 'inbox' && scopeRef.current === 'inbox') loadRisks(next.id);
 					say(next.archived ? t('archivedNote') : t('projectSwitched'));
 					return true;
@@ -10694,7 +10754,7 @@ window.__ModuleLoader__.load({
 			const inPeople = scope === 'people';
 			const inTeam = scope === 'team' || scope==='presets';
 			const teamSection = scope==='team' ? 'members' : scope;
-			const teamProject = project && project.id === projectId && data.project?.id === projectId && !project.archived ? project : null;
+			const teamProject = project && project.id === projectId && data.project?.id === projectId && !project.archived && !data.participant ? project : null;
 			const quickOwner=projectLead(data.agents,project);
 			const quickBlock=blueprintProgress ? {reason:'quickPilot',label:'blueprintViewRecord',action:()=>setBlueprintOpen(projectId)}
 				: runStopped ? {reason:'quickPaused',label:'quickResume',action:toggleRunState}
@@ -10912,14 +10972,15 @@ window.__ModuleLoader__.load({
 				})
 				: inInbox ? renderInbox() : null;
 			// Keep the search draft, table position and canvas transform across management visits.
-			const openCollaboratingProject = async (id, hosted) => {
-				if (await switchProject({id})) setTab(hosted?'center':'main');
+			const openCollaboratingProject = async (id, destination='main') => {
+				// Joining or moving saved access already activates the participant workspace.
+				if (isCurrentProject() && await switchProject({id},'project',destination==='sky')) setTab(destination);
 			};
 			const onMain=scope==='project' && tab==='main';
 			const activeCards=onMain ? tasks.filter(openWork).sort((a,b)=>workOrder.indexOf(a.status)-workOrder.indexOf(b.status) || recentFirst(a,b)) : [];
 			const running=onMain && data.agents.some(a=>agentStatusKey(a)==='running');
 			const body = project && (data.collaboration ? tab==='center' : tab==='sky') && scope==='project'
-				? h(CollaborationPane,{key:projectId,t,projectId,hosted:data.collaboration,onProject:openCollaboratingProject,onTask:openTaskById})
+				? projectId && data.project?.id===projectId && h(CollaborationPane,{key:projectId,t,projectId,hosted:data.collaboration,participant:data.participant,askConfirm,onProject:openCollaboratingProject,onTask:openTaskById})
 				: project && tab === 'center' ? h(TaskCenter, { key:projectId, hidden:scope!=='project', t, tasks, agents:data.agents, stream:data.stream, project:teamProject, flowOptions:data.planOptions, selectedId:scope==='project' && threadOpen ? selected : null, onOpen:(task,event,focus)=>{ openTask(task,event); openTaskEvents(task.id,focus); },
 					onDecompose:async (task,payload)=>{
 						await runCommand('task.decompose',{ taskId:task.id, expectedRevision:task.revision, goals:payload.goals },projectId);
@@ -11069,17 +11130,17 @@ window.__ModuleLoader__.load({
 							? h(ModelAlert,{t,agents:data.agents,projectId,onSwitch:configProjectModels}) : null,
 						memberViewAgent ? null : h('header', { className: 'at-chead' },
 							h(ProjectHeader, {
-								key:project?.id, t, title:headerTitle, project:scope==='project' ? project : null,
+								key:project?.id, t, title:headerTitle, project:scope==='project' ? project : null, participant:data.participant,
 								back:scope!=='project' && project ? {name:project.name,title:tf(t,'projectBack',{name:project.name}),onClick:returnToProject} : null,
 								tabs:inTeam || inPeople ? h(WorkspaceTabs,{t,team:true,active:teamSection,onSelect:selectTeamTab})
-								: scope==='project' && project ? h(WorkspaceTabs,{t,active:tab,count:boardTaskCount,collaboration:data.collaboration,onSelect:next=>{
+								: scope==='project' && project ? h(WorkspaceTabs,{t,active:tab,count:boardTaskCount,collaboration:data.collaboration,participant:data.participant,onSelect:next=>{
 										if (next==='center') setCenterFilter(null);
 										selectTab(next);
 									}}) : null,
 								concurrency:showSlots ? slots : null,
 								onDispatch:teamProject&&!data.collaboration?()=>setQuickFor(projectId):null,
 								hasDraft:!!(quickDraft?.text || quickDraft?.files?.length),
-								goal:data.collaboration ? null : teamProject && data.goalProgress && !inInbox && !inPeople && !inTeam
+								goal:data.collaboration || data.participant ? null : teamProject && data.goalProgress && !inInbox && !inPeople && !inTeam
 									? h(GoalList, { key: teamProject.id, t, progress: data.goalProgress, tasks, project: teamProject, agents:data.agents, planOptions:data.planOptions, onTask: openTaskById,
 										onPlan:async payload=>{
 											await runCommand('project.plan', payload, teamProject.id);
@@ -11107,7 +11168,7 @@ window.__ModuleLoader__.load({
 										hint:t(runStopped ? 'runResumeHint' : 'runStateHint'), onClick:toggleRunState },
 									{ icon:'file', label:t('handoffBtn'), hint:t(project.workspacePath ? 'handoffHint' : 'workspaceRequired'), onClick:makeHandoff },
 									{ icon:'archive', label:t('archiveProject'), hint:t('archiveHint'), onClick:archiveCurrentProject },
-								].filter(action=>!data.collaboration || ['flow','check','archive'].includes(action.icon)),
+								].filter(action=>data.participant ? action.icon==='archive' : !data.collaboration || ['flow','check','archive'].includes(action.icon)),
 							})),
 						blueprintProgress && scope === 'project' && !memberViewAgent ? h(BlueprintProcess, {
 							t, progress: blueprintProgress, task: blueprintTask, agents: data.agents, stopped: runStopped,

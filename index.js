@@ -2157,7 +2157,7 @@ export function apply(ctx, config = {}) {
 			}, {});
 		};
 		const pmoTick = async (projectRuntime) => {
-			if (!projectRuntime || projectRuntime.collaboration || heap.active) return;
+			if (!projectRuntime || projectRuntime.collaboration || projectRuntime.participant || heap.active) return;
 			// 归档修复重试点：boot 时 workspaceRegistry 往往还没 active，等 tick
 			// （60s 后）再试一次；修好即置位，之后每个 tick 直接返回。
 			await repairArchivedHosts();
@@ -3321,7 +3321,7 @@ export function apply(ctx, config = {}) {
 		}
 		attachRuntime = (runtime) => {
 			runtime.service.attachmentStore = () => serviceOf(ctx,'attachments');
-			if (runtime.collaboration) {
+			if (runtime.collaboration || runtime.participant) {
 				runtime.ledger.onEvent = event => broadcast(event, runtime);
 				for (const task of Object.values(runtime.service.state.tasks)) {
 					if (task.gitAttempt?.state === 'queued') void runtime.service.queueGitIntegration(runtime.id, task.id);
@@ -3395,7 +3395,7 @@ export function apply(ctx, config = {}) {
 				// A restart is an explicit lifecycle event: resume unfinished Tasks
 				// once per Project, without timers or periodic polling.
 				for (const runtime of value.runtimes.values()) {
-					if (runtime.collaboration) continue;
+					if (runtime.collaboration || runtime.participant) continue;
 					void advanceBlueprint(runtime);
 					queueReviews(runtime);
 					void wakeFromResult(runtime, { event: { type: 'team/startup' } }, {}).catch((error) => {
@@ -4340,6 +4340,7 @@ export function apply(ctx, config = {}) {
 						return send(res, {
 							...bootstrap,
 							collaboration: bootstrapRuntime.collaboration,
+							participant: bootstrapRuntime.participant,
 							concurrency: concurrencySnapshot(bootstrapRuntime),
 							heapPressure: heap.active,
 							heapUsage: heap.usage,

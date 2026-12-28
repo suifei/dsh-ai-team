@@ -511,7 +511,7 @@ function byType(tree, type) {
 	return found;
 }
 
-async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,collaboration,markdown=true}={}) {
+async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,collaboration,onActivate,markdown=true}={}) {
 	const source=await readFile(new URL('../client.js',import.meta.url),'utf8');
 	const data=structuredClone(BOOTSTRAP),React=makeReact(),commands=[],uploads=[];
 	data.projects[0].owner='a1';
@@ -545,6 +545,7 @@ async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,
 			if (url.endsWith('/commands')) {
 				const command=JSON.parse(options.body);
 				if (command.type==='project.activate') {
+					onActivate?.(command.payload.projectId);
 					data.project=data.projects.find(p=>p.id===command.payload.projectId);
 					return ok({});
 				}
@@ -1843,9 +1844,9 @@ test('同一个天网切换枢纽与参与者，分别保留草稿，向指定�
 	assert.equal(draft().value,'只在本机发布');
 });
 
-async function collaborationView(collaboration,browser={}) {
-	const {render,tick,find,commands,data}=await dispatchHarness({
-		browser:{setInterval:()=>1,clearInterval(){},...browser},collaboration,
+async function collaborationView(collaboration,browser={},options={}) {
+	const {render,tick,find,commands,data,select,update}=await dispatchHarness({
+		...options,browser:{setInterval:()=>1,clearInterval(){},...browser},collaboration,
 	});
 	const settle=async()=>{for(let i=0;i<4;i++){render();await tick();}};
 	const pane=()=>find(render(),'at-collab');
@@ -1858,8 +1859,234 @@ async function collaborationView(collaboration,browser={}) {
 	};
 	byClass(render(),'at-navrow').find(node=>node.props['data-nav']==='collaboration').props.onClick();
 	await settle();
-	return {pane,settle,button,click,commands,data};
+	return {pane,settle,button,click,commands,data,render,find,select,update};
 }
+
+test('天网无会话也能申请加入，旧项目和全局授权须显式转到独立工作区，切回参与项目仍直达天网',async()=>{
+	for(const origin of ['join','migrate','saved']){
+		const calls=[],activated=[];
+		const sky={id:'prj_sky_12',name:'配送参与区',workspacePath:''};
+		const access={centerId:'hub',id:'dev',approved:true,address:'http://127.0.0.1:1234',name:'配送'};
+		const {pane,click,button,settle,render,data,find,select,update,commands}=await collaborationView(input=>{
+			calls.push(input);
+			if(input.action==='info') return {addresses:[],issues:[]};
+			if(input.action==='peer.connection') {
+				if(input.projectId===sky.id)return {...access,connected:true};
+				return {connected:false,...(origin==='migrate'?{...access,migrate:true}:origin==='saved'?{saved:{centerId:access.centerId,address:access.address}}:{})};
+			}
+			if(input.action==='peer.status')return {...access,connected:true,issues:[]};
+			if(input.action==='peer.join'||input.action==='peer.isolate')return {projectId:sky.id};
+		},{},{
+			setup(data){data.agents=[];data.stream=[];data.tasks=[];data.projects.push(sky);},
+			onActivate:id=>activated.push(id),
+			bootstrap(url,data){
+				const id=new URL(url,'http://localhost').searchParams.get('project');
+				if(id)data.project=data.projects.find(p=>p.id===id);
+				return {ok:true,json:async()=>({...data,participant:data.project.id===sky.id})};
+			},
+		});
+		assert.deepEqual(calls.map(c=>c.action),['info','peer.connection']);
+		assert.equal(find(pane(),'at-collab-compose'),undefined);
+		if(origin==='join'){
+			const form=()=>byType(pane(),'form')[0];
+			update(byType(form(),'input')[0].props,access.address);
+			update(byType(form(),'input')[1].props,'012345abcdef');
+			form().props.onSubmit({preventDefault(){}});
+			await settle();
+			assert.deepEqual(calls[2],{projectId:'prj_t',action:'peer.join',address:access.address,code:'012345abcdef'});
+		}else{
+			assert.ok(button('退出协作'));
+			await click('转到独立工作区');
+			assert.deepEqual(calls[2],{projectId:'prj_t',action:'peer.isolate',centerId:access.centerId});
+		}
+		assert.equal(data.project.id,sky.id);
+		assert.deepEqual(activated,[],'加入和迁移已在宿主激活目标，原项目无需收到命令');
+		assert.ok(find(pane(),'at-collab-compose'));
+		assert.equal(button('在本机发起协作'),undefined);
+		assert.deepEqual(byClass(render(),'at-tab').map(b=>b.props['data-tab']),['sky']);
+		assert.equal(find(render(),'at-quick-trigger'),undefined);
+		find(render(),'at-project-controls').props.onClick();
+		assert.match(JSON.stringify(find(render(),'at-project-dialog')),/归档项目/);
+		find(render(),'at-project-dialog').props.onClose();
+		await select(data.projects[0]);
+		assert.ok(find(render(),'at-quick-trigger'));
+		await select(sky);await settle();
+		assert.deepEqual(activated,['prj_t',sky.id]);
+		assert.ok(find(pane(),'at-collab-compose'));
+		assert.ok(calls.slice(3).every(c=>c.projectId===sky.id));
+		assert.equal(commands.length,0);
+	}
+});
+
+test('天网重开参与工作区只读取当前绑定，未批准时不要求工作目录或创建会话',async()=>{
+	const calls=[];
+	const {render,find,tick,commands}=await dispatchHarness({
+		setup(data){
+			const sky={id:'prj_sky_12',active:true,name:'配送参与区',workspacePath:''};
+			data.projects.push(sky);
+			Object.assign(data,{project:sky,participant:true,setupRequired:true,agents:[],stream:[],tasks:[]});
+		},
+		browser:{setInterval:()=>1,clearInterval(){}},
+		collaboration(input){
+			calls.push(input);
+			if(input.action==='info')return {addresses:[]};
+			return {centerId:'hub',address:'http://127.0.0.1:1234',connected:true,id:'dev',approved:false};
+		},
+	});
+	for(let i=0;i<3;i++){render();await tick();}
+	assert.deepEqual(calls.map(c=>[c.projectId,c.action]),['info','peer.connection','peer.status'].map(action=>['prj_sky_12',action]));
+	assert.match(JSON.stringify(find(render(),'at-collab')),/等待发起人批准/);
+	assert.equal(find(render(),'at-modal'),undefined);
+	assert.equal(find(render(),'at-quick-trigger'),undefined);
+	assert.equal(commands.length,0);
+});
+
+test('天网中枢仍可直接作为参与者加入另一枢纽，保留双身份',async()=>{
+	const calls=[];
+	const {render,pane,update,settle,button,data}=await collaborationView(input=>{
+		if(input.action==='info')return {addresses:[],center:{devices:[]},issues:[]};
+		if(input.action==='peer.connection')return {connected:false};
+		calls.push(input);
+		return {centerId:'hub',address:input.address,name:'配送',connected:true,id:'dev',approved:false};
+	},{},{setup(data){data.collaboration=true;}});
+	byType(render(),'button').find(b=>b.props['data-side']==='peer').props.onClick();await settle();
+	const form=()=>byType(pane(),'form')[0];
+	update(byType(form(),'input')[0].props,'http://127.0.0.1:1234');
+	update(byType(form(),'input')[1].props,'012345abcdef');
+	form().props.onSubmit({preventDefault(){}});await settle();
+	assert.deepEqual(calls.map(c=>c.action),['peer.join']);
+	assert.ok(button('配送'));
+	assert.ok(byType(render(),'button').find(b=>b.props['data-side']==='hub'));
+	assert.equal(data.project.id,'prj_t');
+});
+
+test('天网退出或撤回须确认，离线保留退出入口，通知地址变更时只重试原枢纽',async()=>{
+	for(const state of ['approved','pending','offline','legacy']){
+		const calls=[];
+		const connection={connected:true,centerId:'hub',id:'dev',approved:state!=='pending',address:'http://127.0.0.1:1234',name:'配送'};
+		const {pane,click,button,render,find,settle,update}=await collaborationView(input=>{
+			if(input.action==='info')return {addresses:[],issues:[]};
+			if(input.action==='peer.connection')return state==='legacy'?{...connection,connected:false,migrate:true}:connection;
+			if(input.action==='peer.status'){
+				if(state==='offline')throw new Error('offline');
+				return {...connection,issues:[]};
+			}
+			calls.push(input);
+			return {connected:false,centerId:connection.centerId,reason:'left',pendingLeave:state==='offline' && !input.address};
+		});
+		const action=state==='pending'?'撤回申请':'退出协作';
+		if(state==='offline'){
+			assert.match(JSON.stringify(pane()),/同步失败/);
+			assert.equal(find(pane(),'at-collab-compose'),undefined);
+		}else if(state!=='legacy')await click('配送');
+		const answer=async label=>{
+			const dialog=find(render(),'WorkbenchDialog');
+			assert.match(JSON.stringify(dialog),/本机代码.*PR.*历史记录.*未交单.*待领.*恢复连接/);
+			byType(dialog,'button').find(b=>b.children.includes(label)).props.onClick();
+			await settle();
+		};
+		await click(action);
+		await answer('取消');
+		assert.equal(calls.length,0);
+		await click(action);
+		await answer('确定');
+		assert.deepEqual(calls,[{action:'peer.leave',projectId:'prj_t',centerId:'hub',deviceId:'dev'}]);
+		assert.match(JSON.stringify(pane()),/已退出协作.*重新加入/);
+		assert.doesNotMatch(JSON.stringify(pane()),/同步失败|发给枢纽|配送/);
+		if(state==='offline'){
+			assert.equal(button('更新地址并通知').props.disabled,true);
+			const address='http://127.0.0.1:1235';
+			update(byType(pane(),'input').find(i=>i.props['aria-label']==='任务中心地址').props,address);
+			await click('更新地址并通知');
+			assert.deepEqual(calls[1],{action:'peer.leave',projectId:'prj_t',centerId:'hub',address});
+			assert.equal(button('更新地址并通知'),undefined);
+		}
+	}
+});
+
+test('天网退出通知待送时只看本机状态，送达后停止检查',async()=>{
+	const calls=[],timers=new Set();
+	const {pane,settle}=await collaborationView(input=>{
+		calls.push(input.action);
+		if(input.action==='info')return {addresses:[]};
+		if(input.action==='peer.connection')return {connected:false,centerId:'hub',reason:'left',pendingLeave:calls.length===2};
+	},{setInterval(fn){timers.add(fn);return fn;},clearInterval(fn){timers.delete(fn);}});
+	assert.match(JSON.stringify(pane()),/恢复连接后通知枢纽/);
+	assert.equal(timers.size,1);
+	await [...timers][0]();await settle();
+	assert.deepEqual(calls,['info','peer.connection','peer.connection']);
+	assert.equal(timers.size,0);
+	assert.match(JSON.stringify(pane()),/已退出协作/);
+	assert.doesNotMatch(JSON.stringify(pane()),/更新地址并通知/);
+});
+
+test('天网移除和过期立即清掉看板与草稿，停止轮询，迟到的旧状态不能覆盖退出',async()=>{
+	for(const reason of ['revoked','expired','left']){
+		const timers=new Map();
+		const connection={connected:true,centerId:'hub',address:'http://127.0.0.1:1234'};
+		const participant={...connection,approved:true,issues:[],id:'dev',name:'配送'};
+		const ended={connected:false,centerId:'hub',reason};
+		let reads=0,finish;
+		const {pane,click,render,find,settle,update}=await collaborationView(input=>{
+			if(input.action==='info')return {addresses:[]};
+			if(input.action==='peer.connection')return reads?ended:connection;
+			if(input.action==='peer.leave')return ended;
+			if(input.action==='peer.status'){
+				if(++reads===1) return participant;
+				if(reason==='left')return new Promise(resolve=>{finish=resolve;});
+				return ended;
+			}
+		},{setInterval(fn,ms){timers.set(ms,fn);return ms;},clearInterval(id){timers.delete(id);}});
+		update(find(pane(),'textarea').props,'旧问题不应保留');
+		const poll=timers.get(30000);
+		if(reason==='left'){
+			await click('配送');
+			const previous=poll();
+			await click('退出协作');
+			find(find(render(),'WorkbenchDialog'),'at-btn-primary').props.onClick();
+			await new Promise(resolve=>setImmediate(resolve));
+			finish(participant);
+			await previous;
+		}else await poll();
+		await settle();
+		assert.match(JSON.stringify(pane()),{revoked:/枢纽已移除本机/,expired:/授权已过期/,left:/已退出协作/}[reason]);
+		assert.doesNotMatch(JSON.stringify(pane()),/同步失败|旧问题不应保留|配送|发给枢纽/);
+		assert.equal(timers.size,0);
+		await poll();
+		await click('刷新');
+		assert.equal(reads,2);
+		assert.match(JSON.stringify(pane()),/重新加入/);
+	}
+});
+
+test('天网 HTTP 401 回读本机授权，代理拦截保留退出入口，确认过期才结束连接',async()=>{
+	const connection={connected:true,centerId:'hub',id:'dev',approved:true,address:'http://127.0.0.1:1234',name:'配送'};
+	let reachable=false,expired=false;
+	const actions=[];
+	const {pane,button,click}=await collaborationView(input=>{
+		actions.push(input.action);
+		if(input.action==='info')return {addresses:[]};
+		if(input.action==='peer.connection')return expired?{connected:false,reason:'expired',centerId:'hub'}:connection;
+		if(input.action==='peer.status'){
+			if(!reachable)throw Object.assign(new Error('HTTP 401'),{status:401});
+			return {...connection,issues:[],head:'1'.repeat(40)};
+		}
+		if(input.action==='peer.initialize'){
+			expired=true;
+			throw Object.assign(new Error('HTTP 401'),{status:401,action:input.action});
+		}
+	});
+	assert.deepEqual(actions,['info','peer.connection','peer.status','peer.connection']);
+	assert.match(JSON.stringify(pane()),/同步失败/);
+	assert.ok(button('退出协作'));
+	reachable=true;
+	await click('刷新');
+	await click('提前初始化');
+	assert.deepEqual(actions.slice(-2),['peer.initialize','peer.connection']);
+	assert.match(JSON.stringify(pane()),/授权已过期/);
+	assert.equal(button('退出协作'),undefined);
+	assert.doesNotMatch(JSON.stringify(pane()),/同步失败|已移除/);
+});
 
 test('天网从进行中的项目预览共享版本，选择之前不写仓库、不暂停、不占单',async()=>{
 	const local={head:'1'.repeat(40),team:'2'.repeat(40),changes:4,date:'2026-12-28',origin:{repo:'team/demo'}};

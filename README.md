@@ -105,6 +105,8 @@ dsh --profile web --no-open --port 33271
 
 本机枢纽按版本准备浅仓库，复用已校验的对象，交付只传差量。成员可以重置或撤销初始化。选用原 GitHub 或 GitLab 仓库时，沿用各自的平台权限，通过共享分支或 Fork 提交 PR / MR，在原平台完成合入。
 
+从普通项目加入会打开独立的天网工作区。参与者点枢纽名称即可 **退出协作**，本地代码和已提交的 PR 保留。中枢离线时先在本机退出，恢复连接后自动通知中枢，把未交单任务退回待领。
+
 优先使用可信局域网。临时公网默认关闭，开启需安装 `cloudflared`。请分开发送地址和邀请码，只授权可信设备。
 
 [跟图操作 · 局域网与公网](https://suifei.github.io/dsh-ai-team/collaboration.html) · [看板](https://suifei.github.io/dsh-ai-team/gallery.html#43) · [贡献榜](https://suifei.github.io/dsh-ai-team/gallery.html#48)

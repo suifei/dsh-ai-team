@@ -233,7 +233,7 @@ test('同一项目一边主持一边参与，远端发布不自动领单，项�
 	assert.equal((await west('info')).issues.length,1);
 	await routes.close();
 	routes=collaborationRoutes(options);
-	assert.equal((await east('peer.connection')).centerId,'prj_west');
+	assert.deepEqual(await east('peer.connection'),{connected:false,centerId:'prj_west',reason:'revoked',pendingLeave:false});
 	assert.equal((await west('peer.connection')).centerId,'prj_east');
 	// Simulate the unscoped device selection written by earlier releases.
 	const legacy=new CollaborationPeer({dataDir:rootDir});
@@ -342,7 +342,8 @@ test('public listener keeps credentials and Git encrypted and preserves a device
 	assert.deepEqual([resumed.id, resumed.approved, resumed.issues.length], [pending.id, true, 1]);
 	assert.equal(center.info().devices.length, 1);
 	await center.revoke(pending.id);
-	await assert.rejects(peer.run('status'), error => error.status === 401);
+	assert.deepEqual(await peer.run('status'),{connected:false,centerId:pending.centerId,reason:'revoked',pendingLeave:false});
+	assert.equal((await peer.load()).centers[pending.centerId].credential,undefined);
 });
 
 test('Quick Tunnel creation uses the selected proxy once and DNS and readback gate the address', async t => {

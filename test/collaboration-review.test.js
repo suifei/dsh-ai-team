@@ -75,6 +75,121 @@ async function pair(t) {
 	return {peer,center,git,source,base,issue,messages,prepare,local,device};
 }
 
+test('参与端离线退出持久化；地址变化时只向原中枢补送一次，旧授权不能退出新设备',async t=>{
+	const {peer,center,local,device} = await pair(t);
+	const id = center.runtime.id;
+	const issue = await center.create({type:'report',title:'评估',body:'给出结论'});
+	const job = await peer.run('claim',{taskId:issue.id});
+	const marker = join(local.get(job.projectId).service.gitWorkspaceFor().workspacePath,'draft.md');
+	await writeFile(marker,'draft');
+	const credential = (await peer.load()).centers[id].credential;
+	await center.stopLan();
+	const left = await peer.run('leave',{centerId:id,deviceId:device.id});
+	assert.deepEqual(left,{connected:false,centerId:id,reason:'left',pendingLeave:true});
+	assert.equal(center.task(issue.id).status,'in_progress');
+	const reboot = new CollaborationPeer({dataDir:peer.dataDir,runtime:peer.runtime});
+	assert.deepEqual(await reboot.run('status'),left);
+	assert.equal((await reboot.load()).centers[id].credential,undefined);
+	assert.equal((await reboot.load()).jobs[job.projectId].retired,true);
+	await assert.rejects(reboot.run('submit',{taskId:issue.id}),/请先加入/);
+	const alien = await pair(t);
+	await assert.rejects(reboot.run('leave',{centerId:id,address:alien.center.url}),/并非原任务中心/);
+	assert.equal(alien.center.info().devices.filter(d=>d.revokedAt).length,0);
+	await center.start('127.0.0.1',0);
+	const finished = await reboot.run('leave',{centerId:id,address:center.url});
+	assert.equal(finished.pendingLeave,false);
+	assert.equal(center.task(issue.id).status,'pending');
+	assert.equal(JSON.stringify(await reboot.load()).includes(credential),false);
+	assert.equal(await readFile(marker,'utf8'),'draft');
+	const invite = center.invite();
+	const replacement = await reboot.run('join',{address:center.url,code:invite.code+'.'+invite.fingerprint});
+	assert.notEqual(replacement.id,device.id);
+	assert.equal(replacement.approved,false);
+	await assert.rejects(reboot.run('leave',{centerId:id,deviceId:device.id}),{status:409});
+	await center.approve({id:replacement.id});
+	assert.equal((await reboot.run('status')).approved,true);
+});
+
+test('旧版全局设备离线撤回后重启，只有发起退出的页面可见待补送状态',async t=>{
+	const {peer,center,device} = await pair(t);
+	const binding='prj_local';
+	const {saved}=await peer.run('connection',{binding});
+	await center.stopLan();
+	const receipt=await peer.run('leave',{binding,centerId:saved.centerId,deviceId:device.id});
+	assert.equal(receipt.pendingLeave,true);
+	const reboot=new CollaborationPeer({dataDir:peer.dataDir,runtime:peer.runtime});
+	assert.deepEqual(await reboot.run('connection',{binding}),receipt);
+	assert.deepEqual(await reboot.run('connection',{binding:'prj_other'}),{connected:false});
+});
+
+test('已被中枢移除的旧项目绑定只核对一次设备状态，不再重复连接或请求问题',async t=>{
+	const {peer,center,device}=await pair(t);
+	const state=await peer.load();
+	const binding='prj_mac';
+	state.byProject={[binding]:state.selected};
+	delete state.selected;
+	await peer.save(state);
+	await center.revoke(device.id);
+	const identify=peer.checkIdentity.bind(peer);
+	let contacts=0;
+	peer.checkIdentity=(...args)=>{contacts++;return identify(...args);};
+	for (const action of ['connection','status','connection','status']) {
+		const result=await peer.run(action,{binding});
+		assert.equal(result.reason,'revoked');
+		assert.equal(result.connected,false);
+		assert.equal(result.issues,undefined);
+	}
+	assert.equal(contacts,1);
+});
+
+test('原项目绑定只查设备；迁移到专用项目不扫旧工作区，撤销后重启不再联网',async t=>{
+	const {peer,center,local,device} = await pair(t);
+	const id = center.runtime.id;
+	const state = await peer.load();
+	const binding = 'prj_laptop';
+	state.byProject = {[binding]:id};
+	delete state.selected;
+	await peer.save(state);
+	const old = {id:binding,service:{state:{projects:{[binding]:{workspacePath:'/original'}},tasks:{}}}};
+	local.set(binding,old);
+	let activations=0;
+	peer.activateProject = async(projectId,opts)=>{
+		activations++;
+		assert.match(projectId,/^prj_sky_/);
+		assert.equal(opts.pmoAuto,false);
+		assert.equal(opts.workspacePath,join(peer.dataDir,'collaboration-workspaces',projectId));
+		const runtime = await ProjectRuntime.open({rootDir:peer.dataDir,projectId,...opts});
+		t.after(()=>runtime.close());
+		local.set(projectId,runtime);
+	};
+	let boards=0;
+	const snapshot = center.snapshot.bind(center);
+	center.snapshot=()=>{boards++;return snapshot();};
+	const saved = await peer.run('connection',{binding});
+	assert.equal(saved.migrate,true);
+	assert.equal(saved.connected,false);
+	assert.equal(saved.approved,true);
+	assert.equal((await peer.run('status',{binding})).migrate,true);
+	assert.equal(boards,0);
+	await assert.rejects(peer.run('issue',{binding,centerId:id,title:'不应发布'}),/独立/);
+	const {projectId} = await peer.run('isolate',{binding,centerId:id});
+	assert.equal(activations,1);
+	assert.equal(local.get(projectId).participant,true);
+	assert.deepEqual(Object.keys(local.get(projectId).service.state.members),[HUMAN_ID]);
+	assert.equal((await peer.run('status',{binding:projectId})).id,device.id);
+	assert.deepEqual(await peer.run('connection',{binding}),{connected:false});
+	assert.deepEqual(old.service.state.tasks,{});
+	await center.revoke(device.id);
+	const ended = await peer.run('status',{binding:projectId});
+	assert.equal(ended.reason,'revoked');
+	const reboot = new CollaborationPeer({dataDir:peer.dataDir,runtime:peer.runtime});
+	let contacts=0;
+	reboot.checkIdentity=async()=>{contacts++;throw Error('unexpected connection');};
+	for (const action of ['connection','status','list']) assert.deepEqual(await reboot.run(action,{binding:projectId}),ended);
+	await reboot.run('syncPending');
+	assert.equal(contacts,0);
+});
+
 test('同一中枢重新授权保留旧目录但不继承旧任务、退回意见或自动同步',async t=>{
 	const {peer,center,local,messages,device} = await pair(t);
 	const task = await center.create({type:'report',title:'比较耗时',body:'对比两次运行'});
@@ -104,14 +219,15 @@ test('同一中枢重新授权保留旧目录但不继承旧任务、退回意�
 	delete legacy.jobs[claimed.projectId].retired;
 	delete legacy.jobs[claimed.projectId].settled;
 	await peer.save(legacy);
-	await assert.rejects(peer.run('submit',{taskId:task.id,localProjectId:claimed.projectId}),/授权与领取任务的设备不符/);
+	await assert.rejects(peer.run('submit',{taskId:task.id,localProjectId:claimed.projectId}),/没有认领|授权与领取任务的设备不符/);
 	await peer.run('syncPending');
 	assert.equal((await peer.load()).jobs[claimed.projectId].settled,true);
-	await center.returnIssue(task.id);
+	assert.equal(center.task(task.id).status,'pending');
 	const fresh=await peer.run('claim',{taskId:task.id});
 	assert.notEqual(fresh.projectId,claimed.projectId);
 	assert.notEqual(fresh.issue.assigneeId,claimed.issue.assigneeId);
-	assert.equal(messages.length,2);
+	assert.equal(messages.filter(m=>m.type==='stream.post').length,2);
+	assert.ok(messages.some(m=>m.type==='project.runState' && m.projectId===claimed.projectId && m.payload.runState==='stopped'));
 	assert.equal(await readFile(marker,'utf8'),'keep');
 });
 
