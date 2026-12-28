@@ -96,7 +96,8 @@ window.__ModuleLoader__.load({
 			quickManual: '手动建卡', quickManualHint: '在主对话填写结果定义和检查清单。',
 			quickSent: '已交办', quickWaiting: '等待负责人回复或建卡', quickTrack: '查看交办记录',
 			quickPaused: '项目已暂停派发。', quickResume: '恢复派发', quickPilot: '当前项目处于首发试跑阶段。',
-			quickPlanBusy: '目标清单执行中。新交办会保留为草稿，请等清单结束后再发送。',
+			quickPlanBusy: '目标清单执行中。可追加工作或调整分工，主理人会保留已有进度。', quickLead: '发给主理人',
+			quickAfter: '加入待办', quickAfterHint: '先记录，等本轮清单结束再开工',
 			quickPrefix: '新任务：', quickDraft: '已保留草稿', quickFailed: '移除上传失败的附件后可重新添加。',
 			mentionList: '点名成员',
 			taskPlaceholder: '任务标题：要做什么',
@@ -446,6 +447,9 @@ window.__ModuleLoader__.load({
 			gitCheckPrompt: '填入合入检查命令（在团队集成分支的独立检出里运行）',
 			gitCheckSaved: '已保存合入检查。项目就绪后，新任务会自动进入 Git 独立工作树模式。',
 			gitModeReady: 'Git 并行：已就绪',
+			gitAutoCommit: '独立工作树 · 交单时自动保存为本地提交，无需手动提交或推送。',
+			gitSubmitted: '交付版本 {commit} · 复验以此版本为准。',
+			gitSharedSubmit: '共享目录 · 完成后可直接交单验收。插件会保留目录内的改动，不会自动提交。',
 			gitModeShared: 'Git 并行：未启用',
 			gitModeSwitching: 'Git 并行：等待收尾',
 			gitModePaused: 'Git 并行：已暂停',
@@ -852,7 +856,8 @@ window.__ModuleLoader__.load({
 			quickManual: 'Create manually', quickManualHint: 'Specify the result and checklist in main chat.',
 			quickSent: 'Sent to the team', quickWaiting: 'Waiting for a reply or task', quickTrack: 'View request',
 			quickPaused: 'Project dispatch is paused.', quickResume: 'Resume dispatch', quickPilot: 'A pilot run is in progress.',
-			quickPlanBusy: 'A plan is in progress. Your new request stays in drafts until you send it after the plan ends.',
+			quickPlanBusy: 'A plan is running. Add work or adjust assignments without losing progress.', quickLead: 'Send to lead',
+			quickAfter:'Queue for later', quickAfterHint:'Start after this plan finishes',
 			quickPrefix: 'New task: ', quickDraft: 'Draft saved', quickFailed: 'Remove failed uploads to attach them again.',
 			mentionList: 'Mention a member',
 			taskPlaceholder: 'Task title: what to do',
@@ -1202,6 +1207,9 @@ window.__ModuleLoader__.load({
 			gitCheckPrompt: 'Enter the integration check command (runs in the team integration checkout)',
 			gitCheckSaved: 'Integration check saved. Once the project is ready, new Tasks will automatically use isolated Git worktrees.',
 			gitModeReady: 'Git parallel: ready',
+			gitAutoCommit: 'Isolated worktree · Submission automatically records a local commit. No manual push required.',
+			gitSubmitted: 'Submitted revision {commit} · Review this version.',
+			gitSharedSubmit: 'Shared folder · Submit for review directly. Changes remain in the folder without an automatic commit.',
 			gitModeShared: 'Git parallel: off',
 			gitModeSwitching: 'Git parallel: waiting for active work',
 			gitModePaused: 'Git parallel: paused',
@@ -2789,6 +2797,10 @@ window.__ModuleLoader__.load({
 			.at-pr-review textarea { flex:1 1 18rem; }
 			.at-pr-review .at-collab-title { margin-inline-start:auto; }
 			.at-pr-check { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+			.at-pr-check > span { white-space:pre-wrap; overflow-wrap:anywhere; }
+			.at-pr-criteria { display:grid; gap:6px; }
+			.at-pr-criteria label { display:flex; gap:7px; align-items:baseline; overflow-wrap:anywhere; }
+			.at-pr-criteria input[type=checkbox] { width:1em; height:1em; flex:none; accent-color:var(--dsw-alias-brand-normal); }
 			.at-pr-check small { margin-inline-start:auto; }
 			.at-collab :is(input,select,textarea) { box-sizing:border-box; max-width:100%; min-width:0; padding:6px 8px; border:1px solid var(--at-border,#d7dbe2); border-radius:6px; color:inherit; background:transparent; font:inherit; }
 			.at-collab textarea { width:100%; resize:vertical; }
@@ -3856,7 +3868,7 @@ window.__ModuleLoader__.load({
 		const quickLimits={count:10,size:50}; // Same caps as normalizeAttachments and the upload route.
 		const isNewRequest=text=>/^(?:新任务|另起交办|new task)\s*[:：]/i.test(text);
 		const requestKey=prefix=>prefix+'-'+(globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
-		function QuickDispatch({t,project,owner,tasks,stream,draft,blocked,update,onSend,onClose,onAttach,onRemove,onTrace,onTask,onOwner,onManual}) {
+		function QuickDispatch({t,project,owner,tasks,stream,draft,blocked,update,onSend,onClose,onAttach,onRemove,onTrace,onTask,onOwner,onManual,activePlan}) {
 			const [busy,setBusy]=React.useState(false);
 			const [error,setError]=React.useState('');
 			const sending=React.useRef(false);
@@ -3878,16 +3890,17 @@ window.__ModuleLoader__.load({
 				setError('');
 				onAttach(items,updateFiles);
 			};
-			async function submit() {
+			async function submit(afterPlan=false) {
 				if (sending.current || blocked || !text.trim() || files.some(file=>file.status!=='ready')) return;
 				sending.current=true;
 				setBusy(true);
 				setError('');
 				// HTTP 回执丢失时允许同一份交办原样重试。编辑、增删附件或收到回执后才换键。
-				const correlationId=draft.correlationId ?? requestKey('quick');
-				update(()=>({correlationId}));
+				const queued=afterPlan===true;
+				const correlationId=draft.correlationId && !!draft.queued===queued ? draft.correlationId : requestKey('quick');
+				update(()=>({correlationId,queued}));
 				try {
-					const event=await onSend(text.trim(),files,correlationId);
+					const event=await onSend(text.trim(),files,correlationId,project.id,queued);
 					update(()=>({text:'',files:[],correlationId:null,receipt:{id:event.id,seq:event.seq,title:text.trim()}}));
 				} catch (err) {
 					setError(tf(t,'sendFailed',{message:err.message}));
@@ -3907,14 +3920,17 @@ window.__ModuleLoader__.load({
 				h('div',{className:'at-quick-intro'},h('b',null,project.name),
 					owner?h('button',{type:'button',className:'at-tasklink at-quick-owner',title:t('memberProfileTitle'),onClick:()=>leave(onOwner)},
 						h(Avatar,{name:owner.name,avatar:owner.avatar,size:20}),owner.name):null,t('quickHelp')),
+				activePlan && !blocked ? h('div',{className:'at-quick-more',role:'status'},t('quickPlanBusy')) : null,
 				blocked ? h('div',{className:'at-quick-more',role:'status'},t(blocked.reason),
 					blocked.action ? h('button',{type:'button',className:'at-tasklink',onClick:()=>leave(blocked.action)},t(blocked.label)) : null) : null,
-				h(Composer,{t,mode:'quick',draft:text,disabled:busy,blocked:!!blocked,attachments:files,
+				h(Composer,{t,mode:'quick',activePlan,draft:text,disabled:busy,blocked:!!blocked,attachments:files,
 					onDraft:value=>{update(()=>({text:value,correlationId:null}));setError('');},onSend:submit,onAttach:attach,
 					onRemoveAttachment:id=>{onRemove(id,updateFiles);setError('');}}),
 				error || files.some(file=>file.status==='error') ? h('div',{role:'alert'},error || t('quickFailed')) : null,
 				h('div',{className:'at-quick-more'},
-					onManual && (!blocked || blocked.reason==='quickPlanBusy') && !files.length ? h('button',{className:'at-tasklink',type:'button',disabled:busy,
+					activePlan && !blocked && h('button',{type:'button',className:'at-tasklink at-quick-after',disabled:busy || !text.trim() || files.some(file=>file.status!=='ready'),
+						title:t('quickAfterHint'),onClick:()=>submit(true)},t('quickAfter')),
+					onManual && !blocked && !files.length ? h('button',{className:'at-tasklink at-quick-manual',type:'button',disabled:busy,
 						title:t('quickManualHint'),onClick:()=>leave(()=>onManual(text))},t('quickManual')) : null,
 					h('span',{role:'status'},files.some(file=>file.status==='uploading') ? t('attachUploading') : limits)),
 				receipt ? h('div',{className:'at-quick-receipt',role:'status',key:receipt.id},
@@ -4172,18 +4188,23 @@ window.__ModuleLoader__.load({
 
 		function CollaborationPane({ t, projectId, hosted:hasHub, onProject, onTask }) {
 			const [visiting,setVisiting]=React.useState(!hasHub);
+			const [preview,setPreview]=React.useState(null);
+			const [transfer,setTransfer]=React.useState(null);
 			const hosted=hasHub && !visiting;
 			const savedDrafts=React.useRef(new Map());
 			const clearRemoteDraft=()=>{
 				savedDrafts.current.delete(true);
 				if (hosted) return;
-				setDraft(''); setScopeDraft(''); setParent(null); setContributor(''); setFilter('');
+				setNativePreview(null);
+				setDraft(''); setScopeDraft(''); setReportOnly(false); setParent(null); setContributor(''); setFilter('');
 				setDetail(null); setReviewDraft(''); setPanel(''); setJoinAnother(false); setAddress(''); setJoinCode('');
 			};
 			const [info, setInfo] = React.useState(null);
 			const [peer, setPeer] = React.useState(null);
+			const [nativePreview,setNativePreview] = React.useState(null);
 			const [draft, setDraft] = React.useState('');
 			const [scopeDraft, setScopeDraft] = React.useState('');
+			const [reportOnly, setReportOnly] = React.useState(false);
 			const [parent, setParent] = React.useState(null);
 			const [invite, setInvite] = React.useState('');
 			const [joinCode,setJoinCode] = React.useState('');
@@ -4199,10 +4220,13 @@ window.__ModuleLoader__.load({
 			const [listen, setListen] = React.useState('');
 			const [publicSettings, setPublicSettings] = React.useState(null);
 			const [openingPublic, setOpeningPublic] = React.useState(false);
+			const [publicTool, setPublicTool] = React.useState(null);
+			const [installingPublic,setInstallingPublic] = React.useState(false);
 			const [expiry, setExpiry] = React.useState('');
 			const [version, setVersion] = React.useState('');
 			const [detail, setDetail] = React.useState(null);
 			const [reviewDraft, setReviewDraft] = React.useState('');
+			const [verified, setVerified] = React.useState([]);
 			const [busy, setBusy] = React.useState(false);
 			const [notice, setNotice] = React.useState('');
 			const guard = React.useRef(false);
@@ -4258,6 +4282,18 @@ window.__ModuleLoader__.load({
 			};
 			React.useEffect(()=>{ void run(reload,false); }, [projectId,hosted]);
 			React.useEffect(()=>{
+				if (!busy || hosted || !peer?.approved) {setTransfer(null);return;}
+				let retired=false, timer;
+				const poll=async()=>{
+					const next=await call('peer.progress').catch(()=>null);
+					if(retired)return;
+					if(next?.phase && next.phase!=='idle') setTransfer(next);
+					timer=setTimeout(poll,400);
+				};
+				timer=setTimeout(poll,350);
+				return ()=>{retired=true;clearTimeout(timer);};
+			},[busy,projectId,hosted,peer?.centerId]);
+			React.useEffect(()=>{
 				if (!hosted && !peer?.connected) return;
 				let pending=false, retired=false;
 				const update=async()=>{
@@ -4278,19 +4314,21 @@ window.__ModuleLoader__.load({
 				setPublishing(true);
 				try {
 					const item=await call(hosted?'issue':'peer.issue',{description:draft.trim(),assist,
-						parentId:parent?.id,scope:scopeDraft.split('\n').map(value=>value.trim()).filter(Boolean)});
+						parentId:parent?.id,...(reportOnly?{type:'report',scope:[]}:{scope:scopeDraft.split('\n').map(value=>value.trim()).filter(Boolean)})});
 					setNotice('#'+item.number+' · '+(item.assisted ? label('已整理并发布','Drafted and published') : label('已按原文发布','Published as written')));
-					setDraft(''); setScopeDraft(''); setParent(null); setFilter(''); setContributor(''); setView('board');
+					setDraft(''); setScopeDraft(''); setReportOnly(false); setParent(null); setFilter(''); setContributor(''); setView('board');
 				} finally { setPublishing(false); }
 			});
+			const targetPR = task => ({taskId:task.id,commit:task.pr?.commit,attemptId:task.attemptId,revision:task.revision});
 			const showDiff = (task, remote, file) => run(async ()=>{
-				const comparison = await call(remote?'peer.compare':'compare',{taskId:task.id,commit:task.pr.commit,file});
-				if (!detail) setReviewDraft('');
-				setOverview(false);
+				const comparison = task.report ? {} : await call(remote?'peer.compare':'compare',{...targetPR(task),file});
+				if (!detail) { setReviewDraft(''); setVerified([]); }
+				setOverview(!!task.report);
 				setDetail({task,comparison,remote});
 			}, false);
 			const approve = (task, remote, decision, note) => run(async ()=>{
-				const updated = await call(remote?'peer.review':'review',{taskId:task.id,commit:task.pr.commit,decision,note});
+				const checks = decision==='approve' ? (task.checklist??[]).map((item,index)=>({item,passed:verified.includes(index)})) : [];
+				const updated = await call(remote?'peer.review':'review',{...targetPR(task),decision,note,checks});
 				setDetail(value=>decision==='approve' && value ? {...value,task:updated} : null);
 			});
 			const issueStatus = {pending:label('待领取','Open'),in_progress:label('进行中','In progress'),
@@ -4300,9 +4338,11 @@ window.__ModuleLoader__.load({
 			const [contributor,setContributor] = React.useState('');
 			const switchSide=next=>{
 				if (guard.current || next===visiting) return;
-				savedDrafts.current.set(visiting,{draft,scopeDraft,parent});
+				savedDrafts.current.set(visiting,{draft,scopeDraft,parent,reportOnly});
+				setNativePreview(null);
 				const restore=savedDrafts.current.get(next);
 				setDraft(restore?.draft || ''); setScopeDraft(restore?.scopeDraft || ''); setParent(restore?.parent || null);
+				setReportOnly(!!restore?.reportOnly);
 				setNotice(''); setFilter(''); setContributor(''); setPanel(''); setDetail(null);
 				setJoinCode(''); setJoinAnother(false); setAddress(''); setUnreachable(false);
 				setVisiting(next);
@@ -4326,6 +4366,53 @@ window.__ModuleLoader__.load({
 			const search = h('label',{className:'at-collab-search'},h(Ico,{name:'search',size:14}),
 				inputControl({type:'search',value:filter,maxLength:100,onChange:e=>setFilter(e.target.value),
 					placeholder:view==='rank'?label('查找协作者','Find contributors'):label('查找问题、文件或成员','Find issues, files or people'),'aria-label':label('查找问题','Find issues')}));
+			const inspectNative=(item,action)=>run(async()=>{
+				setNativePreview(null);
+				const next=await call('peer.nativeInspect',{taskId:item.id});
+				if(next.mode==='blocked') throw new Error(next.reason);
+				setNativePreview({...next,action,taskId:item.id,centerId:peer.centerId,attemptId:item.attemptId});
+			},false);
+			const confirmNative=preview=>run(async()=>{
+				setNativePreview(null);
+				const {taskId,action,base,source,sourceId,repoId,branch,provider,repo,commit,attemptId}=preview;
+				const result=await call('peer.'+action,{taskId,confirmed:true,base,source,sourceId,repoId,branch,provider,repo,commit,attemptId});
+				if (action==='claim') await onProject(result.projectId,false);
+				else if (action==='nativeSync') setNotice(result.updated?label('已同步，请团队复验后再交付。','Synced. Verify before submitting.'):label('已是最新版本','Already up to date'));
+			},preview.action!=='claim');
+			const nativeCard=(item,remote,job)=>{
+				const {native:pr,remote:target}=item;
+				const gh=target.provider==='github';
+				const provider=gh?'GitHub':'GitLab',kind=gh?'PR':'MR';
+				const preview=remote && nativePreview?.taskId===item.id && nativePreview.centerId===peer?.centerId &&
+					nativePreview.attemptId===item.attemptId ? nativePreview : null;
+				const canSend=remote && job?.ready && !job.pendingNative && ['in_progress','pending_acceptance'].includes(item.status) && !pr?.merged && pr?.state!=='closed';
+				const stale=job && preview?.action==='nativeSubmit' && preview.localBase && preview.base!==preview.localBase;
+				const action=stale?'nativeSync':preview?.action;
+				const message=action==='claim'?label('只读取目标分支当前版本，交给本机团队。','Fetch the target revision for this team.'):
+					action==='nativeSync'?label('合并上游并通知团队复验，保留本机提交。','Integrate upstream and verify again. Your commits are kept.'):
+					label('将推送已验收的任务分支并提交变更。','Push the verified task branch and submit the change.');
+				const url=pr && Number.isSafeInteger(pr.number) && pr.number>0 && /^(?:[\w.-]+\/)+[\w.-]+$/.test(target.repo) &&
+					!target.repo.split('/').some(p=>p==='..'||p==='.') ?
+					'https://'+(gh?'github':'gitlab')+'.com/'+target.repo+(gh?'/pull/':'/-/merge_requests/')+pr.number : '';
+				return h('div',{className:'at-collab-copy at-collab-delivery'},
+					h('div',{className:'at-collab-actions'},
+						url ? h('a',{href:url,target:'_blank',rel:'noopener noreferrer',title:target.repo+' · '+target.branch},provider+' '+kind+' #'+pr.number+' ↗'):
+							h('span',null,provider+' · '+target.repo+' / '+target.branch),
+						pr && h(Tag,{tone:pr.merged?'success':'neutral'},pr.merged?label('已合入','Merged'):pr.state==='closed'?label('已关闭','Closed'):
+							pr.conflict?label('存在冲突','Conflict'):pr.behind?label('需同步上游','Behind'):pr.draft?label('草稿','Draft'):label('评审中','In review')),
+						pr?.checks && !pr.merged && h('code',{title:label('平台检查状态','Platform checks')},pr.checks),
+						!remote && pr && !pr.merged && button(label('回读平台状态','Refresh status'),()=>run(()=>call('native.refresh',{taskId:item.id})),false,'refresh'),
+						remote && job?.pendingNative && !pr?.merged && button(label('补交回执','Retry receipt'),()=>run(()=>call('peer.nativeReceipt',{taskId:item.id})),false,'sync'),
+						canSend && !preview && button(label('同步上游','Sync upstream'),()=>inspectNative(item,'nativeSync'),false,'refresh'),
+						canSend && !preview && button((pr?label('更新 ','Update '):label('交付 ','Submit '))+kind,()=>inspectNative(item,'nativeSubmit'),false,'flow','at-collab-accent')),
+					preview && h('div',{role:'status'},
+						h('strong',null,(preview.mode==='shared'?label('共享仓库','Shared repository'):'Fork')+' · '+preview.source+' → '+preview.repo+' / '+preview.branch),
+						h('div',null,(action==='nativeSubmit'?preview.commit:preview.base)?.slice(0,12)+' · '+message),
+						h('div',{className:'at-collab-actions'},
+							button(action==='claim'?label('确认领取','Confirm claim'):action==='nativeSync'?label('确认同步','Confirm sync'):label('确认推送','Confirm push'),
+								()=>confirmNative({...preview,action}),false,'check','at-collab-accent'),
+							button(label('取消','Cancel'),()=>setNativePreview(null)))));
+			};
 			const row = (item, remote) => {
 				const job = peer?.jobs?.find(entry=>entry.taskId===item.id && entry.attemptId===item.attemptId);
 				const parentIssue = (remote ? peer?.issues : info?.issues)?.find(entry=>entry.id===item.parentId);
@@ -4347,26 +4434,39 @@ window.__ModuleLoader__.load({
 				return h('article',{key:item.id,className:'at-collab-issue','data-issue':item.number},
 					h('div',{className:'at-collab-head'},h('strong',null,highlight(heading)),
 						claimable && button(job?label('继续团队任务','Continue team task'):label('领取并交给本机团队','Claim for local team'),
-							()=>run(async()=>{const result=await call('peer.claim',{taskId:item.id}); await onProject(result.projectId,false);},false),
+							()=>item.remote && !job?.ready?inspectNative(item,'claim'):run(async()=>{const result=await call('peer.claim',{taskId:item.id}); await onProject(result.projectId,false);},false),
 							false,'users','at-collab-accent',undefined,job?label('继续','Resume'):label('领取','Claim')),
 						button(label('讨论与记录','Discussion and history'),()=>remote?showDiscussion(item):onTask(item.id),false,'chat','at-icon-action'),
 						!item.parentId && button(label('添加子问题','Add sub-issue'),e=>{setParent(item); e.currentTarget.closest('.at-collab').querySelector('textarea')?.focus();},false,'plus','at-icon-action'),
-						(!remote || mine) && item.status==='in_progress' && button(label('退回待领','Return for claim'),()=>run(()=>call(remote?'peer.return':'return',{taskId:item.id})),false,'undo','at-icon-action')),
+						(!item.native && !job?.pendingNative || !remote && item.native?.state==='closed') && (!remote || mine) && item.status==='in_progress' &&
+							button(label('退回待领','Return for claim'),()=>run(()=>call(remote?'peer.return':'return',{taskId:item.id})),false,'undo','at-icon-action')),
 					list || name ? h('div',{className:'at-collab-actions at-issue-meta'},
 						list && h(Tag,{tone:item.status==='done'?'success':'neutral'},issueStatus[item.status]),
 						name && h('span',{className:'at-issue-owner'},h(Avatar,{name,size:18}),h('span',null,highlight(name))),
 						list && item.updatedAt && h('time',{title:new Date(item.updatedAt).toLocaleString()},new Date(item.updatedAt).toLocaleString(undefined,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})),
-						remote && job && item.status==='in_progress' && button(label('交付 PR','Submit PR'),()=>run(()=>call('peer.submit',{taskId:item.id})),false,'flow')) : null,
+						mine && job && !item.remote && !item.needsUpdate && item.status==='in_progress' &&
+							button(item.type==='report'?label('交付报告','Submit report'):label('交付 PR','Submit PR'),()=>run(()=>call('peer.submit',{taskId:item.id})),false,'flow')) : null,
+					item.type==='report' && h('div',{className:'at-collab-actions'},
+						h(Tag,{tone:'neutral'},label('纯调研','Research')),
+						item.report && button(label('查看报告','View report'),()=>showDiff(item,remote),false,'file','at-collab-accent')),
+					item.needsUpdate && h('div',{className:'at-collab-actions'},
+						h(Tag,{tone:'neutral'},label('需同步上游','Update required')),
+						h('code',{title:item.upstream},item.base.slice(0,7)+' → '+item.upstream.slice(0,7)),
+						mine && job && button(label('同步并复验','Update and recheck'),()=>run(()=>call('peer.sync',{taskId:item.id})),false,'sync')),
+					mine && job?.syncError && h('small',{className:'at-pr-error',role:'status'},job.syncError),
+					item.reviewNote && item.status==='in_progress' && h('small',{role:'status'},label('待修改 · ','Changes requested · ')+item.reviewNote),
 					(list || item.body?.length>160) && !match ? (text || item.scope?.length || parentIssue || item.direct ?
 						h('details',null,h('summary',null,list?label('要求与范围','Requirements'):item.body.slice(0,60)+'…'),description):null) : description,
-					pr ? h('div',{className:'at-collab-copy at-collab-delivery'},
+					item.remote ? nativeCard(item,remote,mine?job:null) : pr ? h('div',{className:'at-collab-copy at-collab-delivery'},
 						h('div',{className:'at-collab-actions'},
 							button(label('查看 PR','View PR'),()=>showDiff(item,remote),false,'flow','at-collab-accent'),
 							h('code',{title:pr.commit},highlight(match && match.test(pr.commit)?pr.commit:pr.commit.slice(0,7))),
 							pr.state==='integrated'?h(Tag,{tone:'success'},label('已合入','Merged')):null,
-							!remote && pr.state==='integration_failed' && button(label('重新打开','Reopen'),()=>run(()=>call('reopen',{taskId:item.id})),false,'undo')),
+							pr.state==='queued' && h(Tag,{tone:'neutral'},label('合入检查中','Checking merge')),
+							!remote && pr.state==='integration_failed' && item.status==='pending_acceptance' &&
+								button(label('退回修复','Return for repair'),()=>run(()=>call('reopen',targetPR(item))),false,'undo')),
 						item.summary && h('p',null,highlight(item.summary)),
-						pr.checks.map((check,i)=>h('small',{key:i,className:['check_passed','approved'].includes(check.kind)?'at-pr-ok':'at-pr-error'},
+						pr.checks.filter(c=>c.kind!=='participant' && !(item.needsUpdate && c.kind==='approved')).map((check,i)=>h('small',{key:i,className:['check_passed','approved'].includes(check.kind)?'at-pr-ok':'at-pr-error'},
 							withIco(['check_passed','approved'].includes(check.kind)?'check':'alert',check.note || checkLabel(check.kind)))),
 						pr.integrationError ? h('p',{role:'status'},pr.integrationError) : null) : null);
 			};
@@ -4404,11 +4504,27 @@ window.__ModuleLoader__.load({
 						issues.length ? issues : h('small',null,match?label('无匹配','No matches'):label('暂无任务','No issues')));
 				}));
 			};
-			const checkLabel = kind => ({approved:label('已批准','Approved'),changes:label('需修改','Changes requested'),
+			const checkLabel = kind => ({approved:label('已批准','Approved'),changes:label('需修改','Changes requested'),participant:label('参与方验证记录','Contributor report'),
 				check_passed:label('检查通过','Checks passed'),check_failed:label('检查失败','Checks failed')})[kind] || kind;
 			const center = info?.center;
 			const useProvisionProxy = publicSettings?.enabled ?? Boolean(center?.provisionProxy);
 			const provisionAddress = publicSettings?.address ?? (center?.provisionProxy || center?.defaultProvisionProxy || '');
+			React.useEffect(()=>{
+				setPublicTool(null);
+				if (panel!=='public' || !center || center.publicUrl) return;
+				let active=true;
+				call('public.tool').then(tool=>{if(active)setPublicTool(tool);},error=>{
+					if(active){setPublicTool({source:'error'});setNotice(error.message);}
+				});
+				return ()=>{active=false;};
+			},[panel,center?.projectId,center?.publicUrl]);
+			const installPublic = () => run(async()=>{
+				setInstallingPublic(true);
+				try {
+					setPublicTool(await call('public.install',{confirmed:true,version:publicTool.version,provisionProxy:useProvisionProxy?provisionAddress.trim():''}));
+					setNotice(label('工具已就绪，公网入口仍然关闭。','Tool ready. Public access is still off.'));
+				} finally { setInstallingPublic(false); }
+			},false);
 			const openPublic = () => run(async () => {
 				setOpeningPublic(true);
 				try { await call('public.start', useProvisionProxy ? { provisionProxy:provisionAddress.trim() } : {}); }
@@ -4474,27 +4590,33 @@ window.__ModuleLoader__.load({
 						h('button',{type:'submit',className:'at-btn at-collab-primary',disabled:busy||!reviewDraft.trim()},withIco('chat',t('send'))))));
 			const reviewDialog=()=>{
 				const {task,comparison,remote}=detail;
-				const pr=task.pr;
+				const report=task.report;
+				const pr=task.pr || report;
 				const files=comparison.files??[];
 				const approved=pr.checks.some(check=>check.kind==='approved');
-				const passed=pr.checks.some(check=>check.kind==='check_passed');
-				const pending=task.status==='pending_acceptance';
+				const passed=report ? !!report.body && !!report.evidence?.length : pr.checks.some(check=>check.kind==='check_passed');
+				const pending=task.status==='pending_acceptance' && (report || pr.state==='submitted') && !task.needsUpdate;
+				const unchecked=(task.checklist??[]).length-verified.length;
 				const reviewer=pending && (!remote || peer?.role==='reviewer' && task.assigneeId!==peer.memberId);
 				const status=pr.state==='integrated'?label('已合入','Merged'):pr.state==='integration_failed'?label('合入失败','Merge failed'):
+					task.needsUpdate?label('需同步上游','Update required'):pr.state==='queued'?label('合入检查中','Checking merge'):
 					!passed?label('检查失败','Checks failed'):approved?label('已批准','Approved'):issueStatus[task.status];
 				const choose=(tab,text,icon)=>h('button',{type:'button','aria-pressed':overview===tab,onClick:()=>setOverview(tab)},withIco(icon,text));
 				const inspect = h('div',{className:'at-pr-info'},
 					h('strong',null,label('问题与验收要求','Requirements')),h(MessageBody,{t,text:task.body}),
 					task.scope?.length ? h('small',null,label('允许修改 · ','Scope · ')+task.scope.join(' · ')):null,
-					task.checklist?.length ? h('ul',null,task.checklist.map((item,i)=>h('li',{key:i},item))) : null,
-					h('strong',null,label('交付说明','Summary')),h(MessageBody,{t,text:task.summary}),
+					task.checklist?.length ? h('div',{className:'at-pr-criteria'},task.checklist.map((item,i)=>h('label',{key:i},
+						inputControl({type:'checkbox',checked:approved || verified.includes(i),disabled:busy || approved || !reviewer,
+							onChange:e=>setVerified(e.target.checked?[...verified,i]:verified.filter(index=>index!==i))}),item))) : null,
+					h('strong',null,report?label('调研正文','Report'):label('交付说明','Summary')),h(MessageBody,{t,text:task.summary}),
+					report && h('ul',null,report.evidence.map((text,i)=>h('li',{key:i},text))),
 					pr.checks.map((check,i)=>h('div',{key:i,className:'at-pr-check'},
-						withIco(['check_passed','approved'].includes(check.kind)?'check':'alert',checkLabel(check.kind)),
+						withIco(check.kind==='participant'?'file':['check_passed','approved'].includes(check.kind)?'check':'alert',checkLabel(check.kind)),
 						h('span',null,check.note),h('small',null,new Date(check.at).toLocaleString()))));
-				return h(Modal,{open:true,title:`PR · #${task.number} ${task.title}`,closeLabel:t('close'),onClose:()=>{if(!busy)setDetail(null);},
+				return h(Modal,{open:true,title:(report?label('调研报告','Report'):'PR')+` · #${task.number} ${task.title}`,closeLabel:t('close'),onClose:()=>{if(!busy)setDetail(null);},
 					className:'at-workbench-dialog at-pr-dialog',contentClassName:'at-dialog-content'},
 					h('section',{className:'at-collab at-pr'},
-						workbar({className:'at-collab-title at-pr-bar',label:'PR · #'+task.number},
+						report ? h('strong',null,status) : workbar({className:'at-collab-title at-pr-bar',label:'PR · #'+task.number},
 							h('div',{className:'at-pr-tabs'},
 								choose(true,label('概览','Overview'),'chat'),choose(false,label('文件变更','Files changed')+' '+files.length,'file')),
 							h('div',{className:'at-collab-actions'},h(Tag,{tone:passed?'success':'neutral'},status),
@@ -4511,9 +4633,11 @@ window.__ModuleLoader__.load({
 							h('div',{className:'at-collab-title'},approved && h('small',null,label('此提交已通过评审','Approved')),
 								h('div',{className:'at-collab-actions'},
 									reviewer && !approved ? button(label('退回修改','Request changes'),()=>approve(task,remote,'changes',reviewDraft),!reviewDraft.trim(),'undo') : null,
-									reviewer && !approved ? button(label('批准此提交','Approve this commit'),()=>approve(task,remote,'approve',reviewDraft),!passed,'check','at-collab-primary',label('评审仅针对本次提交','Review applies to this commit')) : null,
-									!remote && approved && passed ? button(label('合入此提交','Merge this commit'),()=>run(async()=>{
-										const merged=await call('merge',{taskId:task.id,commit:pr.commit});setDetail(null);
+									reviewer && !approved && unchecked>0 ?
+										button(label('核对验收项','Verify checklist')+' · '+unchecked,()=>setOverview(true),overview,'check','at-collab-primary') :
+										reviewer && !approved ? button(report?label('验收报告','Accept report'):label('批准此提交','Approve this commit'),()=>approve(task,remote,'approve',reviewDraft),!passed,'check','at-collab-primary',label('评审仅针对本次交付','Review applies to this delivery')) : null,
+									!remote && !report && approved && passed ? button(label('合入此提交','Merge this commit'),()=>run(async()=>{
+										const merged=await call('merge',targetPR(task));setDetail(null);
 										if(merged.pr.integrationError)setNotice(merged.pr.integrationError);
 									}),false,'flow','at-pr-merge') : null))) : null));
 			};
@@ -4530,6 +4654,36 @@ window.__ModuleLoader__.load({
 				peer.approved?(peer.role==='reviewer'?label('已连接 · 可评审','Connected · Reviewer'):label('已连接 · 可领取','Connected · Contributor')):
 					peer.id?label('等待发起人批准','Waiting for approval'):label('正在核对授权…','Checking access…');
 			const ready=hosted || peer?.approved;
+			const inspect=mode=>run(async()=>{setPreview(null);setPreview(await call('preview',{mode}));},false);
+			const openCenter=selection=>run(async()=>{
+				const result=await call('create-center',{host:listen,selection});
+				await onProject(result.projectId,true);
+			},false);
+			const shortId=sha=>sha?.slice(0,10) || '—';
+			const hostChoices=preview && h('div',{className:'at-collab-panel'},
+				preview.retry ? button(label('确认上游并开启','Confirm upstream and host')+' · '+preview.remote.upstream.repo+' / '+preview.remote.branch+' @ '+shortId(preview.head),()=>openCenter(preview),false,'flow','at-collab-accent')
+				:preview.existing ? button(label('继续使用已有中枢','Resume existing hub')+' · '+shortId(preview.head),()=>openCenter(preview),false,'flow','at-collab-accent')
+				:preview.init ? h(React.Fragment,null,
+					h('b',null,label('将创建本地 Git 仓库，不会推送远端','Create a local Git repository without pushing')),
+					h('small',null,preview.init.count+label(' 个文件 · 样例 ',' files · Sample ')+preview.init.sample.join(' · ')),
+					button(label('确认建仓并开启','Create and host'),()=>openCenter(preview),!preview.init.count,'folderPlus','at-collab-accent'))
+				:h(React.Fragment,null,
+					h('small',null,preview.date+' · '+label('批准设备可读取所选版本的完整文件树。','Approved devices can read the entire selected version.')+
+						(preview.changes?label(' 工作目录有 '+preview.changes+' 项变更，默认留在本机。',' Local changes stay on this device.') : '')),
+					h('div',{className:'at-collab-actions'},
+						button(label('使用上次提交','Use last commit')+' · '+shortId(preview.head),()=>openCenter({head:preview.head}),false,'check','at-collab-accent'),
+						preview.team && preview.team!==preview.head && button(label('团队集成版','Team version')+' · '+shortId(preview.team),()=>openCenter({head:preview.head,team:preview.team,useTeam:true}),false,'users'),
+						!!preview.changes && button(label('准备已验收成果','Prepare verified work'),()=>inspect('accepted'),false,'spark'),
+						preview.origin && button(label('核对上游','Check upstream')+' · '+preview.origin.repo,()=>inspect('remote'),false,'flow')),
+					preview.selected && (preview.selected.length?h(React.Fragment,null,
+						h('small',null,label('仅追加以下已验收文件，原目录不变','Include only these verified files')+' · '+preview.selected.join(' · ')),
+						button(label('确认共享并开启','Confirm and host'),()=>openCenter(preview),false,'check','at-collab-accent'))
+						:h('small',null,label('没有可单独确认的改动。仍在写入或内容已变化的文件不会共享。','No verified changes available.'))),
+					preview.remote && button(label('确认通过原仓库交付','Use native pull requests')+' · '+preview.remote.branch+' @ '+shortId(preview.remote.base),()=>openCenter(preview),false,'flow','at-collab-accent')),
+				button(label('取消','Cancel'),()=>setPreview(null)));
+			const workspace=peer?.workspace;
+			const phases={starting:label('正在核对授权','Checking access'),downloading:label('正在获取基线','Downloading'),
+				verifying:label('核对文件树','Verifying'),cached:label('复用已校验版本','Cached'),uploading:label('上传差量','Uploading changes')};
 			const destination=hosted?label('本机枢纽','Local hub'):peer?.name || peer?.address;
 			const identity=h('div',{className:'at-sky-id',role:'status'},h(Ico,{name:'skynet',size:30}),
 				h('div',null,hasHub ? h('div',{className:'at-mode at-hub-switch',role:'group','aria-label':label('当前身份','Active role')},
@@ -4539,6 +4693,14 @@ window.__ModuleLoader__.load({
 						remote?label('参与者','Participant'):label('中心枢纽','Hub'))))
 					: h('b',null,label('本机 · ','Local · ')+role),h('small',null,connectionText)));
 			const activeTab=hasHub?'center':'sky';
+			if (hosted && info?.remote?.pending) return h('section',{className:'at-collab',role:'tabpanel',id:'at-panel-'+activeTab,'aria-labelledby':'at-tab-'+activeTab},
+				workbar({className:'at-collab-title at-collab-tools',label:title,'aria-busy':busy},identity),
+				h('div',{className:'at-collab-panel'},
+					h('strong',null,label('原仓库尚未绑定，访问入口已关闭','Repository setup incomplete. Access remains off.')),
+					h('small',null,info.remote.repo+' / '+info.remote.branch),
+					notice && h('div',{role:'status',className:'at-banner'},notice),
+					addressPicker,
+					preview?.retry ? hostChoices : button(label('重新核对上游','Check upstream again'),()=>inspect('remote'),false,'sync','at-collab-accent')));
 			return h('section',{className:'at-collab',role:'tabpanel',id:'at-panel-'+activeTab,'aria-labelledby':'at-tab-'+activeTab},
 				workbar({className:'at-collab-title at-collab-tools',label:title+' · '+role,'data-state':state,'aria-busy':busy},identity,
 					hosted ?
@@ -4554,6 +4716,29 @@ window.__ModuleLoader__.load({
 							button(t('refresh'),()=>run(reload,false),false,'sync','at-icon-action'),
 							hosted && button(label('邀请同事','Invite'),()=>panel==='invite'?setPanel(''):invite?setPanel('invite'):issueInvite(),!local&&!internet,'userPlus','at-collab-accent'))),
 				notice && !detail ? h('div',{role:'status',className:'at-banner'},notice) : null,
+				hosted && !!info?.local?.length && h('details',{className:'at-collab-panel'},
+					h('summary',null,label('本机任务 · 移交与复验','Local tasks · Hand off and verify')+' · '+info.local.length),
+					h('small',null,label('只共享展开后列出的内容。移交后本机停止派发该卡，合入后回到原单复验。','Only the details below will be shared. The original task stays here for verification.')),
+					info.local.map(row=>h('details',{key:row.sourceId+row.taskId},
+						h('summary',null,row.name+' #'+row.number+' · '+row.title+(row.sent?' → '+(row.issueNumber?'#'+row.issueNumber:label('待恢复','Resume')):'')),
+						h('p',null,row.body),h('small',null,[...(row.scope ?? []),...(row.checklist ?? [])].join(' · ')),
+						h('div',{className:'at-collab-actions'},
+							row.issueId && button(label('查看天网任务','View issue'),()=>onTask(row.issueId),false,'flow'),
+							!row.issueId && button(label('交给天网','Hand off'),()=>run(()=>call('handoff',row)),false,'users','at-collab-accent'),
+							row.merged && !row.returned && button(label('回流到原单复验','Verify on original task'),()=>run(()=>call('recover',row)),false,'check','at-collab-accent'),
+							row.sent && (row.returned || !row.issueId || ['pending','cancelled'].includes(row.issueState)) &&
+								button(label('收回本机','Recall'),()=>run(()=>call('recall',row)),false,'undo'))))),
+				transfer && h('div',{className:'at-collab-actions',role:'status'},phases[transfer.phase] || transfer.phase,
+					transfer.total>0 && h('progress',{max:transfer.total,value:transfer.received ?? 0}),
+					transfer.total>0 && h('small',null,[transfer.received ?? 0,transfer.total].map(n=>(n/1048576).toFixed(2)).join(' / ')+' MiB'),
+					transfer.cancellable && h('button',{type:'button',className:'at-btn',onClick:()=>call('peer.cancel').catch(e=>setNotice(e.message))},label('停止准备','Stop'))),
+				!hosted && peer?.approved && !peer.remote && h('div',{className:'at-collab-actions'},
+					h('strong',null,label('本机工作区','Local workspace')),
+					h('small',null,workspace ? shortId(workspace.head)+(workspace.head===peer.head ? label(' · 已就绪',' · Ready'):label(' · 上游已更新',' · Update available'))
+						:label('领取时自动准备，仅取一版','One version, prepared on claim')),
+					workspace?.head!==peer.head && button(workspace?label('准备新版','Update'):label('提前初始化','Initialize'),()=>run(()=>call('peer.initialize')),unreachable,'folderPlus'),
+					workspace && button(label('重置基线','Reset baseline'),()=>run(()=>call('peer.reset')),unreachable,'sync','',label('重新下载，不覆盖已开工目录','Refresh cache without overwriting active work')),
+					workspace && button(peer.previous?label('撤销重置','Restore previous'):label('撤销初始化','Undo initialization'),()=>run(()=>call('peer.undo')),false,'undo')),
 				hosted ? h(React.Fragment,null,
 					panel==='lan' ? h('div',{className:'at-collab-panel at-network-line'},
 						local || addressPicker,
@@ -4566,11 +4751,17 @@ window.__ModuleLoader__.load({
 						h('div',{className:'at-collab-title'},
 							h('div',{className:'at-collab-actions'},
 								h('label',{className:'at-collab-actions'},inputControl({type:'checkbox',checked:useProvisionProxy,disabled:busy || !center,
-									onChange:e=>setPublicSettings({enabled:e.target.checked,address:provisionAddress})}),label('只在申请地址时用代理','Use a proxy only to request the address')),
+									onChange:e=>setPublicSettings({enabled:e.target.checked,address:provisionAddress})}),label('下载工具和申请地址时用代理','Proxy downloads and address requests')),
 								useProvisionProxy && field(provisionAddress,value=>setPublicSettings({enabled:true,address:value}),label('申请代理地址','Allocation proxy address'),'url')),
-							h('div',{className:'at-collab-actions'},h('a',{href:'https://developers.cloudflare.com/tunnel/downloads/',target:'_blank',rel:'noopener noreferrer'},label('安装 cloudflared','Install cloudflared')),
-								button(openingPublic ? label('正在验证公网回连…','Checking public connectivity…') : label('开启临时公网','Open temporary public access'),
-									openPublic,!center || useProvisionProxy && !provisionAddress.trim(),'power','at-collab-primary')))) : null,
+							h('div',{className:'at-collab-actions'},
+								publicTool?.source==='missing' && h('small',null,label('从 Cloudflare 官方 GitHub 下载到插件目录，校验 SHA-256。安装不开放公网。','Download to plugin storage from Cloudflare on GitHub. SHA-256 verified. Public access stays off.')),
+								publicTool?.source==='unsupported' && h('small',null,label('当前平台请手动安装后重新打开此面板。','Install manually and reopen this panel.')),
+								!['system','private'].includes(publicTool?.source) && h('a',{href:'https://developers.cloudflare.com/tunnel/downloads/',target:'_blank',rel:'noopener noreferrer'},label('手动安装 cloudflared','Install cloudflared manually')),
+								publicTool?.source==='missing' ?
+									button(installingPublic ? label('正在下载并校验…','Downloading and verifying…') : label('确认下载 ','Download ')+ 'cloudflared '+publicTool.version+' · '+Math.ceil(publicTool.bytes/1048576)+' MiB',
+										installPublic,useProvisionProxy && !provisionAddress.trim(),'cloud','at-collab-primary') :
+									button(openingPublic ? label('正在验证公网回连…','Checking public connectivity…') : label('开启临时公网','Open temporary public access'),
+										openPublic,!['system','private'].includes(publicTool?.source) || useProvisionProxy && !provisionAddress.trim(),'power','at-collab-primary')))) : null,
 					panel==='invite' ? h('div',{className:'at-collab-panel'},
 						h('div',{className:'at-collab-title'},h('strong',null,label('将地址和邀请码分开发给同事','Share the address and code separately')),
 							button(label('生成新码','New code'),issueInvite,!internet&&!local,'sync')),
@@ -4595,10 +4786,8 @@ window.__ModuleLoader__.load({
 					!hasHub && (!peer?.connected || panel==='host') && h('div',{className:'at-collab-panel'},
 						h('div',{className:'at-collab-title'},h('strong',null,label('在本机发起协作','Host a project')),
 							h('details',null,h('summary',null,label('选择网络','Choose network')),addressPicker),
-							button(label('创建协作项目','Create collaboration project'),()=>run(async()=>{
-								const result=await call('create-center',{host:listen}); await onProject(result.projectId,true);
-							},false),!info?.workspace || !listen,'folderPlus','at-collab-accent')),
-						h('small',null,info?.workspace?label('使用当前 Git 仓库，自动选择局域网地址。','Use this Git repository with automatic LAN selection.'):label('请先为项目选择 Git 仓库根目录。','Select a Git workspace first.')))),
+							button(label('创建协作项目','Create collaboration project'),()=>inspect('local'),!info?.workspace || !listen,'folderPlus','at-collab-accent')),
+						hostChoices || h('small',null,info?.workspace?label('先核对共享版本。无需暂停任务或推送 Git。','Preview a baseline without pausing tasks or pushing.'):label('请先为项目选择 Git 仓库根目录。','Select a Git workspace first.')))),
 				ready &&
 					h('form',{className:'at-collab-form at-collab-compose',onSubmit:e=>{e.preventDefault(); if(draft.trim()&&!busy && (hosted || !unreachable && peer?.centerId)) void create();}},
 						!hosted && h('strong',{className:'at-send-target',title:destination},withIco('flow',label('发给 ','To ')+destination)),
@@ -4609,15 +4798,17 @@ window.__ModuleLoader__.load({
 						h('div',{className:'at-collab-actions'},
 							button(label('AI 整理','AI assist')+' · '+(assist?label('开','On'):label('关','Off')),()=>setAssist(!assist),false,'spark',assist?'at-collab-accent':'',
 								assist?label('AI 整理已开 · 发布时由默认模型整理标题和验收建议','AI on · Uses your model at publish time'):label('AI 整理已关 · 保留原文，不调用模型','AI off · Original text only')),
-							toolbar('scope','folder',label('限制修改范围','Limit changed paths')+(scopeDraft.trim()?' ✓':''),!scopeDraft.trim()),
-							!hosted && button(label('交给本机团队','Start with local team'),()=>run(async()=>{
+							button(reportOnly?label('纯调研 · 只交报告','Report only'):label('代码任务','Code task'),()=>{setReportOnly(!reportOnly);setPanel('');},
+								false,reportOnly?'file':'flow',reportOnly?'at-collab-accent':'',label('切换代码与纯调研。调研只交正文和依据，不改仓库。','Switch between code changes and a report with evidence.')),
+							!reportOnly && toolbar('scope','folder',label('限制修改范围','Limit changed paths')+(scopeDraft.trim()?' ✓':''),!scopeDraft.trim()),
+							!reportOnly && !hosted && !peer?.remote && button(label('交给本机团队','Start with local team'),()=>run(async()=>{
 								const result=await call('peer.propose',{title:issueText[0].slice(0,200),body:draft.trim()});
 								await onProject(result.projectId,false);
 							},false),!draft.trim()||!!parent||!!scopeDraft.trim()||unreachable,'users','at-icon-action',
 								label('主动提出改进并由本机团队领取','Propose and claim for this team')),
 							h('button',{type:'submit',className:'at-btn at-collab-primary',title:label('发布问题（Ctrl / ⌘ + Enter）','Publish issue (Ctrl / ⌘ + Enter)'),disabled:busy||!draft.trim()||!hosted && (unreachable||!peer?.centerId)},
 								withIco('plus',publishing?label('发布中…','Publishing…'):hosted?label('发布问题','Publish issue'):label('发给枢纽','Send to hub')))),
-						panel==='scope' ? areaControl({value:scopeDraft,rows:2,onChange:e=>setScopeDraft(e.target.value),
+						!reportOnly && panel==='scope' ? areaControl({value:scopeDraft,rows:2,onChange:e=>setScopeDraft(e.target.value),
 							placeholder:label('仓库相对路径，每行一个文件或目录','One repository-relative path per line')}) : null),
 				ready && board((hosted?info:peer)?.issues ?? [],!hosted),
 					hosted && info?.head ? h('details',null,h('summary',null,label('从当前集成分支发布版本','Tag current integration head')),
@@ -6612,6 +6803,10 @@ window.__ModuleLoader__.load({
 					h('div', { className: 'at-kv' },
 						h('span', { className: 'at-kvlabel' }, t('resultDefinition')),
 						h('div', { className: 'at-kvbody' }, task.resultDefinition || t('noSummary'))),
+					task.gitIntegration?.commit && ['pending_acceptance','done'].includes(task.status)
+						? h('p',{className:'at-elig',title:task.gitIntegration.commit},tf(t,'gitSubmitted',{commit:task.gitIntegration.commit.slice(0,10)}))
+						: task.status==='in_progress' && !task.handoff && (task.gitIntegration || task.writeScopes?.length)
+							? h('p',{className:'at-elig'},t(task.gitIntegration?'gitAutoCommit':'gitSharedSubmit')) : null,
 					task.gitIntegration?.state==='queued' ? h('p', { className: 'at-elig', role: 'status' }, t('gitIntegrationQueued')) : null,
 					task.gitIntegration?.state==='integration_failed' ? h('p', { className: 'at-elig', role: 'alert' },
 						t('gitIntegrationFailed'), task.gitIntegration.error ? ' · ' + task.gitIntegration.error : '') : null,
@@ -6754,7 +6949,7 @@ window.__ModuleLoader__.load({
 				: h(EmptyState, { t, compact: true, title: t('threadEmptyTitle'), body: t('threadEmptyBody') });
 		}
 
-		function ThreadPanel({ t, task, tasks, onOpen, onMember, thread, project, following, onToggleFollow, onClose, onChat, converting, convert, reply, onReplyChange, onReplySend, replyBase, onContinue, note, onDismissNote, acceptChecked, onAcceptChecked, qaChecks, onQaCheck, onAccept, onChanges, onRelease, actions, panelRef, replyRef, taskEventsData, onLoadEvents }) {
+		function ThreadPanel({ t, task, tasks, onHub, onOpen, onMember, thread, project, following, onToggleFollow, onClose, onChat, converting, convert, reply, onReplyChange, onReplySend, replyBase, onContinue, note, onDismissNote, acceptChecked, onAcceptChecked, qaChecks, onQaCheck, onAccept, onChanges, onRelease, actions, panelRef, replyRef, taskEventsData, onLoadEvents }) {
 			const headSeq = thread?.headSeq ?? thread?.entries?.length ?? 0;
 			const stale = replyBase !== null && replyBase !== undefined && headSeq > replyBase;
 			const entries = Array.isArray(thread?.entries) ? thread.entries : [];
@@ -6783,6 +6978,9 @@ window.__ModuleLoader__.load({
 					: h('div', { className: 'at-rbody', ref: threadFollow.ref, onScroll: threadFollow.onScroll },
 						stale ? h(ConflictBanner, { t, thread, baseSeq: replyBase, headSeq, onContinue }) : null,
 						task.status === 'done' ? h(DoneSummary, { t, task }) : null,
+						task.handoff && h('button',{type:'button',className:'at-btn at-collab-accent',onClick:()=>onHub(task.handoff)},
+							withIco('skynet',t('collaborationBoard')+' · #'+(task.handoff.number ?? '…')+' '+(task.handoff.delivery?.commit?.slice(0,10) ?? ''))),
+						task.planAdjustment && h('small',null,task.planAdjustment.reason),
 						h(TaskDetail, { t, task, onMember, onLoadEvents }),
 						h(TaskRelations,{t,task,tasks,onOpen}),
 						threadMessages(t,entries),
@@ -6838,7 +7036,7 @@ window.__ModuleLoader__.load({
 							h('button', { className: 'at-send', type: 'button', disabled: !reply.trim(), onClick: onReplySend }, t('send'))))) : null);
 		}
 
-		function Composer({ t, mode, recipient, draft, definition, qaChecklist, disabled, blocked, qaRequired, onQaRequired, onDefinition, onQaChecklist, onMode, onDraft, onSend, inputRef, agents, attachments, onAttach, onRemoveAttachment, prediction, onPrediction }) {
+		function Composer({ t, mode, activePlan, recipient, draft, definition, qaChecklist, disabled, blocked, qaRequired, onQaRequired, onDefinition, onQaChecklist, onMode, onDraft, onSend, inputRef, agents, attachments, onAttach, onRemoveAttachment, prediction, onPrediction }) {
 			const pending = Array.isArray(attachments) ? attachments : [];
 			const discuss = mode !== 'task';
 			const quick = mode === 'quick';
@@ -6974,7 +7172,7 @@ window.__ModuleLoader__.load({
 								onChange: (event) => onQaChecklist(event.target.value),
 							}) : null) : null,
 						h('div', { className: 'at-barrow' },
-							h('button', { className: 'at-send', type: 'button', disabled: !canSend, onClick: send }, t(quick ? disabled?'working':'quickTask' : discuss?'send':'createTask')),
+							h('button', { className: 'at-send', type: 'button', disabled: !canSend, onClick: send }, t(quick ? disabled?'working':activePlan?'quickLead':'quickTask' : discuss?'send':'createTask')),
 							onMode ? h('div', { className: 'at-mode', role: 'group', 'aria-label': t('modeAria') },
 								h('button', { type: 'button', 'aria-pressed': mode === 'discuss', onClick: () => onMode('discuss') }, t('discuss')),
 								h('button', { type: 'button', 'aria-pressed': mode === 'task', onClick: () => onMode('task') }, t('taskMode'))) : null,
@@ -10033,11 +10231,11 @@ window.__ModuleLoader__.load({
 			function updateQuick(change) {
 				setQuickDraft(prev=>({...prev,...change(prev)}));
 			}
-			async function dispatchQuick(text,files,correlationId,target=projectId) {
+			async function dispatchQuick(text,files,correlationId,target=projectId,afterPlan=false) {
 				if (target===projectId && (projectSwitchRef.current || dataRef.current?.project?.id!==projectId)) throw new Error(t('projectSwitched'));
 				const body=isNewRequest(text)?text:t('quickPrefix')+text;
 				const blocks=files.map(file=>file.block);
-				const result=await runCommand('stream.post',{body,taskIds:[],...(blocks.length?{attachments:blocks}:{})},target,correlationId);
+				const result=await runCommand('stream.post',{body,taskIds:[],...(afterPlan?{afterPlan:true}:{}),...(blocks.length?{attachments:blocks}:{})},target,correlationId);
 				if (!result?.event?.id) throw new Error(t('quickMissingReceipt'));
 				files.forEach(releasePreview);
 				if (dataRef.current?.project?.id===target) void reloadData(target).catch(error=>say(error.message));
@@ -10309,7 +10507,7 @@ window.__ModuleLoader__.load({
 			}
 
 			const actions = [];
-			if (selectedTask) {
+			if (selectedTask && !(selectedTask.handoff && selectedTask.status==='in_progress')) {
 				const status = selectedTask.status;
 				if (status !== 'done' && status !== 'cancelled') actions.push({ label: t('actCancel'), onClick: cancelSelected });
 				if (status === 'done' || status === 'pending_acceptance') actions.push({ label: t('actReopen'), onClick: reopenSelected });
@@ -10329,8 +10527,7 @@ window.__ModuleLoader__.load({
 				: quickOwner?.status==='failed' ? {reason:'delivery_failed',label:'memberProfileTitle',action:()=>openProfile(quickOwner, 'model')}
 				: quickOwner?.status==='retired' || !data.agents.some(a=>a.status!=='retired') ? {reason:'flowNoAgent',label:'addAgent',action:openAddAgent}
 				: data.heapPressure ? {reason:'heapPressure'}
-				: data.planOptions?.active && !quickDraft?.correlationId ? {reason:'quickPlanBusy', label:'taskDetail',
-					action:data.goalProgress?.focus ? ()=>openTaskById(data.goalProgress.focus) : null} : null;
+				: null;
 			const memberViewAgent = memberView?.projectId===projectId && data.project?.id===projectId ? data.agents.find((agent) => agent.id === memberView.id) : null;
 			const memberViewTasks = memberViewAgent ? tasks.filter(task=>memberOfTask(task,memberViewAgent.id)) : [];
 			const headerTitle = inTeam || inPeople ? t('teamManagement') : inInbox ? t('inboxTitle') : project?.name ?? t('noProject');
@@ -10662,7 +10859,7 @@ window.__ModuleLoader__.load({
 				h(ToastStack, { t, toasts, onClose: (id) => setToasts((prev) => prev.filter((toast) => toast.id !== id)) }),
 				findOpen ? h(QuickFind,{...leftProps,key:projectId,onClose:()=>setFindOpen(false)}) : null,
 				teamProject && quickFor===projectId && scope==='project' ? h(QuickDispatch,{
-					key:projectId,t,project:teamProject,owner:quickOwner,onOwner:()=>openProfile(quickOwner),tasks,stream:data.stream,blocked:quickBlock,
+					key:projectId,t,project:teamProject,owner:quickOwner,onOwner:()=>openProfile(quickOwner),tasks,stream:data.stream,blocked:quickBlock,activePlan:!!data.planOptions?.active,
 					draft:quickDraft,update:updateQuick,onClose:()=>setQuickFor(''),onSend:dispatchQuick,
 					onAttach:attachFiles,onRemove:removeAttachment,onTask:openTaskById,
 					onTrace:id=>{
@@ -10769,6 +10966,11 @@ window.__ModuleLoader__.load({
 							onRemoveAttachment: removeAttachment,
 						}) : null,
 					threadOpen && selectedTask ? h('div', {className:'at-detail-layer'}, h(ThreadPanel, {
+						onHub:async link=>{
+							if(!await switchProject({id:link.centerId}))return;
+							setTab('center');
+							if(link.issueId) openTask({id:link.issueId});
+						},
 						t,
 						task: selectedTask,
 						tasks, onOpen:openTask,

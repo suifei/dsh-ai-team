@@ -706,6 +706,7 @@ export function apply(ctx, config = {}) {
 					if (disposed) return;
 					if (pmoTimer === null) {
 						pmoTimer = setInterval(() => {
+							void collaboration.syncPeers().catch(error => diag.append({ev:'collaboration.sync.fail',code:error.code}));
 							for (const runtime of booted?.runtimes?.values() ?? []) {
 								tickBackgroundWork(runtime);
 								if (pmoBusy.has(runtime.id)) {
@@ -1102,6 +1103,12 @@ export function apply(ctx, config = {}) {
 					.find((candidate) => candidate.sessionId === session?.id);
 				if (member === undefined || eventRuntime === null) return;
 				queueReviews(eventRuntime);
+				if (event.data?.reason?.kind==='completed' && waitingDispatch.get(eventRuntime)?.size) {
+					const waiting=[...waitingDispatch.get(eventRuntime)].map(id=>({id}));
+					// Leave the host's turn/end stack before making more session requests.
+					setImmediate(()=>void dispatchPending(eventRuntime,waiting,Date.now()).catch(error=>
+						diag.append({ev:'pmo.dispatch.fail',projectId:eventRuntime.id,message:error.message})));
+				}
 				if (event.data?.reason?.kind === 'completed') void suggestAfterTurn(eventRuntime, member)
 					.catch(error => diag.append({ev:'next.input.fail', projectId:eventRuntime.id, error:String(error?.message ?? error)}));
 				// The child Agent owns a persisted session, but its live events are
@@ -1383,6 +1390,7 @@ export function apply(ctx, config = {}) {
 		const pmoLastStall = new Map();
 		const pmoLastHeartbeat = new Map();
 		const pmoLastDispatch = new Map();
+		const waitingDispatch = new WeakMap();
 		// 空闲必派的节流状态（按项目）：上次叫的时间、局面签名、同一局面重复次数（planIdleStaffing）。
 		const pmoLastStaffing = new Map();
 		const pmoStaffingReviewWindows = new Map();
@@ -1642,7 +1650,7 @@ export function apply(ctx, config = {}) {
 				// author's writable worktree would let later edits contaminate QA.
 				let reviewCheckout = null;
 				const reviewTask = plan.taskId ? projectRuntime.service.state.tasks?.[plan.taskId] : null;
-				if (reviewTask?.status === 'pending_acceptance' && reviewTask.gitAttempt?.commit
+				if (reviewTask?.status === 'pending_acceptance' && (reviewTask.gitAttempt?.commit || reviewTask.handoff?.delivery?.commit)
 					&& pairedReviewer(projectRuntime.service.state, reviewTask)?.id === plan.memberId) {
 					reviewCheckout = await gitModeFor(projectRuntime).controller.prepareReviewWorktree(plan.taskId, plan.memberId);
 				}
@@ -2030,6 +2038,9 @@ export function apply(ctx, config = {}) {
 		};
 		// The periodic sweep and acceptance handoff share retry limits and deduplication.
 		const dispatchPending = async (projectRuntime, tasks, now, completedId = null) => {
+			if (projectRuntime.collaboration) return;
+			const waiting=waitingDispatch.get(projectRuntime) ?? new Set();
+			waitingDispatch.set(projectRuntime,waiting);
 			const notified = new Set();
 			const taskIds = [];
 			const reservedScopes = [];
@@ -2038,12 +2049,14 @@ export function apply(ctx, config = {}) {
 				const project = state.projects?.[projectRuntime.id];
 				if (!project || paused(projectRuntime) || project.status === 'archived' || project.pmoAuto === false) return;
 				const task = state.tasks?.[id];
-				if (task?.status !== 'pending') continue;
-				if (completedId !== null && !task.blockedBy?.includes(completedId)) continue;
+				if (task?.status !== 'pending' || task.tombstone) {waiting.delete(id);continue;}
+				if (completedId !== null && !task.blockedBy?.includes(completedId) && !waiting.has(id)) continue;
 				if (project.blueprint && (!blueprintGuardReady || blocksBlueprintTask(state, id))) continue;
+				if (completedId && task.goalPath && dependenciesDone(task,state.tasks)) waiting.add(id);
 				const last = pmoLastDispatch.get(id);
 				const memberId = planDispatch(task, state, { inTurn: (sessionId) => turnsInFlight.has(sessionId), last, now, reservedScopes });
 				if (memberId === null || notified.has(memberId)) continue;
+				waiting.delete(id);
 				notified.add(memberId);
 				for (const scope of task.writeScopes ?? []) reservedScopes.push(scope);
 				const count = last?.memberId === memberId ? last.count + 1 : 1;
@@ -2764,7 +2777,7 @@ export function apply(ctx, config = {}) {
 				disposeOverviewTool = tools.register(createWenyuanOverviewTool({ readBooted: () => booted, diag }));
 				disposeCollaborationTool = tools.register({
 					name:'wenyuan_submit_pr',
-					description:'Submit the accepted Git delivery of your current local Wenyuan team back to its already authorized collaboration center. Only call after local review and integration are done.',
+					description:'Return the accepted delivery of your local Wenyuan team to its authorized hub. For code, wait for Git integration. For a report-only issue the final accepted task must contain the report in its summary and verifiable citations in its text evidence. Do not create a Git commit for a report. External repository pushes require user confirmation in Skynet.',
 					parameters:{ type:'object', properties:{ summary:{ type:'string' } }, additionalProperties:false },
 					output:{ schema:{ type:'object', additionalProperties:true }, render:(_args, value)=>[{ type:'text', text:JSON.stringify(value) }] },
 					async execute(args, exec) {
@@ -3252,12 +3265,21 @@ export function apply(ctx, config = {}) {
 						diag.append({ ev: 'blueprint.decision.fail', projectId: runtime.id, message: error?.message ?? String(error) });
 					});
 				}
+				if (event.type==='task/cancelled' || event.type==='task/deleted') {
+					const queued=Object.values(runtime.service.state.tasks).filter(t=>t.goalPath?.afterPlan && t.status==='pending');
+					if (queued.length) void dispatchPending(runtime,queued,Date.now(),event.payload.taskId).catch(error=>
+						diag.append({ev:'pmo.dispatch.fail',projectId:runtime.id,message:error.message}));
+				}
 				if (ACCEPTANCE_ACTIVITY.get(event.type) === 'accepted' && typeof event.payload?.taskId === 'string') {
+					if (runtime.id.startsWith('prj_peer_') && !runtime.service.state.tasks[event.payload.taskId]?.gitAttempt)
+						void collaboration.syncPeers().catch(error=>diag.append({ev:'collaboration.sync.fail',projectId:runtime.id,code:error.code}));
 					void dispatchPending(runtime, Object.values(runtime.service.state.tasks), Date.now(), event.payload.taskId).catch(error => {
 						diag.append({ ev: 'pmo.dispatch.fail', projectId: runtime.id, message: error.message });
 					});
 				}
 				if (event?.type === 'task/integration-settled' && event.payload?.ok === true) {
+					if (runtime.id.startsWith('prj_peer_')) void collaboration.syncPeers().catch(error =>
+						diag.append({ev:'collaboration.sync.fail',projectId:runtime.id,code:error.code}));
 					void dispatchPending(runtime, Object.values(runtime.service.state.tasks), Date.now(), event.payload.taskId).catch(error => {
 						diag.append({ ev: 'pmo.dispatch.fail', projectId: runtime.id, message: error.message });
 					});
@@ -3367,7 +3389,7 @@ export function apply(ctx, config = {}) {
 		function activateProject(projectId, input) {
 			return trackProjectOperation(activateProjectRuntime(projectId, input));
 		}
-		async function activateProjectRuntime(nextProjectId, { name, goal, workspacePath = '', teamPreset = null, blueprint = null, pmoAuto = true, firstTask, kickoffGoals, creationReceipt, collaboration = false }) {
+		async function activateProjectRuntime(nextProjectId, { name, goal, workspacePath = '', teamPreset = null, blueprint = null, pmoAuto = true, firstTask, kickoffGoals, creationReceipt, collaboration = false, beforeRegister }) {
 			await ready;
 			if (disposed || booted === null) throw new Error('team ledger is unavailable');
 			let next = projectRuntime(nextProjectId);
@@ -3392,6 +3414,7 @@ export function apply(ctx, config = {}) {
 				// 登记后工作台和启动恢复才可见。先落地确认过的成员和首发任务。
 				try {
 					if (firstTask) await next.seedFirstTask(kickoffGoals);
+					if (collaboration && typeof beforeRegister==='function') beforeRegister(next);
 					booted.registry.add({ id: nextProjectId, name, goal, workspacePath, creationReceipt });
 				} catch (error) {
 					await next.close();

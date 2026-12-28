@@ -8,7 +8,7 @@ import { TeamService } from '../lib/host/service.js';
 import { createTeamTool } from '../lib/host/member-tools.js';
 import { canDeliverWake, describeWake, planWakes } from '../lib/host/waker.js';
 import { planDispatch, planIdleStaffing } from '../lib/host/pmo.js';
-import { fold } from '../lib/ledger/fold.js';
+import { fold, isTaskBlocked } from '../lib/ledger/fold.js';
 
 // Core model: the PMO is the team's single voice to Human in the Main stream —
 // it answers chat directly, announces the tasks it opens, and reports results
@@ -57,7 +57,7 @@ test('only the PMO speaks in the Main stream, as a milestone that never reads as
 	});
 });
 
-test('执行清单期间允许重取原交办回执，拒绝无法建卡的新交办，收尾后再发送可开新清单', async () => {
+test('执行清单期间允许重取原交办回执，追加指令不清空清单，收尾后再发送可开新清单', async () => {
 	await withTeam(async ({service}) => {
 		const command = (type, payload, correlationId) => service.dispatch({type, projectId:'prj_v', actor:human, payload, correlationId});
 		const dispatch = key => command('stream.post', {body:'新任务：核验订单'}, key);
@@ -65,15 +65,100 @@ test('执行清单期间允许重取原交办回执，拒绝无法建卡的新�
 		const plan = await command('project.plan', {goals:[{title:'订单',steps:[{title:'复核',assigneeId:'coder',resultDefinition:'完成核对'}]}]});
 		assert.equal(service.bootstrap('prj_v').planOptions.active, true);
 		assert.deepEqual(await dispatch('quick-first'), sent);
-		await assert.rejects(dispatch('quick-second'), {code:'E_TASK_BLOCKED'});
-		assert.equal(service.state.stream.length, 1);
+		const second=await dispatch('quick-second');
+		assert.equal(second.event.payload.adjustPlan,true);
+		assert.deepEqual(await dispatch('quick-second'),second);
+		assert.equal(service.state.stream.length, 2);
 		await command('stream.post', {body:'请补充中文样例'});
 		assert.equal(service.state.goalPlanLocked, true);
 		const [task] = plan.tasks;
 		await command('task.cancel', {taskId:task.id, expectedRevision:task.revision, note:'本轮已结束'});
 		assert.equal(service.bootstrap('prj_v').planOptions.active, false);
-		await dispatch('quick-second');
+		await dispatch('quick-third');
 		assert.equal(service.state.goalPlanLocked, false);
+	});
+});
+
+test('加入待办整组排到清单后面，不能改原单，旧清单取消或正好结束时仍能开工',async()=>{
+	for (const race of [false,true]) await withTeam(async({service,tool,as})=>{
+		const send=(type,payload,correlationId)=>service.dispatch({type,projectId:'prj_v',actor:human,payload,correlationId});
+		const step=(title,assigneeId)=>({title,assigneeId,resultDefinition:title});
+		const {tasks:[base]}=await send('project.plan',{goals:[{title:'原单',steps:[step('设计','coder')]}]});
+		const {event}=await send('stream.post',{body:'再核验',afterPlan:true},'quick-later');
+		const args={action:'adjust',sourceSeq:event.seq,reason:'延后',goals:[{title:'验算',steps:[step('核对','lead'),step('汇报','coder')]}]};
+		const cancel=()=>send('task.cancel',{taskId:base.id,expectedRevision:base.revision,note:'本轮结束'});
+		if(race) await cancel();
+		assert.equal((await tool.execute({...args,parallel:[{},{}]},as('s-lead'))).ok,false);
+		const result=await tool.execute(args,as('s-lead'));
+		assert.equal(result.ok,true,JSON.stringify(result));
+		const [,a,b]=Object.values(service.state.tasks);
+		assert.deepEqual(a.blockedBy,race?[]:[base.id]);
+		assert.deepEqual(b.blockedBy,[a.id]);
+		assert.equal(b.goalPath.firstNumber,a.number);
+		assert.equal(a.goalPath.afterPlan,true);
+		assert.deepEqual(a.originRefs,[event.id]);
+		assert.equal(isTaskBlocked(service.state,a),!race);
+		if(!race) await cancel();
+		assert.equal(isTaskBlocked(service.state,a),false);
+		assert.equal(isTaskBlocked(service.state,b),true);
+	});
+});
+
+test('旧清单可补充缺少的写范围，不能缩小已有范围来绕过冲突',async()=>{
+	await withTeam(async({service,tool,as})=>{
+		const send=(type,payload,correlationId)=>service.dispatch({type,projectId:'prj_v',actor:human,payload,correlationId});
+		const {tasks:[a,b]}=await send('project.plan',{goals:[{title:'分工',steps:[
+			{title:'页面',resultDefinition:'样式',assigneeId:'lead',writeScopes:['ui']},
+			{title:'接口',resultDefinition:'数据',assigneeId:'coder'}]}]});
+		const {event}=await send('stream.post',{body:'并行'},'quick-scope');
+		const edit=(first,second)=>tool.execute({action:'adjust',reason:'目录互斥',sourceSeq:event.seq,parallel:[
+			{taskId:a.id,expectedRevision:a.revision,writeScopes:[first]},
+			{taskId:b.id,expectedRevision:b.revision,writeScopes:[second]}]},as('s-lead'));
+		assert.equal((await edit('ui/a','ui/b')).ok,false);
+		assert.equal((await edit('ui','../api')).ok,false);
+		assert.equal((await edit('ui','api')).ok,true);
+		assert.deepEqual(service.state.tasks[b.id].writeScopes,['api']);
+		assert.equal(isTaskBlocked(service.state,b.id),false);
+	});
+});
+
+test('并行时阻止范围重叠、跨越中间依赖、重复执行人和验收门禁，失败不追加新目标',async()=>{
+	for(const kind of ['overlap','skip','member','gate','empty','irreversible']){
+		await withTeam(async({service,tool,as})=>{
+			const step=(title,assigneeId,scope)=>({title,assigneeId,resultDefinition:title,writeScopes:scope?[scope]:[]});
+			const args={projectId:'prj_v',actor:human};
+			const plan=await service.dispatch({...args,type:'project.plan',payload:{goals:[{title:'新版本',steps:[
+				{...step('基础','lead','src'),irreversible:kind==='irreversible',qaChecklist:kind==='gate'?['GATE']:[]},
+				...(kind==='skip'?[step('依赖','lead','link')]:[]),
+				step('界面',kind==='member'?'lead':'coder',kind==='empty'?null:kind==='overlap'?'src/ui':'ui')]}]}});
+			const {event}=await service.dispatch({...args,type:'stream.post',payload:{body:'并行并补文档'},correlationId:'quick-test'});
+			const result=await tool.execute({action:'adjust',sourceSeq:event.seq,reason:'测试',
+				parallel:[plan.tasks[0],plan.tasks.at(-1)].map(t=>({taskId:t.id,expectedRevision:t.revision})),
+				goals:[{title:'补文档',steps:[step('手册','lead','docs')]}]},as('s-lead'));
+			assert.equal(result.ok,false,kind);
+			assert.equal(Object.keys(service.state.tasks).length,plan.tasks.length);
+			assert.equal(service.state.tasks[plan.tasks.at(-1).id].revision,plan.tasks.at(-1).revision);
+		});
+	}
+});
+
+test('调整原单保留前置与汇合，追加目标只落账一次，禁止过期或越权的调整', async () => {
+	await withTeam(async ({service,tool,as})=>{
+		const post=(type,payload,correlationId)=>service.dispatch({type,projectId:'prj_v',actor:human,payload,correlationId});
+		const step=(title,assigneeId,scope)=>({title,assigneeId,resultDefinition:title,writeScopes:[scope]});
+		const {tasks:[first,a,b,last]}=await post('project.plan',{goals:[{title:'导出',steps:[
+			step('准备','lead','base'),step('界面','lead','ui'),step('数据','coder','core'),step('合验','lead','test')]}]});
+		const {event}=await post('stream.post',{body:'并行并补文档'},'quick-add');
+		const parallel=[a,b].map(t=>({taskId:t.id,expectedRevision:t.revision}));
+		const args={action:'adjust',sourceSeq:event.seq,reason:'独立目录',parallel,goals:[{title:'补充',steps:[step('手册','coder','docs')]}]};
+		assert.equal((await tool.execute(args,as('s-coder'))).ok,false);
+		assert.equal((await tool.execute({...args,parallel:[parallel[0],{...parallel[1],expectedRevision:933}]},as('s-lead'))).ok,false);
+		const result=await tool.execute(args,as('s-lead'));
+		assert.equal(result.ok,true,JSON.stringify(result));
+		assert.deepEqual(service.state.tasks[b.id].blockedBy,[first.id]);
+		assert.deepEqual(new Set(service.state.tasks[last.id].blockedBy),new Set([a.id,b.id]));
+		assert.equal((await tool.execute(args,as('s-lead'))).ok,false);
+		assert.equal(Object.keys(service.state.tasks).length,5);
 	});
 });
 

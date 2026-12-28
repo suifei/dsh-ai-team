@@ -9,9 +9,9 @@ import { CollaborationCenter, contributions, DEFAULT_CENTER_PORT } from '../lib/
 import { collaborationRoutes, describeIssue } from '../lib/host/collaboration-routes.js';
 import { ProjectRuntime } from '../lib/host/project-runtime.js';
 import { GitWorkspaceManager } from '../lib/host/git-workspace.js';
-import { exportCommit, importCommit } from '../lib/host/collaboration-git.js';
+import { fetchBaseline, uploadDelivery } from '../lib/host/collaboration-transfer.js';
 import { CollaborationPeer } from '../lib/host/collaboration-peer.js';
-import { DEFAULT_PROVISION_PROXY, parseProvisionProxy, startQuickTunnel } from '../lib/host/collaboration-public.js';
+import { DEFAULT_PROVISION_PROXY, parseProvisionProxy, publicTransport, startQuickTunnel } from '../lib/host/collaboration-public.js';
 
 test('天网优先绑定中心端口，只有默认端口已被占用时才自动换用可用端口', async()=>{
 	assert.equal(DEFAULT_CENTER_PORT,12345);
@@ -68,11 +68,15 @@ test('LAN pairing, exclusive claim, Git delivery, review and restart share one S
 	let center = new CollaborationCenter(runtime);
 	t.after(async () => { await center.stop(); runtime.close(); await rm(rootDir, { recursive:true, force:true }); });
 	await center.start();
-	const request = (route, credential, body) => fetch(center.url + route, {
-		method:body === undefined ? 'GET' : 'POST',
-		headers:credential ? { authorization:`Bearer ${credential}` } : {},
-		body:Buffer.isBuffer(body) || body === undefined ? body : JSON.stringify(body),
-	});
+	assert.equal((await fetch(center.url+'/v1/issues')).status,404);
+	const request = async (route, credential, body) => {
+		const identity = await (await fetch(center.url+'/v1/identity?nonce='+randomBytes(32).toString('hex'))).json();
+		return publicTransport(center.url,identity.ohttp)(route, {
+			method:body === undefined ? 'GET' : 'POST',
+			headers:credential ? { authorization:`Bearer ${credential}` } : {},
+			body:Buffer.isBuffer(body) || body === undefined ? body : JSON.stringify(body),
+		});
+	};
 	const pair = async (name, role) => {
 		const credential = randomBytes(32).toString('hex');
 		const { code } = center.invite();
@@ -85,6 +89,7 @@ test('LAN pairing, exclusive claim, Git delivery, review and restart share one S
 		return { credential, id };
 	};
 	const worker = await pair('执行端', 'contributor');
+	const rival = await pair('接力端', 'contributor');
 	const reviewer = await pair('复验端', 'reviewer');
 	const directResponse = await request('/v1/pulls', worker.credential, { title:'主动改进', body:'提交一个独立改进' });
 	assert.equal(directResponse.status, 201);
@@ -94,48 +99,54 @@ test('LAN pairing, exclusive claim, Git delivery, review and restart share one S
 	const task = await center.create({ title:'更改示例', body:'修改 a.txt', scope:['a.txt'] });
 	const baseRoute = `/v1/issues/${task.id}`;
 	assert.equal((await request(baseRoute)).status, 401);
-	const claimed = await Promise.all([worker, reviewer].map(device => request(`${baseRoute}/claim`, device.credential, {})));
+	const claimed = await Promise.all([worker, rival].map(device => request(`${baseRoute}/claim`, device.credential, {})));
 	assert.deepEqual(claimed.map(response => response.status).sort(), [200,409]);
 	if (claimed[0].status !== 200) await center.returnIssue(task.id);
 	const workerClaim = await request(`${baseRoute}/claim`, worker.credential, {});
 	assert.equal(workerClaim.status, 200, await workerClaim.clone().text());
 	const issue = await workerClaim.json();
-	const baseResponse = await request(`${baseRoute}/bundle`, worker.credential);
-	assert.equal(baseResponse.status, 200);
 	const peerPath = join(rootDir, 'worker');
 	await mkdir(peerPath);
 	const peer = new GitWorkspaceManager({ workspacePath:peerPath, dataDir:join(rootDir, 'worker-data'), projectId:'prj_peer' });
 	await peer.run(peerPath, ['init', '-q', '--initial-branch=main']);
-	await importCommit(peer, Buffer.from(await baseResponse.arrayBuffer()), issue.base, commit =>
-		peer.run(peerPath, ['reset', '--hard', commit]));
+	const call = async (url, options) => {
+		const response = await request(url, worker.credential, options.body);
+		if (!response.ok) throw Object.assign(new Error(await response.text()),{ status:response.status });
+		return options.binary ? Buffer.from(await response.arrayBuffer()) : response.json();
+	};
+	await fetchBaseline({ git:peer, dataDir:rootDir, centerId:runtime.id, credential:worker.credential, commit:issue.base,
+		taskId:issue.id, call });
+	await peer.run(peerPath,['reset','--hard',issue.base]);
 	await writeFile(join(peerPath, 'a.txt'), 'done\n'.repeat(14000));
 	await peer.run(peerPath, ['add', 'a.txt']);
 	await peer.run(peerPath, ['-c', 'user.name=flynn', '-c', 'user.email=flynn@localhost', 'commit', '-qm', 'delivery']);
 	const commit = await peer.currentHead();
-	const bytes = await exportCommit(peer, commit, issue.base);
-	const submit = `${baseRoute}/submit?attempt=${issue.attemptId}&commit=${commit}`;
-	assert.equal((await request(`${baseRoute}/submit?attempt=previous&commit=${commit}`, worker.credential, bytes)).status, 409);
-	const response = await request(submit, worker.credential, bytes);
-	assert.equal(response.status, 200, await response.clone().text());
-	assert.equal((await response.json()).pr.commit, commit);
+	const submit = (attemptId=issue.attemptId) => uploadDelivery({git:peer,call,taskId:issue.id,attemptId,
+		commit,base:issue.base,revision:center.task(issue.id).revision});
+	await assert.rejects(submit('previous'), { status:409 });
+	assert.equal((await submit()).pr.commit, commit);
 	const preview = await center.compare(task.id, commit);
 	assert.deepEqual(preview.files,[{path:'a.txt',added:14000,removed:1,binary:false}]);
 	assert.equal((await center.compare(task.id,commit,'a.txt')).file,'a.txt');
 	await assert.rejects(center.compare(task.id,commit,'other.txt'), {status:400});
 	assert.equal(preview.truncated, true);
 	assert.equal(preview.patch.length, 65536);
-	assert.equal((await request(submit, worker.credential, bytes)).status, 200);
+	assert.equal((await submit()).pr.commit,commit);
 	const whileInReview = await center.create({ title:'另一个独立任务', body:'先领取，等待单独交付' });
 	assert.equal((await request(`/v1/issues/${whileInReview.id}/claim`, worker.credential, {})).status, 200);
-	await assert.rejects(center.merge(task.id, { commit }), /评审/);
+	const target = () => ({commit, attemptId:issue.attemptId, revision:center.task(task.id).revision});
+	const stale = target();
+	await assert.rejects(center.merge(task.id, target()), /评审/);
 	const review = `${baseRoute}/review`;
-	assert.equal((await request(review, worker.credential, { commit, decision:'approve' })).status, 403);
-	assert.equal((await request(review, reviewer.credential, { commit, decision:'changes', note:'请复验边界条件' })).status, 200);
+	assert.equal((await request(review, worker.credential, { ...target(), decision:'approve' })).status, 403);
+	assert.equal((await request(review, reviewer.credential, { ...target(), decision:'changes', note:'请复验边界条件' })).status, 200);
 	assert.equal(center.issue(center.task(task.id)).reviewNote, '请复验边界条件');
-	assert.equal((await request(submit, worker.credential, bytes)).status, 200);
-	await assert.rejects(center.merge(task.id, { commit }), /评审/);
-	assert.equal((await request(review, reviewer.credential, { commit, decision:'approve' })).status, 200);
-	const merged = await center.merge(task.id, { commit });
+	assert.equal((await submit()).pr.commit,commit);
+	await assert.rejects(center.merge(task.id, target()), /评审/);
+	assert.equal((await request(review, reviewer.credential, { ...stale, decision:'approve' })).status, 409);
+	assert.equal((await request(review, reviewer.credential, { ...target(), decision:'approve' })).status, 200);
+	await assert.rejects(center.merge(task.id, stale), /评审/);
+	const merged = await center.merge(task.id, target());
 	assert.equal(merged.status, 'done');
 	const {people}=await (await request('/v1/issues',worker.credential)).json();
 	assert.equal(people.find(p=>p.name==='执行端').delivered,1);
@@ -190,11 +201,12 @@ test('同一项目一边主持一边参与，远端发布不自动领单，项�
 	const west=(action,args)=>call('prj_west',action,args);
 	const left=await east('start',{port:0});
 	const right=await west('start',{port:0});
-	const pending=await east('peer.join',{address:right.url,name:'配送开发组',code:(await west('invite')).code});
+	const inviteCode = ({code,fingerprint}) => code+'.'+fingerprint;
+	const pending=await east('peer.join',{address:right.url,name:'配送开发组',code:inviteCode(await west('invite'))});
 	const issue={description:'请增加配送说明',scope:['delivery.md'],centerId:'prj_west'};
 	await assert.rejects(east('peer.issue',issue),err=>err.status===403);
 	await west('approve',{id:pending.id,role:'contributor'});
-	const other=await west('peer.join',{address:left.url,code:(await east('invite')).code});
+	const other=await west('peer.join',{address:left.url,code:inviteCode(await east('invite'))});
 	await east('approve',{id:other.id,role:'reviewer'});
 	assert.equal((await east('peer.status')).centerId,'prj_west');
 	assert.equal((await west('peer.status')).centerId,'prj_east');

@@ -9,6 +9,7 @@ import { fold } from '../lib/ledger/fold.js';
 import { TeamService } from '../lib/host/service.js';
 import { GitModeController } from '../lib/host/git-mode.js';
 import { dependenciesDone } from '../lib/domain/policy.js';
+import { taskCard } from '../lib/host/views.js';
 
 const human = { kind: 'human', memberId: 'mem_human' };
 
@@ -69,6 +70,7 @@ test('a Git task is prepared before claim; only its worktree session can claim, 
 	assert.equal(service.state.tasks[taskId].gitAttempt.state, 'queued', 'the command returns before the integration check runs');
 	await service.waitForGitIntegration();
 	assert.equal(service.state.tasks[taskId].gitAttempt.state, 'integrated');
+	assert.equal(taskCard(service.state,service.state.tasks[taskId]).gitIntegration.commit,completed.gitAttempt.commit);
 	assert.equal(readFileSync(join(controller.manager.integrationWorktree(), 'a.txt'), 'utf8').replace(/\r\n/g, '\n'), 'changed in task\n');
 	assert.notEqual(git('branch', '--list', completed.gitAttempt.branch).trim(), '', 'a gate-released Task keeps its branch until final acceptance');
 	await service.dispatch({ type: 'task.accept', actor: human, projectId: 'prj_git', payload: { taskId, note: '已核对冻结的提交' } });

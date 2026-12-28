@@ -1096,6 +1096,20 @@ test('蓝图按当前分流展示验收人，排队时不会指向第一位 QA',
 	assert.equal(next(),'等待验收人');
 });
 
+test('任务详情区分独立工作树提交、共享交单和固定复验版本',async()=>{
+	for(const [status,gitIntegration,expected] of [
+		['in_progress',{state:'active'},/交单时自动保存为本地提交/],
+		['in_progress',null,/完成后可直接交单验收/],
+		['pending_acceptance',{state:'submitted',commit:'1234567890abcdef'},/交付版本 1234567890 · 复验/],
+	]) {
+		const {render,find,data}=await dispatchHarness({setup(data){
+			Object.assign(data.tasks[1],{status,gitIntegration,writeScopes:['src']});
+		}});
+		find(render(),'TeamPulse').props.onOpen(data.tasks[1]);
+		assert.match(JSON.stringify(find(render(),'at-taskdetail')),expected);
+	}
+});
+
 test('已有交单由评审员补位时，任务详情展示实际复验人',async()=>{
 	const {render,find,data}=await dispatchHarness({setup(data){
 		Object.assign(data.tasks[1],{needsHumanQa:false,irreversible:false,reviewDelegated:true,reviewTargetId:'a1',reviewTargetName:'评审员',submission:{summary:'原交单证据'}});
@@ -1414,6 +1428,36 @@ test('工作台共用工具栏按页提供主操作，搜索与状态筛选可�
 	await open('sky','at-collab-tools');
 });
 
+test('天网临时公网只在点击确认后下载，工具就绪仍需单独开启',async()=>{
+	const calls=[];
+	const {render,tick}=await dispatchHarness({
+		setup(data){data.collaboration=true;},
+		browser:{setInterval:()=>1,clearInterval(){}},
+		collaboration(input){
+			if(input.action==='info')return {hosted:true,addresses:['127.0.0.1'],issues:[],center:{projectId:'prj_t',devices:[]}};
+			if(input.action==='peer.connection')return {connected:false};
+			calls.push(input);
+			if(input.action==='public.tool')return {source:'missing',version:'1.2.3',bytes:1048576};
+			if(input.action==='public.install')return {source:'private',version:'1.2.3'};
+			return {};
+		},
+	});
+	const settle=async()=>{for(let i=0;i<4;i++){render();await tick();}};
+	const button=label=>byType(render(),'button').find(el=>el.props['aria-label']===label);
+	byClass(render(),'at-navrow').find(el=>el.props['data-nav']==='collaboration').props.onClick();
+	await settle();
+	assert.deepEqual(calls,[]);
+	button('临时公网 · 已关闭').props.onClick();await settle();
+	assert.deepEqual(calls.map(i=>i.action),['public.tool']);
+	assert.equal(button('开启临时公网'),undefined);
+	button('确认下载 cloudflared 1.2.3 · 1 MiB').props.onClick();await settle();
+	assert.deepEqual(calls[1],{projectId:'prj_t',action:'public.install',version:'1.2.3',confirmed:true,provisionProxy:''});
+	assert.equal(calls.length,2);
+	assert.equal(button('开启临时公网').props.disabled,false);
+	button('开启临时公网').props.onClick();await settle();
+	assert.equal(calls[2].action,'public.start');
+});
+
 test('同一个天网切换枢纽与参与者，分别保留草稿，向指定枢纽发布不自动领取',async()=>{
 	let centerId='prj_west';
 	const sent=[];
@@ -1458,6 +1502,257 @@ test('同一个天网切换枢纽与参与者，分别保留草稿，向指定�
 	assert.equal(draft().value,'');
 	await side('hub');
 	assert.equal(draft().value,'只在本机发布');
+});
+
+async function collaborationView(collaboration,browser={}) {
+	const {render,tick,find,commands,data}=await dispatchHarness({
+		browser:{setInterval:()=>1,clearInterval(){},...browser},collaboration,
+	});
+	const settle=async()=>{for(let i=0;i<4;i++){render();await tick();}};
+	const pane=()=>find(render(),'at-collab');
+	const button=label=>byType(pane(),'button').find(node=>node.props['aria-label']===label);
+	const click=async label=>{
+		const el=button(label);
+		assert.ok(el,label);
+		assert.ok(!el.props.disabled,label);
+		el.props.onClick();await settle();
+	};
+	byClass(render(),'at-navrow').find(node=>node.props['data-nav']==='collaboration').props.onClick();
+	await settle();
+	return {pane,settle,button,click,commands,data};
+}
+
+test('天网从进行中的项目预览共享版本，选择之前不写仓库、不暂停、不占单',async()=>{
+	const local={head:'1'.repeat(40),team:'2'.repeat(40),changes:4,date:'2026-12-28',origin:{repo:'team/demo'}};
+	const accepted={...local,selected:['verified.txt'],tree:'3'.repeat(40)};
+	const remote={...local,remote:{branch:'main',base:local.head,upstream:local.origin}};
+	const sent=[];
+	const {pane,button,click,commands,data}=await collaborationView(input=>{
+		if(input.action==='info') return {hosted:false,workspace:'demo',addresses:['127.0.0.1']};
+		if(input.action==='peer.connection') return {connected:false};
+		sent.push(input);
+		if(input.action==='preview') return {local,accepted,remote}[input.mode];
+		if(input.action==='create-center') return {projectId:'prj_other'};
+		throw new Error(input.action);
+	});
+	assert.equal(sent.length,0);
+	await click('创建协作项目');
+	assert.ok(button('使用上次提交 · 1111111111'));
+	assert.ok(button('团队集成版 · 2222222222'));
+	assert.match(JSON.stringify(pane()),/4 项变更，默认留在本机/);
+	await click('准备已验收成果');
+	assert.match(JSON.stringify(pane()),/verified\.txt/);
+	assert.ok(button('确认共享并开启'));
+	await click('核对上游 · team/demo');
+	assert.ok(button('确认通过原仓库交付 · main @ 1111111111'));
+	assert.equal(button('确认共享并开启'),undefined);
+	await click('取消');
+	assert.equal(button('使用上次提交 · 1111111111'),undefined);
+	assert.deepEqual(sent.map(c=>c.mode),['local','accepted','remote']);
+	await click('创建协作项目');
+	await click('团队集成版 · 2222222222');
+	assert.deepEqual(sent.at(-1),{action:'create-center',projectId:'prj_t',host:'127.0.0.1',
+		selection:{head:local.head,team:local.team,useTeam:true}});
+	assert.equal(commands.length,0);
+	assert.equal(data.tasks[0].status,'in_progress');
+});
+
+test('天网绑定中断后仅支持重新核对及确认，不出现本地访问或发布问题入口',async()=>{
+	const sent=[];
+	const remote={pending:true,repo:'team/demo',branch:'main',base:'a'.repeat(40)};
+	const {render,tick,find}=await dispatchHarness({
+		setup(data){data.collaboration=true;},
+		browser:{setInterval:()=>1,clearInterval(){}},
+		collaboration(input){
+			if(input.action==='info')return {hosted:true,remote,addresses:['127.0.0.1'],issues:[],center:{devices:[]}};
+			if(input.action==='peer.connection')return {connected:false};
+			sent.push(input);
+			if(input.action==='preview')return {existing:'prj_t',retry:true,head:remote.base,remote:{...remote,upstream:remote}};
+			return {projectId:'prj_t'};
+		},
+	});
+	const settle=async()=>{for(let i=0;i<4;i++){render();await tick();}};
+	const pane=()=>find(render(),'at-collab');
+	byClass(render(),'at-navrow').find(node=>node.props['data-nav']==='collaboration').props.onClick();
+	await settle();
+	assert.doesNotMatch(JSON.stringify(pane()),/邀请同事|局域网 ·|临时公网 ·|发布问题/);
+	assert.match(JSON.stringify(pane()),/访问入口已关闭/);
+	const button=name=>byType(pane(),'button').find(node=>node.props['aria-label']===name);
+	button('重新核对上游').props.onClick();await settle();
+	assert.deepEqual(sent.map(c=>c.action),['preview']);
+	assert.doesNotMatch(JSON.stringify(pane()),/继续使用已有中枢/);
+	button('确认上游并开启 · team/demo / main @ aaaaaaaaaa').props.onClick();await settle();
+	assert.equal(sent[1].selection.retry,true);
+});
+
+test('天网参与者可提前初始化、停止准备、重置与撤销，已经开工的任务始终不变',async()=>{
+	const sent=[],timers=new Map();
+	const connection={connected:true,centerId:'hub',address:'http://127.0.0.1:12000'};
+	const issue={id:'tsk_local',number:9,status:'in_progress',assigneeId:'owner',attemptId:'att_local',title:'完成订单'};
+	const participant={...connection,approved:true,issues:[issue],memberId:'owner',head:'1'.repeat(40),
+		jobs:[{taskId:issue.id,attemptId:issue.attemptId,projectId:'demo',ready:true}]};
+	let block=true,finish;
+	const {pane,button,click,commands,settle}=await collaborationView(async input=>{
+		const {action}=input;
+		if(action==='info') return {hosted:false,issues:[],addresses:[]};
+		if(action==='peer.connection') return connection;
+		if(action==='peer.status') return structuredClone(participant);
+		sent.push(input);
+		if(action==='peer.initialize' && block) return new Promise(resolve=>{finish=resolve;});
+		if(action==='peer.progress') return {phase:'downloading',received:1048576,total:2097152,cancellable:true};
+		if(action==='peer.cancel') {block=false;finish({});}
+		if(action==='peer.reset') participant.previous=participant.workspace.head;
+		if(action==='peer.initialize'||action==='peer.reset') participant.workspace={head:participant.head};
+		if(action==='peer.undo') {participant.workspace=participant.previous?{head:participant.previous}:null;participant.previous=null;}
+		return {};
+	},{setTimeout(fn,ms){timers.set(ms,fn);return ms;},clearTimeout(id){timers.delete(id);}});
+	assert.ok(button('继续团队任务'));
+	assert.equal(sent.length,0);
+	await click('提前初始化');
+	await timers.get(350)();
+	await settle();
+	const stop=byType(pane(),'button').find(node=>node.children.includes('停止准备'));
+	assert.ok(stop && !stop.props.disabled);
+	const bar=byType(pane(),'progress')[0];
+	assert.equal(bar.props.value/bar.props.max,0.5);
+	stop.props.onClick();await settle();
+	assert.ok(button('提前初始化'));
+	await click('提前初始化');
+	assert.match(JSON.stringify(pane()),/1111111111 · 已就绪/);
+	participant.head='2'.repeat(40);
+	await click('刷新');
+	assert.ok(button('准备新版'));
+	await click('重置基线');
+	assert.match(JSON.stringify(pane()),/2222222222 · 已就绪/);
+	await click('撤销重置');
+	assert.match(JSON.stringify(pane()),/1111111111 · 上游已更新/);
+	await click('撤销初始化');
+	assert.ok(button('提前初始化'));
+	assert.ok(button('继续团队任务'));
+	assert.equal(commands.length,0);
+	assert.deepEqual(sent.map(s=>s.action),['peer.initialize','peer.progress','peer.cancel','peer.initialize','peer.reset','peer.undo','peer.undo']);
+	assert.ok(sent.every(s=>s.centerId===connection.centerId && s.projectId==='prj_t'));
+});
+
+test('天网原生变更指向真实仓库，外发前让参与者确认，上游变动只提供同步',async()=>{
+	const remote={provider:'gitlab',repo:'team/app',branch:'main',repoId:1,base:'1'.repeat(40)};
+	const issue={id:'tsk_remote',number:8,status:'pending_acceptance',title:'核对订单',remote,attemptId:'att_test',
+		assigneeId:'owner',native:{number:12,url:'https://malicious.invalid',state:'open'}};
+	const actions=[];
+	const connection={connected:true,centerId:'hub',address:'http://127.0.0.1:12000'};
+	const preview={...remote,mode:'fork',source:'me/app',sourceId:2,commit:'3'.repeat(40),localBase:remote.base};
+	const {render,tick,find}=await dispatchHarness({
+		browser:{setInterval:()=>1,clearInterval(){}},
+		collaboration(input){
+			const {action}=input;
+			if(action==='info')return {hosted:false,issues:[],addresses:[]};
+			if(action==='peer.connection')return connection;
+			if(action==='peer.status')return {...connection,approved:true,issues:[issue],remote,memberId:'owner',
+				jobs:[{taskId:issue.id,attemptId:issue.attemptId,ready:true}]};
+			actions.push(input);
+			if(action==='peer.nativeInspect')return preview;
+			return {};
+		},
+	});
+	const settle=async()=>{for(let i=0;i<4;i++){render();await tick();}};
+	byClass(render(),'at-navrow').find(el=>el.props['data-nav']==='collaboration').props.onClick();
+	await settle();
+	const card=()=>find(render(),'at-collab-issue');
+	const button=name=>byType(card(),'button').find(el=>el.props['aria-label']===name);
+	assert.equal(byType(card(),'a')[0].props.href,'https://gitlab.com/team/app/-/merge_requests/12');
+	assert.equal(button('查看 PR'),undefined);
+	assert.equal(actions.length,0);
+	button('更新 MR').props.onClick();await settle();
+	assert.match(JSON.stringify(card()),/Fork · me\/app → team\/app/);
+	assert.deepEqual(actions.map(entry=>entry.action),['peer.nativeInspect']);
+	button('确认推送').props.onClick();await settle();
+	assert.equal(actions[1].action,'peer.nativeSubmit');
+	assert.equal(actions[1].confirmed,true);
+	assert.equal(actions[1].commit,preview.commit);
+	preview.base='2'.repeat(40);
+	button('更新 MR').props.onClick();await settle();
+	assert.equal(button('确认推送'),undefined);
+	button('确认同步').props.onClick();await settle();
+	assert.equal(actions.at(-1).action,'peer.nativeSync');
+});
+
+test('天网同步前不接受过期 PR，合入固定参与方提交和评审版本，排队中不显示已完成',async()=>{
+	const sent=[];
+	const task={id:'sample',number:2,revision:6,attemptId:'attempt2',title:'提交运费示例',body:'核对运费规则',
+		status:'pending_acceptance',summary:'配送示例已更新',checklist:[],needsUpdate:true,
+		base:'1'.repeat(40),upstream:'2'.repeat(40),pr:{commit:'3'.repeat(40),base:'1'.repeat(40),state:'submitted',
+			checks:[{kind:'check_passed',note:'git diff --check 通过'},{kind:'participant',note:'本地已验收'}]}};
+	const {render,tick,find}=await dispatchHarness({
+		setup(data){data.collaboration=true;},browser:{setInterval:()=>1,clearInterval(){}},
+		collaboration(input){
+			if(input.action==='info')return {hosted:true,addresses:['127.0.0.1'],issues:[task],center:{devices:[]}};
+			if(input.action==='peer.connection')return {connected:false};
+			if(input.action==='compare')return {files:[],patch:''};
+			sent.push(input);
+			if(input.action==='review')task.pr.checks.push({kind:'approved'});
+			if(input.action==='merge')task.pr.state='queued';
+			return task;
+		},
+	});
+	const settle=async()=>{for(let i=0;i<4;i++){render();await tick();}};
+	const button=name=>byType(render(),'button').find(node=>node.props['aria-label']===name);
+	byClass(render(),'at-navrow').find(row=>row.props['data-nav']==='collaboration').props.onClick();
+	await settle();
+	assert.match(JSON.stringify(find(render(),'at-collab-issue')),/需同步上游/);
+	button('查看 PR').props.onClick();
+	await settle();
+	assert.equal(button('批准此提交'),undefined);
+	find(render(),'at-pr-dialog').props.onClose();
+	task.needsUpdate=false; task.base=task.pr.base=task.upstream; task.pr.commit='4'.repeat(40); task.revision++;
+	byType(find(render(),'at-workbar'),'button').find(b=>b.props['aria-label']==='刷新').props.onClick();
+	await settle();
+	button('查看 PR').props.onClick();
+	await settle();
+	button('批准此提交').props.onClick();
+	await settle();
+	button('合入此提交').props.onClick();
+	await settle();
+	assert.deepEqual(sent.map(x=>[x.action,x.attemptId,x.revision,x.commit]),[
+		['review',task.attemptId,7,task.pr.commit],['merge',task.attemptId,7,task.pr.commit]]);
+	assert.match(JSON.stringify(find(render(),'at-collab-issue')),/合入检查中/);
+});
+
+test('天网纯调研分开验收报告和代码，独立勾选清单并固定本次交付',async()=>{
+	const sent=[];
+	const task={id:'sample',number:1,revision:4,attemptId:'report_1',title:'对照实验',body:'比较两组结果',type:'report',
+		status:'pending_acceptance',summary:'两组均通过',report:{body:'两组均通过',evidence:['测量记录第 7 页'],checks:[]},checklist:['核对来源']};
+	const {render,tick,find,update}=await dispatchHarness({
+		setup(data){data.collaboration=true;},browser:{setInterval:()=>1,clearInterval(){}},
+		collaboration(input){
+			if(input.action==='info')return {hosted:true,addresses:['127.0.0.1'],issues:[task],center:{devices:[]}};
+			if(input.action==='peer.connection')return {connected:false};
+			sent.push(input);
+			if(input.action==='review')return {...task,status:'done',report:{...task.report,checks:[{kind:'approved'}]}};
+			return {number:2};
+		},
+	});
+	const settle=async()=>{for(let i=0;i<4;i++){render();await tick();}};
+	const button=name=>byType(render(),'button').find(node=>node.props['aria-label']===name);
+	byClass(render(),'at-navrow').find(row=>row.props['data-nav']==='collaboration').props.onClick();
+	await settle();
+	button('代码任务').props.onClick();
+	update(find(find(render(),'at-collab-compose'),'textarea').props,'调研出错原因');
+	find(render(),'at-collab-compose').props.onSubmit({preventDefault(){}});
+	await settle();
+	assert.equal(sent[0].type,'report');
+	button('查看报告').props.onClick();
+	await settle();
+	assert.match(JSON.stringify(find(render(),'at-pr-info')),/测量记录第 7 页/);
+	assert.equal(button('验收报告'),undefined);
+	find(find(render(),'at-pr-criteria'),'input').props.onChange({target:{checked:true}});
+	button('验收报告').props.onClick();
+	await settle();
+	assert.equal(sent[1].action,'review');
+	assert.equal(sent[1].attemptId,task.attemptId);
+	assert.equal(sent[1].revision,task.revision);
+	assert.deepEqual(sent[1].checks,[{item:'核对来源',passed:true}]);
+	assert.equal(button('合入此提交'),undefined);
+	assert.equal(sent.length,2);
 });
 
 test('天网区分本机枢纽与参与者，查询只高亮字面命中，不发起模型或公网请求',async()=>{
@@ -1708,7 +2003,7 @@ test('manual handoff, QA fields and asynchronous attachment uploads only affect 
 	const main=()=>find(render(),'Composer').props;
 	open();
 	update(editor(),'A 的交办');
-	find(panel(),'at-quick-more').children[0].props.onClick();
+	find(panel(),'at-quick-manual').props.onClick();
 	main().onDefinition('A 的验收标准');
 	main().onQaRequired(true);
 	main().onQaChecklist('A 的 QA 清单');
@@ -1845,13 +2140,14 @@ test('回复和返工回执按项目与任务隔离，只推进原卡的草稿�
 	assert.equal(thread().reply,'还未发出的说明');
 });
 
-test('a running goal plan keeps new dispatches in drafts, with a manual handoff and no false receipt',async()=>{
+test('a running plan accepts instructions for the lead and preserves the draft until sent',async()=>{
 	const {data,commands,open,update,editor,send,panel,find,tick}=await dispatchHarness({
 		setup(data){ data.planOptions={active:true}; },
 	});
 	open();
 	update(editor(),'核验订单');
-	assert.equal(send().disabled,true);
+	assert.equal(send().disabled,false);
+	assert.match(JSON.stringify(panel()),/发给主理人/);
 	assert.match(JSON.stringify(panel()),/目标清单执行中/);
 	assert.match(JSON.stringify(panel()),/手动建卡/);
 	panel().props.onClose();
@@ -1859,10 +2155,21 @@ test('a running goal plan keeps new dispatches in drafts, with a manual handoff 
 	assert.equal(editor().value,'核验订单');
 	assert.equal(commands.length,0);
 	assert.equal(find(panel(),'at-quick-receipt'),undefined);
-	data.planOptions.active=false;
 	send().onClick();
 	await tick();
 	assert.equal(commands[0].payload.body,'新任务：核验订单');
+});
+
+test('加入待办通过同一个派单入口明确传达延后意图',async()=>{
+	const {commands,open,update,editor,panel,find,tick}=await dispatchHarness({setup(data){data.planOptions={active:true};}});
+	open();
+	update(editor(),'复核数据');
+	const later=find(panel(),'at-quick-after');
+	assert.equal(later.props.disabled,false);
+	later.props.onClick();
+	await tick();
+	assert.equal(commands.length,1);
+	assert.equal(commands[0].payload.afterPlan,true);
 });
 
 test('a lost quick receipt retains the retry key until the draft or attachment changes',async()=>{
@@ -1883,7 +2190,7 @@ test('a lost quick receipt retains the retry key until the draft or attachment c
 	assert.match(commands[0].correlationId,/^quick-.+/);
 	assert.deepEqual(commands[0],commands[1]);
 	update(editor(),'比较三组数据');
-	assert.equal(send().disabled,true);
+	assert.equal(send().disabled,false);
 	data.planOptions.active=false;
 	await submit();
 	assert.notEqual(commands[1].correlationId,commands[2].correlationId);

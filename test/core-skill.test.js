@@ -10,6 +10,9 @@ test('the three built-in skills keep their own contract', () => {
 	assert.match(CORE_SKILL_TEXT, /不看产出内容/);
 	assert.match(CORE_SKILL_TEXT, /\{\{GOAL\}\}/);
 	assert.match(CORE_SKILL_TEXT, /STATUS: CONTINUE \| DONE \| NEED_HUMAN/);
+	assert.match(CORE_SKILL_TEXT, /gitIntegration.*不要仅因成员不能自行 commit 就报 NEED_HUMAN/);
+	assert.match(CORE_SKILL_TEXT, /action=adjust/);
+	assert.match(EXECUTOR_SKILL_TEXT, /action=submit.*普通交单无需用户先提交 Git/);
 	// 执行：按 resultDefinition 交付、要证据、不越界
 	assert.match(EXECUTOR_SKILL_TEXT, /执行成员/);
 	assert.match(EXECUTOR_SKILL_TEXT, /resultDefinition/);

@@ -82,6 +82,10 @@ test('review uses a detached checkout of the submitted commit, isolated from lat
 	const again = await controller.prepareReviewWorktree('t1', 'qa');
 	assert.equal(again.path, review.path, 'the review checkout is reused for the same commit and reviewer');
 	assert.notEqual(review.path, attempt.worktree);
+	service.state.tasks.recovered = {status:'pending_acceptance', handoff:{delivery:{commit:snapshot.head}}};
+	const returned=await controller.prepareReviewWorktree('recovered','qa');
+	assert.notEqual(returned.path,review.path);
+	assert.equal(git(returned.path,'rev-parse','HEAD').trim(),snapshot.head);
 	assert.equal(git(review.path, 'rev-parse', 'HEAD').trim(), snapshot.head);
 	assert.throws(() => git(review.path, 'symbolic-ref', '-q', 'HEAD'), 'review is detached, not on a moving branch');
 	writeFileSync(join(attempt.worktree, 'a.txt'), 'changed after submission\n');
