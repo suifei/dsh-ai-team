@@ -101,6 +101,20 @@ def _illustrated(text, root, version, slug):
     return '\n'.join(parts)
 
 
+def benchmark_times(root):
+    """首页用 README 实测表的原始秒数，口径或列顺序变化时要求复核。"""
+    text = dict(_sections(root / "README.md"))["天网并发实测"]
+    cells = [line.strip("| ").split("|") for line in text.splitlines() if line.startswith("|")]
+    if not cells or [s.strip() for s in cells[0][1:]] != ["10 台参与端", "100 台参与端"]:
+        raise ValueError("请复核天网并发实测表的列顺序")
+    row = next(c for c in cells if c[0].strip() == "总耗时")
+    for size, cell in zip((10, 100), row[1:], strict=True):
+        pair = re.fullmatch(r"(\d+\.\d+)\s*→\s*(\d+\.\d+)\s*秒", cell.strip())
+        if not pair:
+            raise ValueError(f"请复核天网并发实测耗时 {cell}")
+        yield size, float(pair[1]), float(pair[2])
+
+
 def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
     """返回按阅读顺序排列的 (slug, 页面标题, HTML 正文)。页面模板负责 h1。"""
     root = root.resolve()
@@ -197,8 +211,10 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
 
     collaboration = "天网 · 异地协作"
     pages.append(("collaboration", collaboration,
-                  _render("[独立工作区](gallery.html#60) · [主动退出](gallery.html#61) · [重新加入](gallery.html#62)", root, version)
-                  + _illustrated(_section_with_children(root / "GUIDE.md", collaboration), root, version, "collaboration")))
+                  _render("[远程工作区](gallery.html#53) · [编辑文件](gallery.html#63) · [提交 PR](gallery.html#66) · [Cloudflare 公网协作](gallery.html#39) · [切换旧中枢](gallery.html#65)", root, version)
+                  + _illustrated(_section_with_children(root / "GUIDE.md", collaboration), root, version, "collaboration")
+                  + '<section id="skynet-benchmark"><h2>天网并发实测</h2>'
+                  + _render(readme["天网并发实测"], root, version) + '</section>'))
 
     add("next-step", "下一步建议",
         _part(suggestions, "打开已有会话", "需要模型分析"),

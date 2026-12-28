@@ -7,7 +7,7 @@ from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 
-from handbook import REPO, articles
+from handbook import REPO, articles, benchmark_times
 
 SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent
@@ -56,8 +56,24 @@ def layout(slug, title, content, kind):
 </body></html>'''
 
 
+def benchmark():
+    times = list(benchmark_times(ROOT))
+    longest = max(max(before, after) for _, before, after in times)
+    charts = []
+    for size, before, after in times:
+        bars = "".join(f'<p>{label}<span aria-hidden="true" style="--duration:{seconds / longest:.3%}"></span>'
+                       f'<b>{seconds:.3f} 秒</b></p>' for label, seconds in (("优化前", before), ("优化后", after)))
+        charts.append(f'<div class="timings"><h3>{size} 台参与端<small>耗时减少 {1 - after / before:.1%}</small></h3>{bars}</div>')
+    return f'''<section class="wrap benchmark">
+<div class="caption"><h2>天网并发实测</h2><a class="more" href="collaboration.html#skynet-benchmark">方法与资源开销 {ARROW}</a></div>
+<p>同一个项目共有 108 个文件。每台参与端各领一单，读两章、改一章，回读后提交 PR。</p>
+<div class="comparison">{"".join(charts)}</div>
+<p>同机模拟，计时从同步看板到全部 PR 待审，含重试。未计模型推理、编译和验收。Cloudflare 公网协作另用两个 DSH 实例验证。</p>
+</section>'''
+
+
 def home():
-    tabs = [(10, "工作台"), (59, "追加任务"), (13, "工作流画布"), (60, "天网协作"), (54, "同步上游"), (55, "Git 验收"), (57, "切换模型"), (58, "内存保护")]
+    tabs = [(10, "工作台"), (59, "追加任务"), (13, "工作流画布"), (53, "远程工作区"), (63, "编辑文件"), (39, "公网协作"), (55, "Git 验收"), (57, "切换模型"), (58, "内存保护")]
     demo = "".join(f'<button type="button" data-demo="{i}" aria-pressed="{str(i==10).lower()}">{label}</button>'
                    for i, label in tabs)
     intro = [
@@ -73,7 +89,7 @@ def home():
   <div class="wrap"><div class="intro">
     <a class="version" href="changes.html"><span>v{VERSION}</span>DeepSeek Harness 插件 {ARROW}</a>
     <h1>一句话，调动<br><em>一支 AI 团队。</em></h1>
-    <p>一边推进任务，一边调整分工。<br class="wide">用天网邀请异地团队交付改动，在同一处查看差异、复验和合入。</p>
+    <p>一边推进任务，一边调整分工。<br class="wide">天网远程工作区让异地团队按需读写文件，无需下载整个仓库。改动经评审后合入。</p>
     <div class="ctas"><a class="gold" href="start.html">快速开始 {ARROW}</a><a class="outline" href="gallery.html#5">浏览界面</a></div>
   </div></div>
 </section>
@@ -84,10 +100,11 @@ def home():
   <div class="demo-note"><p aria-live="polite">{SHOTS[9][3]}</p><span>脱敏演示数据</span></div>
 </section>
 <section class="wrap steps"><h2>从交办到验收</h2><div>{steps}</div></section>
+{benchmark()}
 <section class="wrap steps"><h2>选择协作方式</h2><div>
 <a href="start.html"><small>01</small><h3>DSH 桌面版 · 浏览器版{ARROW}</h3><p>最低 DSH 版本为 0.2.1-rc.2。打开完整工作台，交办任务、查看流程画布、并行验收和回放协作。</p></a>
 <a href="mobile.html"><small>02</small><h3>DSH Go · Remote-only{ARROW}</h3><p>通过 DSH Remote 连接主机后，在普通会话里用 /ai-team 概览；问团队进展，wenyuan_overview 返回原生只读卡片。</p></a>
-<a href="collaboration.html"><small>03</small><h3>两台电脑协作{ARROW}</h3><p>用天网在独立工作区领取任务、交付 PR。随时退出，保留本地代码和交付记录。</p></a>
+<a href="collaboration.html"><small>03</small><h3>天网远程工作区{ARROW}</h3><p>同事在中枢的独立任务分支上修改文件、提交 PR。跨网时可开启 Cloudflare 临时隧道，换地址后沿用原授权。</p></a>
 </div></section>
 <section class="closing"><div class="wrap"><div><h2>把第一件事交给文渊阁</h2><p>开源 · MIT 许可 · 适用于 DSH 桌面版、浏览器版和 DSH Go 手机端</p></div>
 <div class="ctas"><a class="gold" href="start.html">安装指南 {ARROW}</a><a class="outline" href="{REPO}">{STAR} 去 GitHub 点 Star</a></div></div></section>'''

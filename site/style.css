@@ -53,7 +53,7 @@ button { background:none; border:0; padding:0 }
 .caption,.demo-note,.closing .wrap,.description,.index-title { justify-content:space-between; gap:16px }
 .more { gap:6px; white-space:nowrap; color:#365c88; font-size:14px; font-weight:550 }
 .more:hover,.docs article a:hover { color:#1270df }
-.tabs { display:flex; gap:clamp(18px,3vw,43px); margin:14px 0 22px; border-bottom:1px solid var(--line) }
+.tabs { display:flex; justify-content:space-between; margin:14px 0 22px; border-bottom:1px solid var(--line) }
 .tabs button { color:var(--dim); padding:12px 1px; border-bottom:2px solid transparent; font-size:15px; margin-bottom:-1px }
 .tabs [aria-pressed=true] { color:var(--blue); border-color:currentColor; font-weight:650 }
 .tabs button:hover { color:var(--blue) }
@@ -68,6 +68,32 @@ button { background:none; border:0; padding:0 }
 .steps h3 { display:flex; align-items:center; gap:16px; margin:8px 0; font-size:22px }
 .steps p,.toc,.side { color:var(--dim) }
 .steps a:hover { color:var(--blue); border-color:var(--blue) }
+.benchmark { padding:clamp(18px,3.2vw,48px); background:white; border-radius:20px; border:1px solid var(--line) }
+.benchmark>p { color:var(--dim); margin-top:14px; font-size:15px }
+.benchmark>p:last-child { font-size:13px; margin-top:24px }
+.comparison { display:grid; grid-template-columns:1fr 1fr; gap:6%; margin-top:26px; font-variant-numeric:tabular-nums }
+.timings h3 { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px; font-size:18px }
+.timings small { color:var(--blue); font-size:14px; font-weight:600 }
+.timings p { display:grid; align-items:center; grid-template-columns:auto 1fr 6em; gap:12px; color:var(--dim); font-size:14px; margin-top:9px }
+.timings span { display:block; height:10px; border-radius:6px; background:var(--paper) }
+.timings span::before { display:block; content:""; width:var(--duration); height:100%; border-radius:inherit; background:#96a8bc }
+.timings b { font-weight:500; text-align:right }
+.timings p:last-child { color:var(--ink) }
+.timings p:last-child b { font-weight:700 }
+.timings p:last-child span::before { background:var(--blue) }
+.benchmark .caption { flex-wrap:wrap; gap:8px }
+#skynet-benchmark { container-type:inline-size }
+#skynet-benchmark table { font-variant-numeric:tabular-nums }
+#skynet-benchmark td:not(:first-child) { white-space:nowrap }
+@container (max-width:560px) {
+  #skynet-benchmark table { min-width:0 }
+  #skynet-benchmark thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+  #skynet-benchmark tr { display:grid; margin-bottom:10px; border:1px solid var(--line); border-radius:8px }
+  #skynet-benchmark td { padding:6px 10px; border:0 }
+  #skynet-benchmark td:first-child { background:var(--paper); font-weight:600; border-radius:8px 8px 0 0 }
+  #skynet-benchmark td+td::before { float:left; color:var(--dim); content:"10 台" }
+  #skynet-benchmark td:last-child::before { content:"100 台" }
+}
 .closing { background:linear-gradient(105deg,#081a2e,#123660); color:white; padding:62px 0 }
 .closing p { font-size:14px; color:#c3d0df; margin-top:12px }
 .closing .ctas { margin-top:0 }
@@ -186,7 +212,7 @@ th:first-child { min-width:7em }
   .preview { margin-top:-25px; width:94%; padding:18px 14px; border-radius:14px }
   .home h2 { font-size:24px }
   .more { font-size:13px }
-  .tabs { gap:0; justify-content:space-between; margin:8px 0 14px }
+  .tabs { margin:8px 0 14px }
   .tabs button { font-size:13px; padding:9px 0 }
   .demo-note span { display:none }
   .demo-note { font-size:13px; margin-top:12px }
@@ -195,6 +221,8 @@ th:first-child { min-width:7em }
   .steps h3 { font-size:19px; margin:2px 0 6px }
   .steps small { float:right }
   .steps p { font-size:14px }
+  .comparison { grid-template-columns:1fr; gap:24px }
+  .benchmark>p { font-size:14px }
   .closing { padding:40px 0 }
   footer .wrap { gap:14px; flex-wrap:wrap; font-size:13px }
   footer span { display:none }
@@ -218,12 +246,12 @@ th:first-child { min-width:7em }
   .reader .side.opened { display:flex }
   article { padding-top:24px; font-size:15px }
 }
-/* On tall phones, use the space below a wide screenshot for browsing its index. */
-@media(max-width:510px) {
+@media(max-width:640px) {
   .tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; border:0 }
   .tabs button { border:0; margin:0; border-radius:7px }
   .tabs [aria-pressed=true] { background:#edf4fc }
 }
+/* On tall phones, use the space below a wide screenshot for browsing its index. */
 @media(max-width:540px) and (min-height:680px) {
   .gallery main:has(figure:not(.full) .landscape) { grid-template-rows:min(68vw + 176px, 72dvh) minmax(0,1fr) }
   .gallery main:has(figure:not(.full) .landscape) .viewer { grid-row:1 }

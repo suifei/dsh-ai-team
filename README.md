@@ -87,23 +87,29 @@ dsh --profile web --no-open --port 33271
 
 ## 天网 · 和异地同事一起交付
 
-手上有任务也能发起协作。用上次提交或团队集成版，未提交的修改留在本机。也能只共享核对过的已验收成果。已有本机枢纽的项目可以切换到参与者身份，本机枢纽无需 GitHub 账号或 DSH Remote。
+**仓库留在中枢，同事领到任务就能改文件。** 新建本机中枢时，选择上次提交或团队集成版，未提交的改动留在原处。也可以核对后只追加已验收的成果。无需停下本机任务、推送到 GitHub 或接入 DSH Remote。
+
+同事点 **领取并打开文件**，按需查找和编辑，或点 **交给本机团队**。每次认领都有独立的中枢草稿。限定修改路径只约束写入，请先核对共享版本里有哪些可读资料。
 
 | 中心枢纽 · 管理主仓库，邀请同事 | 参与者 · 发布问题，领取任务 |
 | --- | --- |
-| [![本机枢纽的邀请、网络和问题发布入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-hub.png)](https://suifei.github.io/dsh-ai-team/gallery.html#49) | [![切到参与者，给订单体验组提出需求](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-participant.png)](https://suifei.github.io/dsh-ai-team/gallery.html#50) |
+| [![本机枢纽的邀请、网络和问题发布入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-hub.png)](https://suifei.github.io/dsh-ai-team/gallery.html#49) | [![切到参与者，给订单配送提出需求](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-participant.png)](https://suifei.github.io/dsh-ai-team/gallery.html#50) |
 
-**参与者提交 PR → 评审人核对并批准 → 发起人合入集成分支**
-
-执行者不能自审。批准只对当前提交有效，合入后原工作分支保持不变。
-
-[![评审人逐文件对照订单样例，核对 79 元和 80 元两项运费结果，批准或退回修改](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#44)
-
-| 第一次领取只同步一版 | 上游有变化，复验后更新 PR |
+| 领取后直接访问中枢分支 | 查找、编辑文件并核对变更 |
 | --- | --- |
-| [![参与者的本机工作区](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-workspace.png)](https://suifei.github.io/dsh-ai-team/gallery.html#53) | [![评审期间上游有了新版本](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-upstream.png)](https://suifei.github.io/dsh-ai-team/gallery.html#54) |
+| [![天网远程工作区，领取后无需下载仓库](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-workspace.png)](https://suifei.github.io/dsh-ai-team/gallery.html#53) | [![在中枢的任务分支核对修改并提交 PR](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-files.png)](https://suifei.github.io/dsh-ai-team/gallery.html#63) |
 
-本机枢纽按版本准备浅仓库，复用已校验的对象，交付只传差量。成员可以重置或撤销初始化。选用原 GitHub 或 GitLab 仓库时，沿用各自的平台权限，通过共享分支或 Fork 提交 PR / MR，在原平台完成合入。
+**保存和合入分两步。** 保存只更新本次草稿。核对变更、填写验证记录并提交 PR 后，由其他人评审。上游变化时先核对冲突，新交付需要重新批准。发起人合入团队集成分支，原工作分支不变。
+
+| 远程提交示例 · 99 元包邮 | 独立评审示例 · 80 元包邮 |
+| --- | --- |
+| [![对照任务分支的文件差异，填写交付说明和验证记录](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-submit.png)](https://suifei.github.io/dsh-ai-team/gallery.html#66) | [![核对 79 元和 80 元订单，批准或退回修改](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#44) |
+
+| 评审期间上游有新版本 | 逐个核对冲突文件 |
+| --- | --- |
+| [![核对当前上游与原交付版本](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-upstream.png)](https://suifei.github.io/dsh-ai-team/gallery.html#54) | [![对照上游版本，确认采用当前文件](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-conflict.png)](https://suifei.github.io/dsh-ai-team/gallery.html#64) |
+
+**已有中枢** 继续使用原模式。双方更新插件、完成在途交付后，发起人关闭局域网和公网入口，点 **切换至远程工作区**，确认后再打开所需入口。原授权和协作记录保留。绑定 GitHub 或 GitLab 的项目仍在原平台提交和合入 PR 或 MR。
 
 **加入同事的项目**　从普通项目加入，左侧会出现独立的「天网 · 项目名」。原项目的任务、会话和代码留在原处。
 
@@ -115,11 +121,40 @@ dsh --profile web --no-open --port 33271
 | --- | --- |
 | [![点枢纽名称，展开退出协作入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-leave.png)](https://suifei.github.io/dsh-ai-team/gallery.html#61) | [![在原天网工作区重新加入](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-rejoin.png)](https://suifei.github.io/dsh-ai-team/gallery.html#62) |
 
-以上三张为隔离 DSH Web 演示，使用虚构数据。自动归还任务需要双方都升级到 0.6.4 或更高版本。
+### 用 Cloudflare 临时连接异地同事
 
-优先使用可信局域网。临时公网默认关闭，开启需安装 `cloudflared`。请分开发送地址和邀请码，只授权可信设备。
+优先使用可信局域网。跨网时，发起人展开 **临时公网**，按提示安装或复用 `cloudflared`，再点 **开启临时公网**。回连通过后，将地址和邀请码分开发送。临时入口默认关闭，用完可单独关闭。
 
-[跟图操作 · 局域网与公网](https://suifei.github.io/dsh-ai-team/collaboration.html) · [看板](https://suifei.github.io/dsh-ai-team/gallery.html#43) · [贡献榜](https://suifei.github.io/dsh-ai-team/gallery.html#48)
+| 确认工具和开启入口 | 验证通过后复制公网地址 |
+| --- | --- |
+| [![在中枢开启 Cloudflare 临时公网](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-access.png)](https://suifei.github.io/dsh-ai-team/gallery.html#38) | [![公网验证通过，复制临时地址](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.4/site/screens/collaboration-public.png)](https://suifei.github.io/dsh-ai-team/gallery.html#39) |
+
+**地址变了，只换地址。** 参与者点枢纽名称，填入新地址，点 **使用新地址继续**。核对为同一中枢且授权有效，就能接着编辑原草稿。
+
+**公网实测**　在同一台电脑上启动两个独立的 DSH Web 实例，通过真实 Cloudflare 公网地址完成两笔 PR 的交付、独立验收和合入。重建隧道后保留了原授权与未交草稿。首次开通和重新开通分别等待约 56 秒和 20 秒。实测使用受控模型和虚构项目，界面图为脱敏演示。
+
+[跟图操作 · 局域网与公网](https://suifei.github.io/dsh-ai-team/collaboration.html) · [看板](https://suifei.github.io/dsh-ai-team/gallery.html#43) · [贡献榜](https://suifei.github.io/dsh-ai-team/gallery.html#48) · [性能对照](https://suifei.github.io/dsh-ai-team/collaboration.html#skynet-benchmark)
+
+### 天网并发实测
+
+**100 台模拟参与端交齐 100 份待审 PR，耗时缩短 60.2%。** 中枢将突发请求按先后顺序排队，合并重复的 Git 读取，缩短交付检查时其他人等待的时间。700 次请求全部首次成功。
+
+使用同一份项目，分别在 0.6.5 开发期间的优化前后各跑一轮。每个参与端独立授权，同步看板、领一单、读两章、改一章、回读并交 PR。下表按优化前 → 优化后排列。
+
+| 中枢实测 | 10 台参与端 | 100 台参与端 |
+| --- | ---: | ---: |
+| 总耗时 | 9.653 → 3.954 秒 | 78.903 → 31.385 秒 |
+| 收到 429 后补送 | 28 → 0 次 | 654 → 0 次 |
+| 单请求耗时 P95 | 4.159 → 1.145 秒 | 25.894 → 7.543 秒 |
+| 累计 CPU 用时 | 23.08 → 10.47 核秒 | 254.14 → 112.55 核秒 |
+| 平均 CPU 占用 | 10.87% → 12.04% | 14.64% → 16.30% |
+| 峰值工作集总和 | 475.34 → 481.11 MiB | 610.35 → 516.25 MiB |
+| 工作阶段磁盘净增 | 0.797 → 0.797 MiB | 2.496 → 2.497 MiB |
+| 双向 HTTP 流量 | 1.63 → 1.47 MB | 23.61 → 19.86 MB |
+
+测试使用 22 个逻辑处理器、108 个文件共 67.125 MiB，客户端通过本机回环连接 DSH 中枢。CPU 与内存含中枢子进程，工作集可能重复统计共享页。磁盘净增按文件逻辑大小计算，排除一次性集成工作树和初始化。流量包含加密正文、HTTP 头及补送。
+
+计时从同步看板到交付待审，不含邀请建单、模型推理、编译和评审合入。百台负载未经过 Cloudflare，结果仅供同机对照。
 
 ## 遇到故障，从提示直接处理
 
