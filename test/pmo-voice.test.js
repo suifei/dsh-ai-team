@@ -155,6 +155,64 @@ test('开工整批列目标，验收前不越过焦点，返工与重放按原�
 	});
 });
 
+test('主理人编排前发现唯一 QA 兼做执行，可改派执行人后保留原验收清单和依赖', async () => {
+	await withTeam(async ({service, tool, as}) => {
+		const send = (type, payload) => service.dispatch({type, projectId:'prj_v', actor:human, payload});
+		await send('member.add', {id:'qa', name:'验收员', kind:'agent', duty:'qa'});
+		await send('member.add', {id:'worker', name:'执行员', kind:'agent', duty:'executor'});
+		const steps = [
+			{title:'整理样例', assigneeId:'coder', resultDefinition:'交付样例', after:[]},
+			{title:'独立复跑', assigneeId:'qa', resultDefinition:'交付复跑证据', after:[1], qaRequired:true, qaChecklist:['原门禁通过']},
+			{title:'更新清单', assigneeId:'worker', resultDefinition:'链接复跑证据', after:[2]},
+			{title:'确认发布', assigneeId:'qa', resultDefinition:'由用户查看证据并确认发布', after:[3], irreversible:true, qaRequired:true, qaChecklist:['核对交付证据']},
+		];
+		const plan = () => tool.execute({action:'plan', goals:[{title:'交付', steps}]}, as('s-lead'));
+		const before = service.state.lastSeq;
+		const rejected = await plan();
+		assert.equal(rejected.error?.code, 'E_REVIEWER_NOT_ELIGIBLE', JSON.stringify(rejected));
+		assert.deepEqual(rejected.error.details.reviewConflicts, [{step:2, title:'独立复跑', assigneeId:'qa'}]);
+		assert.equal(service.state.lastSeq, before);
+		assert.deepEqual(service.state.tasks, {});
+
+		steps[1].assigneeId = 'worker';
+		const planned = await plan();
+		assert.equal(planned.ok, true, JSON.stringify(planned));
+		const [, rerun, next] = planned.tasks;
+		assert.equal(service.state.tasks[rerun.id].qaRequired, true);
+		assert.deepEqual(service.state.tasks[rerun.id].qaChecklist, ['原门禁通过']);
+		assert.ok(next.blockedBy.includes(rerun.id));
+	});
+});
+
+test('配置了评审员可补位时，主理人直接编排 QA 复跑与验收依赖', async () => {
+	await withTeam(async ({service, tool, as}) => {
+		const send = (type, payload) => service.dispatch({type, projectId:'prj_v', actor:human, payload});
+		await send('member.add', {id:'qa', name:'验收员', kind:'agent', duty:'qa'});
+		await send('member.add', {id:'reviewer', name:'评审员', kind:'agent', role:'评审'});
+		const result = await tool.execute({action:'plan', goals:[{title:'复验并交付', steps:[
+			{title:'复跑', assigneeId:'qa',resultDefinition:'提交复跑证据',after:[],qaRequired:true,qaChecklist:['原门禁通过']},
+			{title:'记录发布说明',assigneeId:'coder',resultDefinition:'引用复跑证据',after:[1]},
+		]}]}, as('s-lead'));
+		assert.equal(result.ok, true, JSON.stringify(result));
+		assert.equal(service.state.tasks[result.tasks[0].id].assigneeId,'qa');
+		assert.deepEqual(result.tasks[1].blockedBy,[result.tasks[0].id]);
+	});
+});
+
+test('第二位独立 QA 正在运行时，Agent 仍可编排 QA 执行的步骤', async () => {
+	await withTeam(async ({service, tool, as}) => {
+		const send = (type, payload) => service.dispatch({type, projectId:'prj_v', actor:human, payload});
+		await send('member.add', {id:'qa', name:'验收员', kind:'agent', duty:'qa'});
+		await send('member.add', {id:'backup', name:'备份验收员', kind:'agent', duty:'qa'});
+		await send('member.bind', {memberId:'backup', sessionId:'s-backup'});
+		service.inTurn = sessionId => sessionId === 's-backup';
+		const result = await tool.execute({action:'plan', goals:[{title:'交付', steps:[
+			{title:'复跑', assigneeId:'qa', resultDefinition:'提交复跑证据', after:[], qaRequired:true, qaChecklist:['原门禁通过']},
+		]}]}, as('s-lead'));
+		assert.equal(result.ok, true, JSON.stringify(result));
+	});
+});
+
 test('目标编排按全局序号并行开工，显式前置验收即解锁，省略前置汇合全部分支', async () => {
 	await withTeam(async ({service, tool, as}) => {
 		const command = (type, payload, actor = human) => service.dispatch({type, projectId:'prj_v', actor, payload});

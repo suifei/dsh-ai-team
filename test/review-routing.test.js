@@ -30,7 +30,7 @@ async function project(t, workers, reviewers = ['qa1']) {
 	t.after(() => { ledger.close(); rmSync(dir, { recursive: true, force: true }); });
 	restart();
 	const send = (type, payload, memberId = 'h') => service.dispatch({ type, payload, projectId, actor: actor(memberId) });
-	const add = (id, duty) => send('member.add', { id, name:id, kind:actor(id).kind, duty });
+	const add = (id, duty, role) => send('member.add', { id, name:id, kind:actor(id).kind, duty, role });
 	await add('h');
 	await add('lead', 'lead');
 	for (const id of workers) await add(id, 'executor');
@@ -245,6 +245,137 @@ test('新交单与空位补派相遇，先交单的任务保留优先权', async
 	assert.equal(p.review(b),'qa1');
 	assert.equal(p.review(c),undefined);
 	assert.deepEqual(p.assigned().map(e=>e.payload.taskId),[b]);
+});
+
+test('建独立任务和改派执行人时均提示验收冲突，用户可明确选用人工验收', async t => {
+	const p = await project(t, ['worker']);
+	const payload = {title:'独立复跑', resultDefinition:'交付复跑记录', ownerId:'lead', assigneeId:'qa1', qaRequired:true, qaChecklist:[item]};
+	await assert.rejects(p.send('task.create',payload,'lead'), {code:'E_REVIEWER_NOT_ELIGIBLE'});
+	assert.deepEqual(p.state.tasks, {});
+	const {task} = await p.send('task.create',{...payload,assigneeId:'worker'},'lead');
+	await assert.rejects(p.step('assign',task.id,'lead',{assigneeId:'qa1'}), {code:'E_REVIEWER_NOT_ELIGIBLE'});
+	assert.equal(p.task(task.id).assigneeId,'worker');
+	await p.step('assign',task.id,'h',{assigneeId:'qa1'});
+	assert.equal(p.task(task.id).assigneeId,'qa1');
+});
+
+test('唯一 QA 交单后补入独立 QA，沿用本轮交单和门禁，验收后才解锁下游', async t => {
+	const p = await project(t, ['worker']);
+	const id = await p.claim('qa1');
+	const {task: downstream} = await p.send('task.create', {
+		title:'使用核对结果', resultDefinition:'纳入交付', ownerId:'lead', assigneeId:'worker', blockedBy:[id],
+	});
+	await p.submit(id);
+	const revision = p.task(id).revision;
+	const evidence = p.task(id).evidence;
+	assert.equal(p.task(id).reviewTargetId, null);
+	assert.equal(p.wakes(p.lastEvent).some(wake=>wake.reason==='review_requested'), false);
+	await assert.rejects(p.accept(id,'qa1'), {code:'E_REVIEWER_NOT_ELIGIBLE'});
+	await assert.rejects(p.step('claim',downstream.id,'worker'), {code:'E_TASK_BLOCKED'});
+
+	await p.add('qa2','qa');
+	await p.rescan();
+	assert.equal(p.task(id).revision, revision);
+	assert.deepEqual(p.task(id).evidence, evidence);
+	const wakes = p.wakes(p.lastEvent).filter(wake=>wake.reason==='review_requested');
+	assert.deepEqual(wakes.map(wake=>[wake.taskId,wake.memberId]), [[id,'qa2']]);
+	assert.match(wakes[0].prompt, /checks.*qaChecklist 原文/);
+	await assert.rejects(p.step('accept',id,'qa2',{note:'未核对门禁',checks:[]}), /QA checklist item not verified/);
+	await p.accept(id,'qa2');
+	assert.equal(p.task(id).reviewerId, 'qa2');
+	await p.step('claim',downstream.id,'worker');
+});
+
+test('QA 交单自动等待独立评审补位，正式派单后沿用该轮证据与清单', async t => {
+	const p = await project(t, ['worker']);
+	await p.add('reviewer', undefined, '评审');
+	await p.send('member.bind', {memberId:'reviewer',sessionId:'s-reviewer'});
+	p.busy.add('s-reviewer');
+	const {task:{id}} = await p.send('task.create', {
+		title:'QA 复跑',resultDefinition:'提交复跑证据',ownerId:'lead',assigneeId:'qa1',qaRequired:true,qaChecklist:[item],
+	},'lead');
+	const {task: downstream} = await p.send('task.create', {
+		title:'使用复跑结论',resultDefinition:'引用原任务证据',ownerId:'lead',assigneeId:'worker',blockedBy:[id],
+	});
+	await p.step('claim',id,'qa1');
+	await p.submit(id);
+	const {revision,evidence} = p.task(id);
+	assert.equal(p.review(id),undefined);
+	assert.equal(taskCard(p.state,p.task(id)).reviewQueued,true);
+	assert.deepEqual(planTaskNudges(p.task(id),{state:p.state,now:p.task(id).submittedAt+61*60_000}),[]);
+	await assert.rejects(p.accept(id,'reviewer'));
+	await assert.rejects(p.step('claim',downstream.id,'worker'),{code:ERRORS.BLOCKED});
+
+	p.busy.delete('s-reviewer');
+	await Promise.all([p.rescan(),p.rescan()]);
+	const [assignment] = p.assigned();
+	assert.equal(p.assigned().length,1);
+	assert.deepEqual(assignment.payload,{taskId:id,revision,reviewTargetId:'reviewer',reviewDelegated:true});
+	const wakes = p.wakes(assignment).filter(wake=>wake.reason==='review_requested');
+	assert.deepEqual(wakes.map(wake=>wake.memberId),['reviewer']);
+	assert.match(wakes[0].prompt,/补位.*原验收清单/);
+	assert.equal(taskCard(p.state,p.task(id)).reviewDelegated,true);
+
+	p.restart();
+	await p.add('qa2','qa');
+	await p.rescan();
+	assert.equal(p.review(id),'reviewer');
+	assert.equal(p.assigned().length,1);
+	assert.equal(p.state.members.reviewer.role,'评审');
+	assert.notEqual(p.state.members.reviewer.duty,'qa');
+	assert.deepEqual(p.task(id).evidence,evidence);
+	await assert.rejects(p.accept(id,'qa1'),{code:ERRORS.NOT_ELIGIBLE});
+	await assert.rejects(p.accept(id,'qa2'),{code:ERRORS.NOT_ELIGIBLE});
+	await assert.rejects(p.send('task.accept',{taskId:id,note:'缺少版本',checks},'reviewer'),{code:ERRORS.REVISION});
+	await assert.rejects(p.step('accept',id,'reviewer',{note:'缺少检查',checks:[]}),/QA checklist item not verified/);
+	await p.accept(id,'reviewer');
+	assert.equal(p.task(id).reviewerId,'reviewer');
+	assert.equal(p.task(id).lastReview.reviewDelegated,true);
+	await p.step('claim',downstream.id,'worker');
+});
+
+test('旧卡重启补位排除所有经手人，重交按新的验收人选派发', async t => {
+	const p = await project(t, ['worker']);
+	await p.add('handled', undefined, '评审');
+	await p.add('backup', undefined, '评审');
+	const id = await p.claim('qa1',true,'handled');
+	await p.legacySubmit(id);
+	p.restart();
+	assert.equal(p.review(id),undefined);
+	await p.rescan();
+	assert.equal(p.review(id),'backup');
+	assert.equal(taskCard(p.state,p.task(id)).reviewDelegated,true);
+	await assert.rejects(p.accept(id,'handled'));
+	const oldRevision = p.task(id).revision;
+	await p.step('request_changes',id,'backup',{note:'需要补齐证据'});
+	await p.add('qa2','qa');
+	await p.submit(id);
+	assert.equal(p.review(id),'qa2');
+	assert.equal(p.task(id).reviewDelegatedAt,null);
+	await assert.rejects(p.send('task.accept',{taskId:id,expectedRevision:oldRevision,note:'旧结论',checks},'backup'));
+	await p.accept(id,'qa2');
+	assert.equal(p.task(id).reviewerId,'qa2');
+});
+
+test('已有独立 QA 时按原队列排队，开发交单不会获得 QA 补位授权', async t => {
+	const p = await project(t,['worker'],['qa1','qa2']);
+	await p.add('backup', undefined, '评审');
+	await p.send('member.bind',{memberId:'qa2',sessionId:'s-qa2'});
+	p.busy.add('s-qa2');
+	const qaDelivery = await p.claim('qa1');
+	await p.submit(qaDelivery);
+	await p.rescan();
+	assert.equal(p.review(qaDelivery),undefined);
+	assert.equal(taskCard(p.state,p.task(qaDelivery)).reviewQueued,true);
+	await assert.rejects(p.accept(qaDelivery,'backup'));
+
+	const developerDelivery = await p.claim('worker');
+	await p.submit(developerDelivery);
+	await assert.rejects(p.accept(developerDelivery,'backup'));
+	assert.equal(p.task(developerDelivery).reviewDelegatedAt,undefined);
+	p.busy.delete('s-qa2');
+	await p.rescan();
+	assert.equal(p.review(qaDelivery),'qa2');
 });
 
 test('普通交付优先 QA，忙时分流给空闲同事，排除已有待办、在做任务、在跑回合和曾认领者', async t => {

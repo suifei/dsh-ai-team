@@ -57,13 +57,13 @@ def layout(slug, title, content, kind):
 
 
 def home():
-    tabs = [(10, "工作台"), (49, "中心枢纽"), (50, "参与者"), (43, "天网看板"), (44, "PR 评审"), (13, "工作流画布"), (4, "并行验收"), (25, "成员对话")]
+    tabs = [(10, "工作台"), (49, "中心枢纽"), (50, "参与者"), (43, "天网看板"), (44, "PR 评审"), (13, "工作流画布"), (4, "并行验收"), (52, "自动复验"), (25, "成员对话")]
     demo = "".join(f'<button type="button" data-demo="{i}" aria-pressed="{str(i==10).lower()}">{label}</button>'
                    for i, label in tabs)
     intro = [
         ("dispatch", "说清目标", "从一句话开始，补上验收要求。截图和文件可以直接拖进输入框。"),
         ("workflow", "交给团队", "独立任务先拆成连通流程，再按依赖并行推进。成员忙闲和失败状态在侧栏实时更新。"),
-        ("reviews", "核对结果", "失败可直达模型设置或重试任务，讨论和回放支持 Markdown。按任务核对原始指令、实物和验收结论。"),
+        ("reviews", "核对结果", "按任务查看原始指令、证据和验收结论。QA 自己交单且缺少另一位 QA 时，合格的评审员会按原清单接手复验。"),
     ]
     steps = "".join(f'<a href="{slug}.html"><small>0{i}</small><h3>{title}{ARROW}</h3><p>{body}</p></a>'
                     for i, (slug, title, body) in enumerate(intro, 1))

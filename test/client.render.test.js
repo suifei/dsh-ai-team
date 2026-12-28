@@ -1096,7 +1096,16 @@ test('蓝图按当前分流展示验收人，排队时不会指向第一位 QA',
 	assert.equal(next(),'等待验收人');
 });
 
-test('仅手动为排队的强制 QA 增员，重复点击、回执丢失与切换项目都不会多建或串单',async()=>{
+test('已有交单由评审员补位时，任务详情展示实际复验人',async()=>{
+	const {render,find,data}=await dispatchHarness({setup(data){
+		Object.assign(data.tasks[1],{needsHumanQa:false,irreversible:false,reviewDelegated:true,reviewTargetId:'a1',reviewTargetName:'评审员',submission:{summary:'原交单证据'}});
+	}});
+	find(render(),'TeamPulse').props.onOpen(data.tasks[1]);
+	const panel=find(render(),'AcceptancePanel');
+	assert.match(find(panel,'at-elig').children[0],/评审员.*自动接手复验.*原清单/);
+});
+
+test('为缺少独立 QA 的卡手动补位，重复点击、回执丢失与切换项目都不会多建或串单',async()=>{
 	let complete;
 	const {render,find,data,commands,select}=await dispatchHarness({
 		setup(data){
@@ -1110,12 +1119,12 @@ test('仅手动为排队的强制 QA 增员，重复点击、回执丢失与切�
 	const current=key=>find(render(),key);
 	const task=data.tasks[1];
 	current('at-concurrency').props.onClick();
-	assert.equal(current('at-add-qa'),undefined,'人工验收不扩编');
-	Object.assign(task,{needsHumanQa:false,blueprintRun:true});
+	assert.equal(current('at-add-qa'),undefined,'不可逆项目操作只走人工确认');
+	Object.assign(task,{irreversible:false,blueprintRun:true});
 	assert.equal(current('at-add-qa'),undefined,'试点卡不扩编');
 	Object.assign(task,{blueprintRun:false,qaRequired:false});
 	assert.equal(current('at-add-qa'),undefined,'普通验收不扩编');
-	task.qaRequired=true;
+	Object.assign(task,{qaRequired:true,reviewQueued:false});
 	const hint=current('at-review-hint').children[0];
 	assert.match(hint,/QA-3.*永久.*默认模型.*独立会话.*并发上限/);
 	assert.equal(commands.length,0);
@@ -1145,7 +1154,7 @@ test('补 QA 回执丢失但最新名册已包含目标成员时，不在同一�
 	const {render,find,data,commands}=await dispatchHarness({
 		setup(data){
 			data.concurrency={running:1,limit:1,available:0,queue:[]};
-			Object.assign(data.tasks[1],{needsHumanQa:false,reviewQueued:true});
+			Object.assign(data.tasks[1],{needsHumanQa:false,reviewQueued:true,irreversible:false});
 		},
 		post:async command=>{
 			data.agents.push({...command.payload,status:'idle',qa:true});

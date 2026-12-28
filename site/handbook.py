@@ -163,7 +163,7 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
 
     add("reviews", "并行验收与复验",
         guide["验收怎么分工"],
-        "[一位 QA 时的队列](gallery.html#1) · [增加第二位 QA](gallery.html#2) · [多成员并行验收](gallery.html#4)",
+        "[一位 QA 时的队列](gallery.html#1) · [增加第二位 QA](gallery.html#2) · [多成员并行验收](gallery.html#4) · [评审员自动接手复验](gallery.html#52)",
         "## 核对证据，退回或通过",
         _part(task, "**退回和复验"),
         _part(delivery, "验收人退回任务"),

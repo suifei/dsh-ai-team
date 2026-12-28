@@ -49,5 +49,6 @@
   ["异地协作","天网 · 贡献榜","collaboration-rank","按节点查看在手工作与已合入贡献。点名字列出参与的问题，打开 PR 可核对交付与评审。","collaboration"],
   ["异地协作","同一项目 · 中心枢纽","collaboration-hub","切到中心枢纽，给自己的项目发布问题。顶部可管理邀请、设备授权与网络入口。","collaboration"],
   ["异地协作","同一项目 · 参与者","collaboration-participant","切到参与者，确认接收方是订单体验组。点「发给枢纽」后，对方收到待领取的问题，本机团队不会自动开工。","collaboration"],
-  ["异地协作","在原问题下补充要求","collaboration-discussion","点问题旁的对话图标，双方可以在同一处补充验收要求、查看历史记录。","collaboration"]
+  ["异地协作","在原问题下补充要求","collaboration-discussion","点问题旁的对话图标，双方可以在同一处补充验收要求、查看历史记录。","collaboration"],
+  ["自动复验","评审员自动接手复验","qa-standby","唯一 QA 提交后，未参与任务的评审员自动接手。任务详情保留原交单和验收清单。隔离的 DSH 0.4.0-rc.1 实测，使用演示数据和受控模型。","reviews"]
 ]

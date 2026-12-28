@@ -21,7 +21,7 @@ import z from '@deepseek-ai/schemastery';
 import { ProjectRuntime } from './lib/host/project-runtime.js';
 import { createDeliveryUsageCache, teamCallArguments } from './lib/host/delivery-usage.js';
 import { createModelUsage } from './lib/host/model-usage.js';
-import { dependenciesDone, memberHasInProgress, pairedReviewer } from './lib/domain/policy.js';
+import { dependenciesDone, isWaitingForReviewAssignment, memberHasInProgress, pairedReviewer } from './lib/domain/policy.js';
 import { canDispatchTask } from './lib/domain/task.js';
 import { GitModeController } from './lib/host/git-mode.js';
 import { activeAttemptWorkspace, memberWorkspace } from './lib/host/workspace-target.js';
@@ -1168,8 +1168,7 @@ export function apply(ctx, config = {}) {
 		function queueReviews(runtime) {
 			if (disposed || paused(runtime) || reviewChecks.has(runtime)) return;
 			const state = runtime.service.state;
-			if (!Object.values(state.tasks ?? {}).some(task => !task.tombstone && !task.irreversible && task.status === 'pending_acceptance' &&
-				Object.hasOwn(task, 'reviewTargetId') && !pairedReviewer(state, task))) return;
+			if (!Object.values(state.tasks ?? {}).some(task => isWaitingForReviewAssignment(state, task, !runtime.collaboration))) return;
 			reviewChecks.add(runtime);
 			queueMicrotask(() => {
 				reviewChecks.delete(runtime);

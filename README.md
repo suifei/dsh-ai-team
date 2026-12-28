@@ -64,6 +64,17 @@ dsh --profile web --no-open --port 33271
 
 [快速派任务](https://suifei.github.io/dsh-ai-team/dispatch.html) · [工作流画布](https://suifei.github.io/dsh-ai-team/workflow.html) · [并行验收](https://suifei.github.io/dsh-ai-team/reviews.html) · [成员对话](https://suifei.github.io/dsh-ai-team/teams.html) · [下一步建议](https://suifei.github.io/dsh-ai-team/next-step.html) · [用量与耗时](https://suifei.github.io/dsh-ai-team/cost.html)
 
+**自动补位复验。** QA 自己交单且没有另一位合格 QA 时，文渊阁会派给未参与执行的评审员，沿用原证据和验收清单。任务详情会显示实际接手的人。
+
+<details>
+<summary>查看自动补位复验的任务详情</summary>
+
+[![任务详情显示后备评审自动接手，原交单和验收清单仍在同一张卡上](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.1/site/screens/qa-standby.png)](https://suifei.github.io/dsh-ai-team/gallery.html#52)
+
+<sub>隔离的 DSH 0.4.0-rc.1 实测，使用演示数据和受控模型。</sub>
+
+</details>
+
 ## 天网 · 和异地同事一起交付
 
 一台电脑可以在同一项目里创建枢纽，也可以同时加入同事的枢纽。各方用自己的 AI 团队和模型，无需 GitHub 账号或 DSH Remote。

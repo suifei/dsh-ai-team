@@ -148,6 +148,7 @@ window.__ModuleLoader__.load({
 			stInProgress: '进行中',
 			stPendingAcceptance: '待验收',
 			stHumanQa: '待人工验收', humanQaHint: '当前没有符合条件的独立验收人。你可以核对交付证据后验收，或为项目补充符合要求的成员。',
+			missingQaHint: '当前没有符合条件的独立验收人。点顶部「并发」可补一位验收员处理本次交单，也可亲自核对验收清单。',
 			irreversibleHint: '这项操作不可撤回，必须由你核对并确认。增加 QA 也不能代替你的确认。',
 			stDone: '已完成',
 			stCancelled: '已取消',
@@ -265,6 +266,7 @@ window.__ModuleLoader__.load({
 			acceptance: '验收',
 			candidate: '候选验收',
 			acceptAssigned: '已交给 {name} 验收。你也可以核对证据后直接处理。',
+			acceptDelegated: '已由 {name} 自动接手复验，按原清单逐项核对。',
 			irreversibleNote: '此接受后不可撤回（合并 / 发布 / 对外交付）。',
 			irreversibleCheck: '我已确认影响，接受后不可撤回',
 			acceptCta: '接受并标记完成',
@@ -902,6 +904,7 @@ window.__ModuleLoader__.load({
 			stInProgress: 'In progress',
 			stPendingAcceptance: 'To accept',
 			stHumanQa: 'Needs human review', humanQaHint: 'No eligible independent reviewer is available. Check the evidence yourself or add a qualified team member.',
+			missingQaHint: 'No independent QA reviewer is eligible. Open Concurrency to add one for this submission, or verify the checklist yourself.',
 			irreversibleHint: 'This action cannot be undone. You must check the evidence and confirm it yourself, even if you add a QA reviewer.',
 			stDone: 'Done',
 			stCancelled: 'Cancelled',
@@ -1019,6 +1022,7 @@ window.__ModuleLoader__.load({
 			acceptance: 'Acceptance',
 			candidate: 'Candidate',
 			acceptAssigned: '{name} is reviewing this task. You can also check the evidence and decide yourself.',
+			acceptDelegated: '{name} automatically took over this review and will verify the original checklist.',
 			irreversibleNote: 'This acceptance cannot be undone (merge, release, external delivery).',
 			irreversibleCheck: 'I understand; this cannot be undone',
 			acceptCta: 'Accept and mark done',
@@ -1698,7 +1702,8 @@ window.__ModuleLoader__.load({
 		const memberOfTask = (task, id) => id && taskMembers(task).includes(id);
 		const reviewBucket = task => task.status !== 'pending_acceptance' ? null : task.needsHumanQa ? 'stHumanQa'
 			: task.reviewTargetId ? 'reviewAssigned' : task.reviewQueued ? 'reviewWaiting' : null;
-		const waitingForQa = task => reviewBucket(task)==='reviewWaiting' && task.qaRequired && !task.blueprintRun;
+	const canAddQaFor = task => task.qaRequired && !task.blueprintRun && !task.irreversible &&
+		['reviewWaiting','stHumanQa'].includes(reviewBucket(task));
 		function nextQa(agents) {
 			const ids=new Set(agents.map(agent=>agent.id));
 			const names=new Set(agents.map(agent=>String(agent.name ?? '').trim().toUpperCase()));
@@ -4000,7 +4005,7 @@ window.__ModuleLoader__.load({
 			// 回执可能晚于名册刷新或丢失。同一轮弹窗只对首个候选重试。
 			const joined = status && (status.added || agents.some(member=>member.id===status.candidate.id
 				&& member.name===status.candidate.name && member.duty==='qa' && member.status!=='retired'));
-			const candidate = pending.some(waitingForQa) && !joined ? status?.candidate ?? nextQa(agents) : null;
+			const candidate = pending.some(canAddQaFor) && !joined ? status?.candidate ?? nextQa(agents) : null;
 			async function addQa() {
 				if (!candidate || joining.current) return;
 				joining.current = candidate.id;
@@ -6507,8 +6512,8 @@ window.__ModuleLoader__.load({
 					h('span', { className: 'at-accepttitle', id: 'at-accept-title' }, t('acceptance')),
 					h('span', { className: 'at-candidate' }, t('candidate')),
 					h(StatusPill, { t, status: 'pending_acceptance', needsHumanQa: task.needsHumanQa })),
-				task.needsHumanQa ? h('p', { className: 'at-kvbody' }, t(task.irreversible ? 'irreversibleHint' : 'humanQaHint'))
-					: task.reviewTargetName ? h('p', { className: 'at-elig' }, tf(t, 'acceptAssigned', { name: task.reviewTargetName }))
+				task.needsHumanQa ? h('p', { className: 'at-kvbody' }, t(task.irreversible ? 'irreversibleHint' : canAddQaFor(task) ? 'missingQaHint' : 'humanQaHint'))
+					: task.reviewTargetName ? h('p', { className: 'at-elig' }, tf(t, task.reviewDelegated ? 'acceptDelegated' : 'acceptAssigned', { name: task.reviewTargetName }))
 					: task.reviewQueued ? h('p', { className: 'at-elig' }, t('reviewWaiting')) : null,
 				task.gateReleased ? h('p', { className: 'at-elig', role: 'status' }, tf(t, 'gateReleasedHint', { reason: task.gateRelease?.reason ?? '' })) : null,
 				h('div', { className: 'at-kv' },
@@ -9619,7 +9624,7 @@ window.__ModuleLoader__.load({
 			async function addQa(candidate) {
 				const current=dataRef.current;
 				if (projectSwitchRef.current || current?.project?.id!==projectId) throw new Error(t('projectSwitched'));
-				if (!current.tasks.some(waitingForQa) || nextQa(current.agents).id!==candidate.id) throw new Error(t('reviewChanged'));
+				if (!current.tasks.some(canAddQaFor) || nextQa(current.agents).id!==candidate.id) throw new Error(t('reviewChanged'));
 				try {
 					const result=await runCommand('member.add',{id:candidate.id,name:candidate.name,role:t('reviewRole'),kind:'agent',duty:'qa'},projectId);
 					if (result?.member?.id!==candidate.id) throw new Error(t('reviewChanged'));
