@@ -104,6 +104,27 @@ test('加入待办整组排到清单后面，不能改原单，旧清单取消�
 	});
 });
 
+test('关闭 PMO 后，取消或删除最后一项前置只唤醒已约定的待办',async()=>{
+	for (const action of ['task.cancel','task.delete']) await withTeam(async({service,tool,as})=>{
+		const send=(type,payload,correlationId)=>service.dispatch({type,projectId:'prj_v',actor:human,payload,correlationId});
+		await send('project.pmo.update',{pmoAuto:false});
+		const step=(title,assigneeId)=>({title,assigneeId,resultDefinition:title});
+		const {tasks:[first,last]}=await send('project.plan',{goals:[{title:'原单',steps:[step('设计','coder'),step('交付','lead')]}]});
+		const {event}=await send('stream.post',{body:'排到清单后',afterPlan:true},'quick-queue');
+		const result=await tool.execute({action:'adjust',sourceSeq:event.seq,reason:'延后',
+			goals:[{title:'验算',steps:[step('核对','lead'),step('汇报','coder')]}]},as('s-lead'));
+		assert.equal(result.ok,true,JSON.stringify(result));
+		const queued=Object.values(service.state.tasks).find(t=>t.goalPath.afterPlan);
+		const remove=task=>send(action,{taskId:task.id,expectedRevision:task.revision,reason:'结束原单'});
+		const partial=await remove(first);
+		assert.deepEqual(planWakes(service.state,partial),[]);
+		const finished=await remove(last);
+		assert.deepEqual(planWakes(service.state,finished).map(p=>[p.memberId,p.taskId,p.reason]),[['lead',queued.id,'task_assigned']]);
+		await send('project.pmo.update',{pmoAuto:true});
+		assert.deepEqual(planWakes(service.state,finished),[], '自动模式由 PMO 派发，避免重复');
+	});
+});
+
 test('旧清单可补充缺少的写范围，不能缩小已有范围来绕过冲突',async()=>{
 	await withTeam(async({service,tool,as})=>{
 		const send=(type,payload,correlationId)=>service.dispatch({type,projectId:'prj_v',actor:human,payload,correlationId});

@@ -211,9 +211,10 @@ test('opening an active session offers an editable first suggestion and protects
 		else {
 			const tools=initial.children[1];
 			assert.equal(tools.props.className,'at-session-tools');
-			assert.equal(tools.children[1].props.disabled,true);
-			assert.equal(tools.children[2].props.disabled,true);
-			assert.equal(tools.children[3].props['aria-label'],'refreshNextInput');
+			assert.equal(tools.props['data-idle'],'1');
+			// Idle state collapses to the single manual-refresh button; no dead spark/file icons.
+			assert.equal(tools.children.length,1);
+			assert.equal(tools.children[0].props['aria-label'],'refreshNextInput');
 		}
 		assert.match(requests[0].url,/trigger=open&phase=first$/);
 		if (!draft) assert.equal(render()?.props.role,'status');
@@ -238,6 +239,48 @@ test('opening an active session offers an editable first suggestion and protects
 		await new Promise(resolve=>setImmediate(resolve));
 		assert.equal(render(),null);
 	}
+});
+test('manual suggestion mode collapses the idle pill to a refresh button and closes the watch stream',async()=>{
+	const source=await readFile(new URL('../client.js',import.meta.url),'utf8');
+	const React=makeReact(),requests=[],streams=[];
+	React.useCallback=fn=>fn;
+	let definition,overlay,revision=1;
+	vm.runInNewContext(source,{
+		window:{__ModuleLoader__:{load:v=>{definition=v;}}},
+		document:{createElement:()=>({dataset:{}}),head:{append(){}}},AbortController,clearTimeout,
+		EventSource:class {constructor(url){streams.push(this);} close(){this.closed=true;}},
+		fetch:(url,{signal})=>new Promise(resolve=>requests.push({
+			url,signal,reply:data=>resolve({ok:true,headers:{get:name=>name==='x-ai-team-suggestion-mode'?'manual':null},json:async()=>data}),
+		})),
+	});
+	definition.factory(()=>React).apply({
+		effect(fn){fn();},locale:{register(){},bind:()=>key=>key},get:()=>undefined,
+		slots:{inject(name,fn){fn();},register(opts,fn){if(opts.id==='ai-team-next-input')overlay=fn;}},
+	});
+	const inputActions={captureInsertion:()=>({draftRev:revision}),insertText(){return true;}};
+	const render=()=>overlay({sessionId:'s',inputActions,
+		useSession:s=>s({openState:'open',blank:false,running:false,pendingSubmissions:[]}),
+		useInput:s=>s({draft:'',draftRev:revision,phase:'plain',attachmentIds:[],occurrences:[]})}).children[0];
+	const idle=render();
+	assert.equal(idle.children[1].props['data-idle'],'1');
+	assert.equal(idle.children[1].children.length,1);
+	assert.equal(idle.children[1].children[0].props['aria-label'],'refreshNextInput');
+	// Manual mode ignores automatic triggers; only an explicit refresh asks for suggestions.
+	requests[0].reply({text:null});
+	await new Promise(resolve=>setImmediate(resolve));
+	assert.equal(requests.length,1);
+	revision++;
+	assert.equal(render().children[1].props['data-idle'],'1');
+	assert.equal(requests.length,1);
+	assert.equal(streams.length,1);
+	assert.equal(streams[0].closed,true);
+	idle.children[1].children[0].props.onClick();render();
+	assert.match(requests[1].url,/trigger=open&phase=first&sync=1&history=full$/);
+	requests[1].reply({seq:5,text:'核对表头',followups:['抽查三行']});
+	await new Promise(resolve=>setImmediate(resolve));
+	const active=render();
+	assert.equal(active.children[1].props['data-idle'],undefined);
+	assert.equal(active.children[1].children[0].props.className,'at-session-accept');
 });
 
 test('native suggestions follow the host placeholder election, including queue steering and blocked input',async()=>{
@@ -365,11 +408,11 @@ test('a mounted composer reads the flushed turn, including a late report, and le
 	draft='';revision++;render();
 	requests[3].reply({text:null});
 	await new Promise(resolve=>setImmediate(resolve));
-	const refresh=render().children[1].children[3];
+	const refresh=render().children[1].children[0];
 	assert.equal(refresh.props['aria-label'],'refreshNextInput');
 	refresh.props.onClick();render();
 	assert.match(requests[4].url,/trigger=open&phase=first&sync=1&history=full$/);
-	const pending=render().children[1].children[3];
+	const pending=render().children[1].children[0];
 	assert.equal(pending.props['aria-busy'],true);
 	pending.props.onClick();render();
 	assert.ok(requests[4].signal.aborted);
@@ -997,13 +1040,14 @@ test('内存暂缓横幅直达并发设置，三档策略和并发数仅保存�
 		},
 	};
 	const {render,find,update}=await dispatchHarness({
-		setup(data){data.heapPressure=true;data.concurrency={running:0,limit:8,available:8,hostLimit:8,queue:[]};},
+		setup(data){data.heapPressure=true;data.heapUsage={used:3354,limit:4192,percent:80,recovery:70};data.concurrency={running:0,limit:8,available:8,hostLimit:8,queue:[]};},
 		get:key=>key==='configForms'?{get:()=>native}:undefined,
 	});
 	const form=()=>find(render(),'at-limitform');
 	const choose=id=>byType(find(form(),'at-memory-setting'),'button').find(button=>button.props['data-strategy']===id).props;
 	const submit=()=>form().props.onSubmit({preventDefault(){}});
 	const adjust=find(find(render(),'at-memory-pause'),'button');
+	assert.match(JSON.stringify(find(render(),'at-memory-pause')),/V8 堆.*3354 \/ 4192 MiB.*80%.*70%/);
 	assert.match(JSON.stringify(adjust),/调整策略/);
 	adjust.props.onClick();
 	assert.equal(byClass(render(),'at-concurrency-dialog').length,1);

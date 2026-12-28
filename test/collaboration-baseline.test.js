@@ -37,12 +37,18 @@ test('拒绝共享私有配置、回撤后仍在历史里的凭据、未取回�
 	await run('rm','-q','.env');
 	await put('a.txt','safe2');
 	await run('add','a.txt');
-	await assert.rejects(verifyDelivery(git,{base:head,commit:await save()}),/密钥/);
+	const base=await save();
+	await assert.rejects(verifyDelivery(git,{base:head,commit:base}),/密钥/);
 	await put('a.txt','version https://git-lfs.github.com/spec/v1\noid sha256:'+'a'.repeat(64)+'\nsize 140\n');
 	await run('add','a.txt');
-	await assert.rejects(checkSharedTree(git,await save()),/LFS/);
+	const pointer=await save();
+	await assert.rejects(checkSharedTree(git,pointer),/LFS/);
+	await assert.rejects(verifyDelivery(git,{base,commit:pointer}),/LFS/);
+	await run('restore','--source='+base,'--staged','--worktree','a.txt');
 	await run('update-index','--add','--cacheinfo','160000,'+head+',module');
-	await assert.rejects(checkSharedTree(git,await save()),/子模块/);
+	const submodule=await save();
+	await assert.rejects(checkSharedTree(git,submodule),/子模块/);
+	await assert.rejects(verifyDelivery(git,{base,commit:submodule}),/子模块/);
 });
 
 test('同名文件内容改变使首次建仓确认失效',async t=>{

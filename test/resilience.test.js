@@ -34,6 +34,15 @@ test('model alerts measure one actual request, ignoring previous turns and super
 	assert.equal(modelAlert({...failed,status:'failed'},null,now+600_000).kind,'quota');
 });
 
+test('a first request started before session binding still times out, unlike a stale failure', () => {
+	const start = 100;
+	const member = {kind:'agent', status:'running', activatedAt:start+5, lastFailure:{at:start-10, category:'billing'}};
+	const now = start + MODEL_ALERT_DELAY_MS + 1;
+	assert.equal(modelAlert(member, start, now-1), null);
+	assert.deepEqual(modelAlert(member, start, now), {kind:'timeout', at:start});
+	assert.equal(modelAlert(member, null, now), null);
+});
+
 test('model alert reasons use the host failure category and distinguish transport and timeout codes', () => {
 	const alert = failure => modelAlert({kind:'agent',status:'running',lastFailure:{at:10,...failure}},null,20);
 	for (const [error,kind] of [

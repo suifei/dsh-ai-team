@@ -262,6 +262,8 @@ test('integration checking runs outside the command lock; a failed candidate lea
 	assert.equal(service.state.tasks[first.id].status, 'done');
 	assert.equal(service.state.tasks[first.id].gitAttempt.state, 'queued');
 	assert.equal(service.bootstrap('prj_queue').goalProgress.goals[0].blocker.kind, 'integrating');
+	const reopen = () => service.dispatch({ type: 'task.reopen', actor: human, projectId: 'prj_queue', payload: { taskId: first.id, reason: 'revise candidate' } });
+	await assert.rejects(reopen, { code: 'E_INVALID_STATE' });
 	await service.dispatch({ type: 'task.create', actor: human, projectId: 'prj_queue', payload: { title: 'after integration', resultDefinition: 'next', ownerId: 'mem_human', assigneeId: 'dev2', blockedBy: [first.id] } });
 	assert.equal(dependenciesDone(Object.values(service.state.tasks).find(task => task.blockedBy?.includes(first.id)), service.state.tasks), false,
 		'an accepted commit cannot unlock dependants before its integration check passes');
@@ -272,4 +274,6 @@ test('integration checking runs outside the command lock; a failed candidate lea
 	assert.equal(failed.status, 'done', 'quality acceptance is retained for the record');
 	assert.equal(service.state.tasks[first.id].gitAttempt.integrationCommit, null);
 	assert.equal(dependenciesDone(Object.values(service.state.tasks).find(task => task.blockedBy?.includes(first.id)), service.state.tasks), false);
+	await reopen();
+	assert.equal(service.state.tasks[first.id].status, 'in_progress');
 });

@@ -195,17 +195,30 @@ for (const [provider,fork] of [['github',false],['gitlab',true]]) {
 		assert.equal(returned.status,'in_progress');
 		await assert.rejects(exec('nativeSubmit',await inspect()),/同步上游/);
 		assert.equal((await exec('nativeSync',await inspect())).updated,true);
-		const revised=await exec('nativeSubmit',await inspect());
-		assert.equal(revised.issue.native.number,7);
-		assert.equal(revised.issue.native.behind,false);
-		assert.equal(posts.length,1);
-		assert.equal(pushes.length,2);
+		const delayed=provider==='github';
+		if (delayed) {
+			// A maintainer can merge the updated branch before its receipt
+			// reaches the hub. The original delivery must still be recoverable.
+			platform.interrupt=true;
+			await assert.rejects(exec('nativeSubmit',await inspect()),/补交回执/);
+			platform.interrupt=platform.offline=false;
+			const obsolete=(await git.run(owner,['rev-parse',base+'^'])).stdout.trim();
+			await assert.rejects(syncUpstreamPR(center,issue.id,{number:7,source,attemptId:claimed.attemptId,
+				commit:await branch(),base:obsolete},{memberId:claimed.assigneeId}),/认领基线不匹配/);
+		} else {
+			const revised=await exec('nativeSubmit',await inspect());
+			assert.equal(revised.issue.native.number,7);
+			assert.equal(revised.issue.native.behind,false);
+		}
 		const tip=await branch();
 		await local.run(dir,['merge-base','--is-ancestor',head,tip]);
 		platform.merged=tip;
-		await assert.rejects(syncUpstreamPR(center,issue.id),/核实/);
+		await assert.rejects(delayed?exec('nativeReceipt'):syncUpstreamPR(center,issue.id),/核实/);
 		await git.run(bare,['update-ref','refs/heads/main',tip]);
-		const done=await syncUpstreamPR(center,issue.id);
+		const done=delayed?(await exec('nativeReceipt')).issue:await syncUpstreamPR(center,issue.id);
+		assert.equal(posts.length,1);
+		assert.equal(pushes.length,2);
+		assert.equal(done.native.number,7);
 		assert.equal(done.status,'done');
 		assert.equal(done.pr.integrationCommit,tip);
 		assert.equal(await git.currentHead(),next);

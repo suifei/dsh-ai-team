@@ -14,16 +14,35 @@ test('V8 堆按宿主上限判定，过滤尖峰，持续低水位才自动恢�
 	const first = heap.signal;
 	sample(750,740,849);
 	assert.equal(heap.active,false);
-	sample(750,930,610,600,600,601,590,600);
+	sample(750,930,710,700,700,701,690,700);
 	assert.equal(heap.active,true);
 	assert.equal(first.aborted,true);
-	sample(600);
+	sample(700);
 	assert.equal(heap.active,false);
 	assert.equal(heap.signal.aborted,false);
 	sample(850);
 	assert.deepEqual(changes,[true,false,true]);
 	assert.deepEqual(rows.map(row=>row.ev),['heap.pressure','heap.recovered','heap.pressure']);
 	assert.ok(rows.every(row=>row.limit===1000 * unit && isErrorEvent(row.ev)));
+});
+
+test('#168 大堆长会话从 80% 回落到 65%，连续三次采样恢复派发', t => {
+	t.mock.timers.enable({apis:['setInterval']});
+	const limit = 4395630592;
+	let ratio = 0.80;
+	const changes = [];
+	const heap = watchHeap({ read:()=>({used_heap_size:Math.round(limit*ratio),heap_size_limit:limit}),
+		diag:{append(){}}, onChange:active=>changes.push(active) });
+	t.after(()=>heap.dispose());
+	t.mock.timers.tick(10_000);
+	assert.deepEqual(heap.usage,{used:3354,limit:4192,percent:80,recovery:70});
+	ratio = 0.65;
+	t.mock.timers.tick(14_999);
+	assert.equal(heap.checkBeforeStart(),false);
+	t.mock.timers.tick(1);
+	assert.equal(heap.checkBeforeStart(),true);
+	assert.equal(heap.usage,null);
+	assert.deepEqual(changes,[true,false]);
 });
 
 test('1100 MiB 堆提前暂停，派发检查不能替代定时采样或刷出恢复', t => {

@@ -4186,6 +4186,7 @@ export function apply(ctx, config = {}) {
 							plugin: name,
 							version: VERSION,
 							heapPressure: heap.active,
+							heapUsage: heap.usage,
 							memoryStrategy: heap.strategy,
 							projectId: booted.activeProjectId,
 							activeProjectId: booted.activeProjectId,
@@ -4261,6 +4262,8 @@ export function apply(ctx, config = {}) {
 							});
 							return;
 						}
+						// Only the composer JSON response is read for mode changes.
+						res.setHeader('x-ai-team-suggestion-mode', config.suggestionMode ?? 'local');
 						if (heap.active) return send(res, { text: null });
 						const opening=url.searchParams.get('trigger')==='open';
 						const full = opening && url.searchParams.get('history') === 'full';
@@ -4339,6 +4342,7 @@ export function apply(ctx, config = {}) {
 							collaboration: bootstrapRuntime.collaboration,
 							concurrency: concurrencySnapshot(bootstrapRuntime),
 							heapPressure: heap.active,
+							heapUsage: heap.usage,
 							memoryStrategy: heap.strategy,
 							gitMode,
 							// 新建项目对话框的默认「工作目录」：初装默认项目也用它，避免

@@ -82,14 +82,23 @@ function directoryBrowser(service) {
 	const state = [{ path: parent }, { path: parent, entries: [], crumbs: [] }, '', false];
 	const refs = [];
 	const pickedPaths = [];
-	let stateCursor, refCursor, collectEffects;
+	let stateCursor, refCursor, effectCursor, collectEffects;
+	const lastDeps = [];
 	const cleanups = [];
 	const controls = source.slice(source.indexOf('// <form-controls>'), source.indexOf('// </form-controls>'));
+	const listService = {
+		...service,
+		listDirectory: service.listDirectory ?? (async () => ({ path: parent, entries: [], crumbs: [] })),
+	};
 	const Browser = runInNewContext(controls + '\n' + source.slice(
 		source.indexOf('function WorkspaceDirectoryBrowser('), source.indexOf('const emptyBlueprintOpportunity'),
 	) + '\nWorkspaceDirectoryBrowser', {
 		h: (type, props, ...elements) => ({ type, props, elements }), ModalBack: 'backdrop',
 		document: { activeElement: null }, tf: (t, key, values) => key + ': ' + values.message,
+		AbortController: class {
+			constructor() { this.signal = { aborted: false }; }
+			abort() { this.signal.aborted = true; }
+		},
 		React: {
 			useState(initial) {
 				const position = stateCursor++;
@@ -100,17 +109,23 @@ function directoryBrowser(service) {
 				const position = refCursor++;
 				return refs[position] ??= { current: initial };
 			},
-			useEffect(effect) {
-				if (collectEffects) cleanups.push(effect());
-				collectEffects = false;
+			useEffect(effect, deps) {
+				const index = effectCursor++;
+				const signature = deps ? JSON.stringify(deps) : '';
+				if (collectEffects || (deps && signature !== lastDeps[index])) {
+					if (deps) lastDeps[index] = signature;
+					cleanups[index]?.();
+					cleanups[index] = effect();
+				}
 			},
 		},
 	});
 	function render() {
 		stateCursor = 0;
 		refCursor = 0;
+		effectCursor = 0;
 		collectEffects = cleanups.length === 0;
-		return Browser({ t: (key) => key, service, onPick: (path) => pickedPaths.push(path), onClose() {} });
+		return Browser({ t: (key) => key, service: listService, onPick: (path) => pickedPaths.push(path), onClose() {} });
 	}
 	function find(node, predicate) {
 		if (node === null || typeof node !== 'object') return undefined;
@@ -121,7 +136,7 @@ function directoryBrowser(service) {
 	const input = () => find(render(), (node) => node.type === 'input');
 	const submit = () => find(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} });
 	const alert = () => find(render(), (node) => node.props?.role === 'alert');
-	return { parent, pickedPaths, button, input, submit, alert, unmount: () => cleanups.forEach((cleanup) => cleanup?.()) };
+	return { parent, pickedPaths, render, button, input, submit, alert, unmount: () => cleanups.forEach((cleanup) => cleanup?.()) };
 }
 
 test('browse mode only offers folder creation when the host supports it', () => {
@@ -168,4 +183,64 @@ test('a directory creation error preserves the name and allows retry', async () 
 	await picker.submit();
 	assert.deepEqual(calls, ['first folder', 'retry folder']);
 	assert.deepEqual(picker.pickedPaths, [picker.parent + '/retry folder']);
+});
+
+test('browse mode can jump to another drive root by full path', async () => {
+	const calls = [];
+	const picker = directoryBrowser({
+		async listDirectory(path) {
+			calls.push(path);
+			return { path: path ?? picker.parent, entries: [], crumbs: [] };
+		},
+	});
+	picker.button('workspaceBrowseJump').props.onClick();
+	assert.equal(picker.input().props.value, picker.parent);
+	picker.input().props.onChange({ target: { value: 'D:/' } });
+	await picker.submit();
+	picker.render();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(calls, [picker.parent, 'D:/']);
+	assert.equal(picker.button('workspaceBrowseJumpGo'), undefined);
+	picker.button('workspaceBrowseChoose').props.onClick();
+	assert.deepEqual(picker.pickedPaths, ['D:/']);
+});
+
+test('browse mode completes a bare Windows drive letter before listing it', async () => {
+	const calls = [];
+	const picker = directoryBrowser({
+		async listDirectory(path) {
+			calls.push(path);
+			return { path: path ?? picker.parent, entries: [], crumbs: [] };
+		},
+	});
+	picker.button('workspaceBrowseJump').props.onClick();
+	picker.input().props.onChange({ target: { value: '  D:  ' } });
+	await picker.submit();
+	picker.render();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(calls, [picker.parent, 'D:/']);
+});
+
+test('a failed jump keeps the path input so the user can correct it', async () => {
+	const calls = [];
+	const picker = directoryBrowser({
+		async listDirectory(path) {
+			calls.push(path);
+			if (path === 'D:/missing') throw new Error('directory-unreadable');
+			return { path: path ?? picker.parent, entries: [], crumbs: [] };
+		},
+	});
+	picker.button('workspaceBrowseJump').props.onClick();
+	picker.input().props.onChange({ target: { value: 'D:/missing' } });
+	await picker.submit();
+	picker.render();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(picker.alert().elements, ['workspaceBrowseError: directory-unreadable']);
+	assert.equal(picker.input().props.value, 'D:/missing');
+	picker.input().props.onChange({ target: { value: 'D:/' } });
+	await picker.submit();
+	picker.render();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(calls, [picker.parent, 'D:/missing', 'D:/']);
+	assert.equal(picker.button('workspaceBrowseJumpGo'), undefined);
 });

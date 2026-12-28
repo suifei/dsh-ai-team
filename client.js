@@ -87,7 +87,7 @@ window.__ModuleLoader__.load({
 			slotsManual:'自定义上限', slotsApply:'应用到所有项目', slotsSaved:'设置已保存，已应用到此 DSH 的所有项目。', slotsFailed:'未保存，请核对 DSH 插件设置后重试。',
 			memorySettings:'调整策略', memoryTitle:'内存保护', memoryScope:'影响同一 DSH 下的所有项目。',
 			memoryAuto:'自动（默认）',memoryEmergency:'仅紧急时',memoryOff:'关闭',
-			memoryAutoHint:'根据宿主可用的内存自动调整暂停和恢复时机。',
+			memoryAutoHint:'按 DSH 的 V8 堆上限自动调整暂缓和恢复时机，已开始的任务继续运行。',
 			memoryEmergencyHint:'DSH 堆内存使用率达到 85% 时暂缓派发和生成建议，回落至 70% 或以下时恢复。',
 			memoryOffHint:'内存紧张时也继续派发和生成建议，DSH 可能崩溃。',
 			memoryReadOnly:'当前无法在工作台修改设置，请前往 DSH 的文渊阁插件设置。',
@@ -175,7 +175,8 @@ window.__ModuleLoader__.load({
 			fromDiscussion: '由讨论升格',
 			loading: '加载中…',
 			streamDown: '实时更新已中断，界面可能滞后；正在自动重连…',
-			heapPressure: '宿主内存紧张，已暂缓派发和生成建议。消息已排队，内存回落后会继续处理运行中的项目。',
+			heapPressure: 'DSH 的 V8 堆占用较高，已暂缓新派发和建议。消息已排队。',
+			heapSample: '采样时已用 {used} / {limit} MiB（{percent}%），连续三次不超过 {recovery}% 后自动恢复。',
 			teamPrompts: '团队提示词', promptScope: '适用于当前 DSH 配置下的所有项目，保存后从下一轮生效。',
 			projectControls: '项目操作',
 			collaboration: '天网',
@@ -519,6 +520,10 @@ window.__ModuleLoader__.load({
 			workspaceBrowseTitle: '浏览工作目录',
 			workspaceBrowseHome: '主目录',
 			workspaceBrowseParent: '上一级',
+			workspaceBrowseJump: '跳转路径',
+			workspaceBrowseJumpGo: '跳转',
+			workspaceBrowseCancelJump: '取消跳转',
+			workspaceBrowsePathHint: '完整路径，例如 D:/ 或 D:/work',
 			workspaceBrowseChoose: '使用当前目录',
 			workspaceBrowseEmpty: '此目录没有子目录。',
 			workspaceBrowseTruncated: '仅显示宿主返回的部分目录。',
@@ -865,7 +870,7 @@ window.__ModuleLoader__.load({
 			slotsManual:'Custom limit', slotsApply:'Apply to all projects', slotsSaved:'Settings saved for all projects in this DSH instance.', slotsFailed:'Could not save. Check the DSH plugin settings and retry.',
 			memorySettings:'Adjust policy', memoryTitle:'Memory protection', memoryScope:'Applies to all projects in this DSH instance.',
 			memoryAuto:'Auto (default)',memoryEmergency:'Emergency only',memoryOff:'Off',
-			memoryAutoHint:'Adjust when to pause and resume based on the memory available to the host.',
+			memoryAutoHint:'Adjust thresholds to the DSH V8 heap limit. Running tasks continue.',
 			memoryEmergencyHint:'Pause dispatch and suggestions at 85% DSH heap usage. Resume at 70% or below.',
 			memoryOffHint:'Dispatch and suggestions continue even under memory pressure. DSH may crash.',
 			memoryReadOnly:'These settings are read-only here. Open the plugin settings in DSH to make changes.',
@@ -958,7 +963,8 @@ window.__ModuleLoader__.load({
 			bootConnection503: 'The host connection service is unavailable. Check that Wenyuan Pavilion is installed in desktop for the desktop app or web for the browser, then restart that host.',
 			bootUnknown503: 'The host or Wenyuan Pavilion is unavailable. Check whether a DSH workspace or Settings opens, then retry.',
 		streamDown: 'Live updates stopped; the view may lag while the stream reconnects…',
-		heapPressure: 'Host memory is low. Dispatch and suggestions are on hold. Queued messages for running projects will resume when memory recovers.',
+		heapPressure: 'High DSH V8 heap usage. New dispatches and suggestions paused. Messages are queued.',
+		heapSample: 'Sampled {used} / {limit} MiB ({percent}%). Resumes after three consecutive samples at or below {recovery}%.',
 		teamPrompts: 'Team prompts', promptScope: 'Applies to all projects in this DSH profile starting next turn.',
 		projectControls: 'Project actions',
 		collaboration: 'Collaboration',
@@ -1297,6 +1303,10 @@ window.__ModuleLoader__.load({
 			workspaceBrowseTitle: 'Browse workspace directories',
 			workspaceBrowseHome: 'Home',
 			workspaceBrowseParent: 'Parent directory',
+			workspaceBrowseJump: 'Go to path',
+			workspaceBrowseJumpGo: 'Go',
+			workspaceBrowseCancelJump: 'Cancel jump',
+			workspaceBrowsePathHint: 'Full path, e.g. D:/ or D:/work',
 			workspaceBrowseChoose: 'Use this directory',
 			workspaceBrowseEmpty: 'This directory has no subdirectories.',
 			workspaceBrowseTruncated: 'Only some directories were returned by the host.',
@@ -3790,6 +3800,7 @@ window.__ModuleLoader__.load({
 			const [listing, setListing] = React.useState(null);
 			const [error, setError] = React.useState('');
 			const [loading, setLoading] = React.useState(true);
+			const [pathJump, setPathJump] = React.useState(null);
 			const [folderName, setFolderName] = React.useState(null);
 			const [folderError, setFolderError] = React.useState('');
 			const [creating, setCreating] = React.useState(false);
@@ -3809,7 +3820,10 @@ window.__ModuleLoader__.load({
 				const load = async () => {
 					try {
 						const result = await service.listDirectory(request.path, signal);
-						if (!signal.aborted) setListing(result);
+						if (!signal.aborted) {
+							setListing(result);
+							setPathJump(null);
+						}
 					} catch (cause) {
 						if (!signal.aborted) setError(cause?.message ?? String(cause));
 					} finally {
@@ -3825,6 +3839,14 @@ window.__ModuleLoader__.load({
 				setFolderName(null);
 				setFolderError('');
 				setRequest({ path });
+			};
+			const jump = (event) => {
+				event.preventDefault();
+				const raw = pathJump?.trim();
+				if (!raw || busy) return;
+				// 只输入盘符（例如 D:）时补上分隔符，宿主只接受完整路径。
+				const target = /^[A-Za-z]:$/.test(raw) ? raw + '/' : raw;
+				browse(target);
 			};
 			const canCreate = typeof service.createDirectory === 'function' && Boolean(listing?.path) && !loading && !error;
 			const busy = loading || creating;
@@ -3854,6 +3876,7 @@ window.__ModuleLoader__.load({
 				}
 			}
 			const parentPath = listing?.crumbs?.at(-2)?.path;
+			const jumpOpen = pathJump !== null;
 			return h(ModalBack, { onClose: close },
 				h('div', { className: 'at-modal at-directory-picker', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('workspaceBrowseTitle') },
 					h('h2', { className: 'at-modaltitle' }, t('workspaceBrowseTitle')),
@@ -3863,10 +3886,17 @@ window.__ModuleLoader__.load({
 					h('div', { className: 'at-directory-nav' },
 						h('button', { className: 'at-btn', type: 'button', disabled: busy, onClick: () => browse(undefined) }, t('workspaceBrowseHome')),
 						h('button', { className: 'at-btn', type: 'button', disabled: busy || !parentPath, onClick: () => browse(parentPath) }, t('workspaceBrowseParent')),
-						canCreate && folderName === null ? h('button', { className: 'at-btn', type: 'button', onClick: () => setFolderName('') }, t('workspaceNewFolder')) : null),
+						canCreate && !jumpOpen && folderName === null ? h('button', { className: 'at-btn', type: 'button', onClick: () => setFolderName('') }, t('workspaceNewFolder')) : null,
+						!jumpOpen ? h('button', { className: 'at-btn', type: 'button', disabled: busy, onClick: () => { setFolderName(null); setFolderError(''); setPathJump(listing?.path ?? ''); } }, t('workspaceBrowseJump')) : null),
 					listing?.path ? h('div', { className: 'at-modalmeta at-directory-path' }, listing.path) : null,
 					loading ? h('div', { className: 'at-modalmeta', role: 'status' }, t('loading')) : null,
 					error ? h('div', { className: 'at-modalerror at-directory-path', role: 'alert' }, tf(t, 'workspaceBrowseError', { message: error })) : null,
+					jumpOpen ? h('form', { className: 'at-field', onSubmit: jump, 'aria-busy': busy },
+						h('label', { className: 'at-field' }, t('workspaceBrowseJump'),
+							inputControl({ autoFocus: true, value: pathJump, disabled: busy, placeholder: t('workspaceBrowsePathHint'), onChange: (event) => setPathJump(event.target.value) })),
+						h('div', { className: 'at-modalactions' },
+							h('button', { className: 'at-btn', type: 'button', disabled: busy, onClick: () => setPathJump(null) }, t('workspaceBrowseCancelJump')),
+							h('button', { className: 'at-btn at-btn-primary', type: 'submit', disabled: busy || !pathJump.trim() }, t('workspaceBrowseJumpGo')))) : null,
 					canCreate && folderName !== null ? h('form', { className: 'at-field', onSubmit: createFolder, 'aria-busy': creating },
 						h('label', { className: 'at-field' }, t('workspaceFolderName'),
 							inputControl({ autoFocus: true, value: folderName, disabled: creating, onChange: (event) => setFolderName(event.target.value) })),
@@ -11031,6 +11061,7 @@ window.__ModuleLoader__.load({
 						h(LeftPanel,leftProps)),
 					h('main', { className: 'at-center' },
 						data.heapPressure ? h('div', { className: 'at-banner at-memory-pause', role: 'status' }, h('b', null, t('heapPressure')),
+							data.heapUsage ? h('span',null,tf(t,'heapSample',data.heapUsage)) : null,
 							projectId ? h('button',{type:'button',className:'at-btn at-btn-small','aria-haspopup':'dialog',
 								onClick:()=>setSlotsOpenFor(projectId)},t('memorySettings')) : null) : null,
 						!showSlots ? slots : null,
@@ -11509,6 +11540,7 @@ window.__ModuleLoader__.load({
 			const compact = !empty && plain && opening.current && (initialRevision.current===null || revision===initialRevision.current);
 			const [hint,setHint] = React.useState(null);
 			const [pending,setPending] = React.useState(false);
+			const [manualMode,setManualMode] = React.useState(null);
 			const copy = React.useRef(null);
 			const dismissed = React.useRef(null);
 			const reviewPanel=React.useRef(null);
@@ -11522,7 +11554,7 @@ window.__ModuleLoader__.load({
 			},[]);
 			const manualRefresh=React.useRef(false);
 			React.useEffect(()=>{
-				if(!visible || !loaded || typeof EventSource==='undefined')return;
+				if(manualMode===true || !visible || !loaded || typeof EventSource==='undefined')return;
 				const stream=new EventSource('/ai-team/api/session-next-input?session='+encodeURIComponent(sessionId)+'&watch=1');
 				// On reconnect, also catch a turn that finished while the stream was down.
 				let connected=false;
@@ -11532,13 +11564,14 @@ window.__ModuleLoader__.load({
 				};
 				stream.onmessage=()=>setCommitted(n=>n+1);
 				return ()=>stream.close();
-			},[sessionId,loaded,visible]);
+			},[sessionId,loaded,visible,manualMode]);
 			React.useEffect(()=>{
 				setHint(null);
 				setPending(false);
 				const historical=opening.current;
 				const manual=manualRefresh.current;
 				manualRefresh.current=false;
+				if (manualMode===true && !manual) return;
 				if (!visible || !loaded || !hasContent || (!empty && !compact) || (busy && !historical && !manual)) return;
 				if (initialRevision.current===null) initialRevision.current=revision;
 				const controller = new AbortController();
@@ -11552,6 +11585,7 @@ window.__ModuleLoader__.load({
 						});
 						const value=response.ok ? await response.json() : null;
 						if (controller.signal.aborted) return;
+						if (response.headers?.get?.('x-ai-team-suggestion-mode')==='manual') setManualMode(true);
 						if ((value?.text || value?.followups?.length || value?.engineering) && value.seq!==dismissed.current)
 							setHint({text:value.text,seq:value.seq,revision,span,busy,review:value.review,followups:value.followups,reasons:value.reasons,
 								refining:value.refining,status:value.engineering?.status});
@@ -11573,6 +11607,7 @@ window.__ModuleLoader__.load({
 				}
 				load(0);
 				return ()=>{controller.abort();clearTimeout(timer);};
+			// 识别出手动模式只需关闭订阅，不能重置刚刚手动取回的首条建议。
 			},[sessionId,loaded,hasContent,busy,empty,compact,revision,inputActions,committed,visible]);
 			const shown = loaded && hasContent && (empty || compact) && hint?.busy===busy && hint.revision===revision ? hint : null;
 			// The overlay owns the only request. DSH elects the inline text only for
@@ -11645,17 +11680,18 @@ window.__ModuleLoader__.load({
 						h('button',{type:'button','aria-label':t('close'),onClick:()=>ref.current?.hidePopover()},h(Ico,{name:'close',size:18}))),
 					...children);
 			}
+			const idle=!shown;
 			return h('div',{className:'at-session-ghost',role:shown?undefined:'status'},
 				!slots && !compact && shown?.text?h('span',{className:'at-session-copy',ref:copy},shown.text):null,
-				h('div',{className:'at-session-tools'},
-					shown?.text?h('button',{type:'button',className:'at-session-accept',title:t('acceptNextInput')+' · '+shown.text,
+				h('div',{className:'at-session-tools','data-idle':idle?'1':undefined},
+					...(idle?[]:[shown?.text?h('button',{type:'button',className:'at-session-accept',title:t('acceptNextInput')+' · '+shown.text,
 						'aria-label':t('acceptNextInput')+' · '+shown.text,onMouseDown:keepFocus,onClick:()=>accept()},
 						h('span',{'aria-hidden':true},'↳'),compact?null:h('kbd',{'aria-hidden':true},'Tab')):null,
 					h('button',{type:'button',className:'at-choices',disabled:!count,title:t(hintKey),'aria-busy':evaluating,
 						'aria-label':t(hintKey)+(count?' · '+count:''),'aria-haspopup':'dialog',
 						onMouseDown:keepFocus,onClick:event=>openPanel(choicesPanel,event)},h(Ico,{name:'spark',size:18}),count||null),
 					h('button',{type:'button',disabled:!review,title:t('humanIntentReview'),'aria-label':t('humanIntentReview'),
-						'aria-haspopup':'dialog',onMouseDown:keepFocus,onClick:event=>openPanel(reviewPanel,event)},h(Ico,{name:'file',size:17})),
+						'aria-haspopup':'dialog',onMouseDown:keepFocus,onClick:event=>openPanel(reviewPanel,event)},h(Ico,{name:'file',size:17}))]),
 					h('button',{type:'button',title:t(pending?'preparingNextInput':'refreshNextInput'),'aria-busy':pending,
 						'aria-label':t('refreshNextInput'),onMouseDown:keepFocus,onClick:()=>{
 							dismissed.current=null;
