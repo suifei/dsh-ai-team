@@ -57,13 +57,13 @@ def layout(slug, title, content, kind):
 
 
 def home():
-    tabs = [(10, "工作台"), (49, "中心枢纽"), (50, "参与者"), (43, "天网看板"), (44, "PR 评审"), (13, "工作流画布"), (4, "并行验收"), (52, "自动复验"), (25, "成员对话")]
+    tabs = [(10, "工作台"), (59, "追加任务"), (13, "工作流画布"), (53, "天网协作"), (54, "同步上游"), (55, "Git 验收"), (57, "切换模型"), (58, "内存保护")]
     demo = "".join(f'<button type="button" data-demo="{i}" aria-pressed="{str(i==10).lower()}">{label}</button>'
                    for i, label in tabs)
     intro = [
         ("dispatch", "说清目标", "从一句话开始，补上验收要求。截图和文件可以直接拖进输入框。"),
-        ("workflow", "交给团队", "独立任务先拆成连通流程，再按依赖并行推进。成员忙闲和失败状态在侧栏实时更新。"),
-        ("reviews", "核对结果", "按任务查看原始指令、证据和验收结论。QA 自己交单且缺少另一位 QA 时，合格的评审员会按原清单接手复验。"),
+        ("workflow", "交给团队", "把能同时做的步骤分给不同成员。执行中可以追加要求，模型故障时直接为受影响的成员换模型。"),
+        ("reviews", "核对结果", "打开 Git 自动验收，独立复验和合入检查都通过后，改动才进入团队集成分支。"),
     ]
     steps = "".join(f'<a href="{slug}.html"><small>0{i}</small><h3>{title}{ARROW}</h3><p>{body}</p></a>'
                     for i, (slug, title, body) in enumerate(intro, 1))
@@ -73,7 +73,7 @@ def home():
   <div class="wrap"><div class="intro">
     <a class="version" href="changes.html"><span>v{VERSION}</span>DeepSeek Harness 插件 {ARROW}</a>
     <h1>一句话，调动<br><em>一支 AI 团队。</em></h1>
-    <p>多位 Agent 并行执行、独立验收。<br class="wide">在「天网」邀请同事，也能加入对方的枢纽，双向提出需求。</p>
+    <p>一边推进任务，一边调整分工。<br class="wide">用天网邀请异地团队交付改动，在同一处查看差异、复验和合入。</p>
     <div class="ctas"><a class="gold" href="start.html">快速开始 {ARROW}</a><a class="outline" href="gallery.html#5">浏览界面</a></div>
   </div></div>
 </section>

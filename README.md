@@ -75,9 +75,19 @@ dsh --profile web --no-open --port 33271
 
 </details>
 
+## 执行中也能调整分工
+
+点 **派任务**，把新的要求发给主理人，或加入待办。主理人可以把尚未开工、写入范围互不重叠的步骤改成并行，保留原来的依赖和验收要求。
+
+| [执行中追加要求](https://suifei.github.io/dsh-ai-team/dispatch.html) | [项目操作 → Git 自动验收](https://suifei.github.io/dsh-ai-team/reviews.html) |
+| --- | --- |
+| [![清单执行中追加任务](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/site/screens/dispatch-active.png)](https://suifei.github.io/dsh-ai-team/gallery.html#59) | [![Git 自动验收](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/site/screens/git-auto-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#55) |
+
+**Git 自动验收** 适用于本机普通项目的新工作树任务。独立成员复验、合入检查都通过，才合入本地团队集成分支。默认补上的 `git diff --cached --check` 只检查空白错误，请按项目设置测试或构建命令。
+
 ## 天网 · 和异地同事一起交付
 
-一台电脑可以在同一项目里创建枢纽，也可以同时加入同事的枢纽。各方用自己的 AI 团队和模型，无需 GitHub 账号或 DSH Remote。
+手上有任务也能发起协作。用上次提交或团队集成版，未提交的修改留在本机。也能只共享核对过的已验收成果。发起和参与可以在同一项目中切换，本机枢纽无需 GitHub 账号或 DSH Remote。
 
 | 中心枢纽 · 管理主仓库，邀请同事 | 参与者 · 发布问题，领取任务 |
 | --- | --- |
@@ -89,11 +99,27 @@ dsh --profile web --no-open --port 33271
 
 [![评审人逐文件对照订单样例，核对 79 元和 80 元两项运费结果，批准或退回修改](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.2/site/screens/collaboration-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#44)
 
-优先使用可信局域网。临时公网默认关闭，开启需安装 `cloudflared`。请分开发送地址和邀请码。领取时会同步 Git 基线和历史，只授权可信设备。
+| 第一次领取只同步一版 | 上游有变化，复验后更新 PR |
+| --- | --- |
+| [![参与者的本机工作区](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/site/screens/collaboration-workspace.png)](https://suifei.github.io/dsh-ai-team/gallery.html#53) | [![评审期间上游有了新版本](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/site/screens/collaboration-upstream.png)](https://suifei.github.io/dsh-ai-team/gallery.html#54) |
+
+本机枢纽按版本准备浅仓库，复用已校验的对象，交付只传差量。成员可以重置或撤销初始化。选用原 GitHub 或 GitLab 仓库时，沿用各自的平台权限，通过共享分支或 Fork 提交 PR / MR，在原平台完成合入。
+
+优先使用可信局域网。临时公网默认关闭，开启需安装 `cloudflared`。请分开发送地址和邀请码，只授权可信设备。
 
 [跟图操作 · 局域网与公网](https://suifei.github.io/dsh-ai-team/collaboration.html) · [看板](https://suifei.github.io/dsh-ai-team/gallery.html#43) · [贡献榜](https://suifei.github.io/dsh-ai-team/gallery.html#48)
 
-<sub>工作台使用虚构项目演示。天网截图来自两个隔离的 DSH Web 实例，采用受控模型，地址与邀请码已脱敏。</sub>
+## 遇到故障，从提示直接处理
+
+额度耗尽、上游报错或模型请求等了 60 秒，点 **换模型** 就能看到受影响的成员。正在执行的工具操作会继续。DSH 的 V8 堆占用较高时，工作台显示采样值和恢复线。点 **并发 → 内存保护** 可选择自动、仅紧急时或关闭。[查看处理方法](https://suifei.github.io/dsh-ai-team/trouble.html)
+
+[![模型故障提醒](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/site/screens/model-alert.png)](https://suifei.github.io/dsh-ai-team/gallery.html#56)
+
+| 确认成员和备用模型 | 调整同一 DSH 下的保护策略 |
+| --- | --- |
+| [![给受影响的成员换模型](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/site/screens/model-switch.png)](https://suifei.github.io/dsh-ai-team/gallery.html#57) | [![选择内存保护策略](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/site/screens/memory-strategy.png)](https://suifei.github.io/dsh-ai-team/gallery.html#58) |
+
+<sub>截图取自隔离的 DSH Web 工作台，使用虚构项目和演示数据。原有双端协作实测图使用受控模型，地址与邀请码已脱敏。点图可看大图和操作说明。</sub>
 
 <a id="single-task-benchmark"></a>
 
@@ -149,6 +175,8 @@ suifei 把 GitHub 的问题、提交和评审放进同一张任务卡，也提�
 <a href="https://github.com/reY2ox"><img src="https://cdn.jsdelivr.net/npm/@suifei/dsh-ai-team@0.4.195/media/contributors/reY2ox.svg" width="28" height="28" alt="" /> reY2ox</a>
 <a href="https://github.com/SongheGitHub"><img src="https://cdn.jsdelivr.net/npm/@suifei/dsh-ai-team@0.4.198/media/contributors/SongheGitHub.svg" width="28" height="28" alt="" /> SongheGitHub</a>
 <a href="https://github.com/fanyijiyi"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.0/media/contributors/fanyijiyi.svg" width="28" height="28" alt="" /> fanyijiyi</a>
+<a href="https://github.com/Jerryyyyy1"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/media/contributors/Jerryyyyy1.svg" width="28" height="28" alt="" /> Jerryyyyy1</a>
+<a href="https://github.com/Oxalicc"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/media/contributors/Oxalicc.svg" width="28" height="28" alt="" /> Oxalicc</a>
 <!-- readme: contributors -end -->
 
 ## 最近更新

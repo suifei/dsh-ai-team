@@ -136,7 +136,10 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
         "[查看新建项目](gallery.html#6) · [给已有项目派任务](dispatch.html) · [邀请另一台电脑](collaboration.html) · [安装排查](trouble.html)")
 
     add("dispatch", "交办与分派",
+        _part(task, "选择工作目录时"),
         _part(task, "在项目的主对话"),
+        _part(task, "**目标清单执行中"),
+        "[查看执行中追加任务](gallery.html#59)",
         main_chat,
         "## 发出后怎么跟进",
         "在主对话顶部的蓝色工具栏输入发言人或关键词，按 **Enter** 找到下一条，按 **Shift + Enter** 查找上一条。",
@@ -153,6 +156,9 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
         _part(guide["哪些步骤能一起做？"], "新建的独立任务").split("\n\n![")[0],
         _part(guide["哪些步骤能一起做？"], "本地 Git 仓库").split("\n\n")[0],
         _part(guide["哪些步骤能一起做？"], "成员共用"),
+        "## 清单进行到一半还能调整吗？",
+        _part(task, "**目标清单执行中"),
+        "[查看调整并行的入口](gallery.html#59) · [选择内存保护策略](gallery.html#58)",
         "## 为什么有的任务要等",
         "七张独立任务卡共用六个名额时，第一位成员释放名额，队首就能补上。如果第七张卡要汇总前六份结果，就需要等六项都通过验收。即使有空闲成员，依赖关系也依然生效。",
         "## 调整并发上限",
@@ -170,6 +176,10 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
         "## 查看两次交付的区别",
         "打开任务详情中的提交和验收记录，核对退回意见与补交的证据。点「协作回放」可以逐步查看发生过的操作。任务讨论和回放的正文支持 Markdown，可直接阅读列表和代码块。要比较两项任务，在任务中心的蓝色工具栏切到依赖图，依次点两张卡的「对照」。",
         "[查看任务对照](gallery.html#17) · [查看收件箱](gallery.html#12)",
+        "## Git 自动验收",
+        _part(guide["哪些步骤能一起做？"], "在本机普通项目中打开"),
+        _part(guide["哪些步骤能一起做？"], "这是主理人的求助标记"),
+        "[查看项目操作中的开关](gallery.html#55)",
         "## 核对代码和测试结果",
         _part(delivery, "代码任务用", "在「总览"),
         _part(delivery, "交单证据也支持"))
@@ -236,7 +246,12 @@ def articles(root: Path, version: str) -> list[tuple[str, str, str]]:
         "## 打开文渊阁时出现 503", guide["打开文渊阁后提示 503"],
         "## 交办后没有新任务",
         "先看交办回执，再检查项目是否已经指定工作目录、项目运行开关是否打开。已送达表示消息进入了负责人会话。进入「并发」可以区分正在等待运行名额的成员和正在等待验收人的任务。",
+        "## 模型报错或一直等待",
+        _part(guide["与成员直接对话"], "成员遇到额度"),
+        _part(guide["与成员直接对话"], "在 **成员资料** 中正常修改"),
+        "[故障提示](gallery.html#56) · [直接切换模型](gallery.html#57)",
         "## 长时间运行时的内存保护", guide["长时间运行时的内存保护"],
+        "[查看并发和内存保护设置](gallery.html#58)",
         f"[提交问题]({REPO}/issues/new/choose) · [查看最近更新](changes.html)")
 
     add("mobile", "DSH Go 手机端",
