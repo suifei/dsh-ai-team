@@ -80,6 +80,7 @@ import { collectReview, startReview } from './lib/skillopt/review-runner.js';
 import { REVIEWER_NAME } from './lib/skillopt/reviewer.js';
 import { judgeRecord } from './lib/skillopt/judge.js';
 import { createMemberPermissionGuard } from './lib/host/permission-guard.js';
+import { registerWorkspaceTools,remoteProject } from './lib/host/collaboration-tools.js';
 import { installFaultAdapter } from './lib/host/fault-adapter.js';
 import { buildModelCatalog, buildModelEfforts } from './lib/host/model-catalog.js';
 import { createTeamTool, createDeliveryToolScope } from './lib/host/member-tools.js';
@@ -497,7 +498,9 @@ export function apply(ctx, config = {}) {
 		let disposed = false;
 		const readDeliveryUsage = createDeliveryUsageCache();
 		const projectRuntime = (projectId) => booted?.runtimes?.get(projectId) ?? null;
+		let disposeWorkspaceTools=null;
 		const collaboration = collaborationRoutes({
+			canRunRemoteTeam:()=>teamToolReady && Boolean(disposeWorkspaceTools),
 			current: () => currentRuntime(), runtimeFor: projectRuntime, active: () => booted,
 			issueModel: projectId => ({
 				llm:adviceModel({source:'collaboration',projectId}),
@@ -2867,20 +2870,22 @@ export function apply(ctx, config = {}) {
 				disposeCollaborationTool = tools.register({
 					name:'wenyuan_submit_pr',
 					description:'Return the accepted delivery of your local Wenyuan team to its authorized hub. For code, wait for Git integration. For a report-only issue the final accepted task must contain the report in its summary and verifiable citations in its text evidence. Do not create a Git commit for a report. External repository pushes require user confirmation in Skynet.',
-					parameters:{ type:'object', properties:{ summary:{ type:'string' } }, additionalProperties:false },
+					parameters:{ type:'object', properties:{ summary:{ type:'string' },head:{ type:'string',description:'Remote workspace only. The exact draft head verified by your team.' } }, additionalProperties:false },
 					output:{ schema:{ type:'object', additionalProperties:true }, render:(_args, value)=>[{ type:'text', text:JSON.stringify(value) }] },
 					async execute(args, exec) {
 						const id = exec?.agent?.id;
 						const projectId = id ? teamProjectOf(id)?.projectId ?? runtimeForAgent(id)?.id : null;
 						if (!projectId || exec?.signal?.aborted) return { ok:false, message:'请在领取该问题的本机团队中使用此工具' };
 						try {
-							const result = await collaboration.submitFromTeam(projectId, args.summary);
+							const result = await collaboration.submitFromTeam(projectId, args.summary,args.head);
 							return { ok:true, issue:result.issue };
 						} catch (error) {
 							return { ok:false, message:error.message };
 						}
 					},
 				});
+				disposeWorkspaceTools=registerWorkspaceTools({tools,agents:serviceOf(ctx,'agents'),projectOf:teamProjectOf,
+					on:typeof ctx.on==='function' ? (name,listener)=>ctx.on(name,listener) : null,collaboration,diag});
 				diag.append({ ev: 'overview.tool.registered' });
 			}
 		} catch (error) {
@@ -3395,7 +3400,7 @@ export function apply(ctx, config = {}) {
 				// A restart is an explicit lifecycle event: resume unfinished Tasks
 				// once per Project, without timers or periodic polling.
 				for (const runtime of value.runtimes.values()) {
-					if (runtime.collaboration || runtime.participant) continue;
+					if (runtime.collaboration || runtime.participant || remoteProject(runtime.id) && !disposeWorkspaceTools) continue;
 					void advanceBlueprint(runtime);
 					queueReviews(runtime);
 					void wakeFromResult(runtime, { event: { type: 'team/startup' } }, {}).catch((error) => {
@@ -3631,7 +3636,7 @@ export function apply(ctx, config = {}) {
 					const url = new URL(req.url, 'http://local');
 					await ready;
 					if (booted !== null && !disposed && req.method === 'POST' && url.pathname === '/ai-team/api/collaboration') {
-						return send(res, await trackProjectOperation(collaboration.run(await readJson(req, 64 * 1024))));
+						return send(res, await trackProjectOperation(collaboration.run(await readJson(req, 2 * 1024 * 1024))));
 					}
 					if (booted === null) {
 						return send(res, {
@@ -4836,6 +4841,7 @@ export function apply(ctx, config = {}) {
 			offHostLimit?.();
 			try { disposeOverviewTool(); } catch { /* already disposed */ }
 			try { disposeCollaborationTool(); } catch { /* already disposed */ }
+			try { disposeWorkspaceTools?.(); } catch { /* already disposed */ }
 			disposeTool();
 			dispose();
 			return Promise.allSettled(cleanup).then(() => undefined);

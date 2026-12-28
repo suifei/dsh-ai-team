@@ -14,7 +14,7 @@ import { releaseTask } from '../lib/domain/task.js';
 const owner = {kind:'human',memberId:HUMAN_ID};
 const token = () => randomBytes(32).toString('hex');
 
-async function hub(t) {
+async function hub(t, remote = false) {
 	const rootDir = await mkdtemp(join(tmpdir(),'wenyuan-leave-'));
 	const workspacePath = join(rootDir,'repo');
 	const projectId = 'prj_center';
@@ -36,6 +36,7 @@ async function hub(t) {
 		runtime.close();
 		await rm(rootDir,{recursive:true,force:true});
 	});
+	if (remote) center.enableWorkspace();
 	await center.start('127.0.0.1',0);
 	const identity = await (await fetch(center.url+'/v1/identity?nonce='+token())).json();
 	const send = publicTransport(center.url,identity.ohttp);
@@ -63,6 +64,68 @@ async function hub(t) {
 	}
 	return {center,events,request,pair,claim,git,commit,rootDir};
 }
+
+test('远程认领只读写自己的草稿，重送保存和交付不重复，合入后原目录不变',async t=>{
+	const {center,request,pair,claim,git} = await hub(t,true);
+	const peer = await pair(), other = await pair();
+	const task = await claim(peer,'code');
+	const issuePath = '/v1/issues/'+task.id;
+	const input = {taskId:task.id,attemptId:task.attemptId,revision:task.revision,path:'item.txt'};
+	const read = {...input,op:'read'};
+	const get = device=>request('/v1/workspace/read',device.credential,read);
+	assert.equal(task.workspaceMode,'remote');
+	assert.equal((await get(other)).status,403);
+	const {head,version,content} = await (await get(peer)).json();
+	assert.equal(content,'base\n');
+	const save = {...input,op:'write',head,version,content:'new\n',operationId:token()};
+	const write = ()=>request('/v1/workspace/write',peer.credential,save);
+	const draft = await (await write()).json();
+	assert.ok(draft.head && draft.head!==head);
+	assert.equal((await (await write()).json()).head,draft.head);
+	const submit = ()=>request(issuePath+'/submit',peer.credential,{...input,head:draft.head,summary:'交付'});
+	const record = center.recordReview.bind(center);
+	center.recordReview = ()=>{ throw new Error('模拟检查写入失败'); };
+	assert.ok((await submit()).status>=400);
+	assert.equal(center.task(task.id).status,'in_progress');
+	center.recordReview = record;
+	const pr = await (await submit()).json();
+	assert.equal(pr.status,'pending_acceptance');
+	assert.equal((await (await submit()).json()).revision,pr.revision);
+	assert.equal((await write()).status,403);
+	const target = {commit:pr.pr.commit,attemptId:pr.attemptId,revision:pr.revision};
+	await center.review(task.id,{...target,decision:'approve'},owner);
+	await center.merge(task.id,target);
+	assert.equal(center.task(task.id).gitAttempt.state,'integrated');
+	assert.equal((await git.run(git.workspacePath,['show',await center.refreshHead()+':item.txt'])).stdout.trim(),'new');
+	assert.equal(await git.currentHead(),head);
+	assert.equal((await get(peer)).status,409);
+});
+
+test('远程保存已到写入队列时撤销设备，旧操作不能移动草稿或写回执', {timeout:30000},async t=>{
+	const {center,request,pair,claim,git} = await hub(t,true);
+	const peer = await pair();
+	const task = await claim(peer,'code');
+	const {branch} = center.task(task.id).gitAttempt;
+	const queued = Promise.withResolvers(), resume = Promise.withResolvers();
+	const exclusive = center.exclusive.bind(center);
+	center.exclusive = callback=>{
+		center.exclusive = exclusive;
+		queued.resolve();
+		return resume.promise.then(()=>exclusive(callback));
+	};
+	const pending = request('/v1/workspace/write',peer.credential,{
+		taskId:task.id,attemptId:task.attemptId,head:task.base,op:'write',
+		operationId:token(),path:'extra.txt',content:'new',version:null,
+	});
+	try {
+		await Promise.race([queued.promise,pending.then(r=>assert.fail('保存意外返回 '+r.status))]);
+		await center.revoke(peer.id);
+	} finally { resume.resolve(); }
+	assert.equal((await pending).status,401);
+	assert.equal((await git.run(git.workspacePath,['rev-parse',branch])).stdout.trim(),task.base);
+	assert.equal((await git.run(git.workspacePath,['for-each-ref','--format=%(refname)','refs/dsh-ai-team/receipt/'+task.attemptId+'/'])).stdout.trim(),'');
+	assert.equal(center.task(task.id).status,'pending');
+});
 
 test('待批设备可以撤回自己的申请，失效凭据不能查询项目或撤销其他设备',async t=>{
 	const {center,request,pair} = await hub(t);

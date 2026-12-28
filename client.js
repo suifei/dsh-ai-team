@@ -2851,6 +2851,15 @@ window.__ModuleLoader__.load({
 			.at-pr-review { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 			.at-pr-review textarea { flex:1 1 18rem; }
 			.at-pr-review .at-collab-title { margin-inline-start:auto; }
+			.at-remote-files .at-pr-files { gap:2px; max-height:48vh; }
+			.at-remote-files .at-pr-files button { padding:5px 8px; overflow-wrap:anywhere; }
+			.at-remote-files .at-remote-editor { display:grid; align-content:start; min-width:0; gap:8px; }
+			.at-remote-files .at-remote-editor textarea { font:13px/1.6 ui-monospace,monospace; tab-size:4; height:38vh; resize:vertical; }
+			.at-remote-files pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--wash); border-radius:8px; padding:10px; }
+			.at-remote-files .at-remote-editor pre { max-height:19vh; overflow:auto; }
+			.at-remote-files .at-pr-review input { flex:auto; min-width:0; }
+			.at-remote-files .at-pr-review textarea { flex:1 1 100%; }
+			@container (max-width:39.99rem) { .at-remote-files .at-pr-files { max-height:5rem; } }
 			.at-pr-check { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 			.at-pr-check > span { white-space:pre-wrap; overflow-wrap:anywhere; }
 			.at-pr-criteria { display:grid; gap:6px; }
@@ -4276,6 +4285,28 @@ window.__ModuleLoader__.load({
 					})));
 		}
 
+		// Keep each local HTTP request below 2 MiB, including JSON escaping and routing metadata.
+		async function writeRemoteText(send,content,progress,label) {
+			const chunk=1024*1024;
+			if(content.length<chunk/4 || new TextEncoder().encode(JSON.stringify(content)).length<chunk) return send({content});
+			if(!globalThis.crypto?.subtle) throw new Error(label('保存大文件需要安全连接，请在 DSH 桌面端或 HTTPS 下重试。','Open DSH on the desktop or over HTTPS to save a large file.'));
+			const bytes=new TextEncoder().encode(content);
+			const hash=await globalThis.crypto.subtle.digest('SHA-256',bytes);
+			const sha256=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+			let offset=0;
+			while(offset<bytes.length){
+				progress(offset,bytes.length);
+				const block=bytes.subarray(offset,offset+chunk);
+				let encoded='';
+				for(let i=0;i<block.length;i+=8192) encoded+=String.fromCharCode(...block.subarray(i,i+8192));
+				const result=await send({content:btoa(encoded),encoding:'base64',offset,size:bytes.length,sha256});
+				if(!result.pending) return result;
+				if(!Number.isSafeInteger(result.nextOffset) || result.nextOffset<=offset) break;
+				offset=result.nextOffset;
+			}
+			throw new Error(label('分块保存未完成，请重试。','Upload incomplete. Please retry.'));
+		}
+
 		function CollaborationPane({ t, projectId, hosted:hasHub, participant, onProject, onTask, askConfirm }) {
 			const [visiting,setVisiting]=React.useState(!hasHub);
 			const [preview,setPreview]=React.useState(null);
@@ -4287,7 +4318,7 @@ window.__ModuleLoader__.load({
 				if (hosted) return;
 				setNativePreview(null);
 				setDraft(''); setScopeDraft(''); setReportOnly(false); setParent(null); setContributor(''); setFilter('');
-				setDetail(null); setReviewDraft(''); setPanel(''); setJoinAnother(false); setAddress(''); setJoinCode('');
+				setDetail(null); setEditing(null); setReviewDraft(''); setPanel(''); setJoinAnother(false); setAddress(''); setJoinCode('');
 			};
 			const [info, setInfo] = React.useState(null);
 			const [peer, setPeer] = React.useState(null);
@@ -4315,6 +4346,7 @@ window.__ModuleLoader__.load({
 			const [expiry, setExpiry] = React.useState('');
 			const [version, setVersion] = React.useState('');
 			const [detail, setDetail] = React.useState(null);
+			const [editing, setEditing] = React.useState(null);
 			const [reviewDraft, setReviewDraft] = React.useState('');
 			const [verified, setVerified] = React.useState([]);
 			const [busy, setBusy] = React.useState(false);
@@ -4344,6 +4376,8 @@ window.__ModuleLoader__.load({
 				return result;
 			};
 			const receivePeer=next=>{
+				if(editing && (!next.approved || !next.issues?.some(item=>item.id===editing.target.taskId &&
+					item.attemptId===editing.attemptId && item.assigneeId===next.memberId && item.status==='in_progress'))) setEditing(null);
 				if (peer?.centerId && next.centerId!==peer.centerId || peer?.id && next.id && peer.id!==next.id ||
 					!next.connected && (peer?.connected || next.reason!==peer?.reason)) {
 					revision.current++;
@@ -4392,7 +4426,7 @@ window.__ModuleLoader__.load({
 			};
 			React.useEffect(()=>{ void run(reload,false); return ()=>{revision.current++;}; }, [projectId,hosted]);
 			React.useEffect(()=>{
-				if (!busy || hosted || !peer?.connected || !peer.approved || peer.cached) {setTransfer(null);return;}
+				if (!busy || hosted || !peer?.connected || !peer.approved || peer.cached || peer.workspaceMode==='remote') {setTransfer(null);return;}
 				let retired=false, timer;
 				const poll=async()=>{
 					const next=await call('peer.progress').catch(()=>null);
@@ -4402,7 +4436,7 @@ window.__ModuleLoader__.load({
 				};
 				timer=setTimeout(poll,350);
 				return ()=>{retired=true;clearTimeout(timer);};
-			},[busy,projectId,hosted,peer?.centerId]);
+			},[busy,projectId,hosted,peer?.centerId,peer?.workspaceMode]);
 			React.useEffect(()=>{
 				const notifying=!hosted && peer?.pendingLeave;
 				if (!hosted && !peer?.connected && !notifying) return;
@@ -4423,7 +4457,7 @@ window.__ModuleLoader__.load({
 				const timer=setInterval(update,hosted?6000:notifying || peer?.approved?30000:7000);
 				document.addEventListener('visibilitychange',update);
 				return ()=>{retired=true; clearInterval(timer); document.removeEventListener('visibilitychange',update);};
-			},[projectId,hosted,peer?.connected,peer?.pendingLeave,peer?.approved,peer?.address,peer?.centerId,peer?.id,busy]);
+			},[projectId,hosted,peer?.connected,peer?.pendingLeave,peer?.approved,peer?.address,peer?.centerId,peer?.id,busy,editing?.target]);
 			const issueText = draft.trim().split('\n');
 			const create = () => run(async ()=>{
 				setPublishing(true);
@@ -4458,7 +4492,7 @@ window.__ModuleLoader__.load({
 				const restore=savedDrafts.current.get(next);
 				setDraft(restore?.draft || ''); setScopeDraft(restore?.scopeDraft || ''); setParent(restore?.parent || null);
 				setReportOnly(!!restore?.reportOnly);
-				setNotice(''); setFilter(''); setContributor(''); setPanel(''); setDetail(null);
+				setNotice(''); setFilter(''); setContributor(''); setPanel(''); setDetail(null); setEditing(null);
 				setJoinCode(''); setJoinAnother(false); setAddress(''); setUnreachable(false);
 				setVisiting(next);
 			};
@@ -4528,10 +4562,196 @@ window.__ModuleLoader__.load({
 								()=>confirmNative({...preview,action}),false,'check','at-collab-accent'),
 							button(label('取消','Cancel'),()=>setNativePreview(null)))));
 			};
+			const remoteFiles=(item,job)=>!item.remote && item.type!=='report' && (job?.workspaceMode ?? item.workspaceMode ?? peer?.workspaceMode)==='remote';
+			const prepareLegacy=async(action,force=false)=>{
+				const before=revision.current;
+				if(force || !workspace?.head || workspace.head!==peer.head){
+					const ok=await askConfirm(label('下载旧版中枢的完整基线？','Download the legacy hub snapshot?'),
+						label('这个中枢使用本地工作区。继续会将所选版本的全部文件下载到本机，大仓库可能占用较多流量和空间。取消后仍可浏览任务。',
+							'This hub uses local workspaces. A full snapshot may require substantial bandwidth and disk space. Cancel to keep browsing issues.'));
+					if(!ok || before!==revision.current) return;
+				}
+				return action();
+			};
+			const openFiles=async(task,localProjectId)=>{
+				const target={centerId:peer.centerId,taskId:task.id,localProjectId};
+				const root=await call('peer.read',{...target,input:{op:'list',path:''}});
+				setEditing({target,attemptId:task.attemptId,dir:'',directory:root,summary:'',verification:'',query:'',resolved:[]});
+			};
+			const receiveClaim=async action=>{
+				const result=await action;
+				if(!result.issue || !remoteFiles(result.issue)) return onProject(result.projectId);
+				try { await openFiles(result.issue,result.projectId); }
+				finally { await reload(); }
+			};
+			const remoteDialog=()=>{
+				const {target,attemptId,directory,dir,file,review,query,summary,verification}=editing;
+				const task=peer?.issues?.find(item=>item.id===target.taskId && item.attemptId===attemptId);
+				const job=peer?.jobs?.find(row=>row.projectId===target.localProjectId && row.attemptId===attemptId && row.taskId===target.taskId);
+				if(hosted || !peer?.approved || target.centerId!==peer.centerId || !job || !task || task.assigneeId!==peer.memberId || task.status!=='in_progress') return null;
+				const change=patch=>setEditing(current=>current?.target===target?{...current,...patch}:current);
+				const read=input=>call('peer.read',{...target,input});
+				const outdated=job.conflictBase && task.upstream && task.upstream!==job.conflictBase;
+				const conflicts=outdated?[]:job.conflicts ?? [];
+				const resolved=editing.base===job.conflictBase?editing.resolved:[];
+				const unresolved=conflicts.filter(path=>!resolved.some(entry=>entry.path===path));
+				const fresh=file?.version===null;
+				const partial=file?.nextOffset!=null || file?.truncated;
+				const dirty=file && (fresh ? file.path!==file.prefix || !!file.text : file.text!==file.content);
+				const canLeave=()=>!dirty || askConfirm(label('放弃未保存的修改？','Discard unsaved edits?'),file.path);
+				const close=async()=>{if(!busy && await canLeave()){setEditing(null);setNotice('');}};
+				const stale=()=>label('文件版本已变化，请重新打开后核对。','File changed. Reopen and compare before saving.');
+				const list=path=>read({op:'list',path});
+				const browse=path=>run(async()=>change({directory:await list(path),dir:path,query:'',matches:null}),false);
+				const searchFiles=()=>run(async()=>{
+					const result=await read({op:'search',query:query.trim(),path:dir});
+					change({matches:result});
+				},false);
+				const page=editing.matches ?? directory;
+				const more=()=>run(async()=>{
+					const input={path:dir,head:page.head,offset:page.nextOffset};
+					if(editing.matches){
+						const next=await read({...input,op:'search',query:query.trim()});
+						change({matches:{...next,matches:[...page.matches,...next.matches]}});
+					}else{
+						const next=await read({...input,op:'list'});
+						change({directory:{...next,entries:[...page.entries,...next.entries]}});
+					}
+				},false);
+				const load=async(path,previous,base)=>{
+					const next=await read({op:'read',path,...(base?{source:'upstream',head:base}:{}),
+						...(previous?{offset:previous.nextOffset,head:previous.head}:{})});
+					if(previous && (previous.head!==next.head || previous.version!==next.version)) throw new Error(stale());
+					if(typeof next.content!=='string') throw new Error(label('无法预览此文件','Cannot preview this file'));
+					return {...next,path,content:(previous?.content ?? '')+next.content};
+				};
+				const open=path=>run(async()=>{
+					if(!await canLeave()) return;
+					const next=await load(path);
+					change({review:null,file:{...next,text:next.content},upstream:null});
+				},false);
+				const readMore=()=>run(async()=>{
+					const next=await load(file.path,file);
+					change({file:{...next,text:next.content}});
+				},false);
+				const createFile=()=>run(async()=>{
+					if(!await canLeave()) return;
+					const prefix=dir?dir+'/':'';
+					change({review:null,file:{path:prefix,prefix,text:'',content:'',head:directory.head,version:null},upstream:null});
+				},false);
+				const edit=patch=>change({file:{...file,...patch,operationId:requestKey('file')}});
+				const save=()=>run(async()=>{
+					const {path,version,head,operationId}=file;
+					const content=file.content.includes('\r\n') && !/(^|[^\r])\n/.test(file.content)?file.text.replace(/\r?\n/g,'\r\n'):file.text;
+					const result=await writeRemoteText(chunk=>call('peer.write',{...target,input:{op:'write',path,head,version,...chunk,operationId}}),
+						content,(offset,size)=>setNotice(label('正在保存 · ','Saving · ')+Math.floor(100*offset/size)+'%'),label);
+					if(!result.version || !result.head) throw new Error(stale());
+					const undo=result.operationId===operationId && operationId ? {op:'undo',operationId:requestKey('undo'),undoOperationId:operationId,
+						head:result.head,upstream:task.upstream,revision:task.revision}:null;
+					change({file:{path,text:content,content,version:result.version,head:result.head,undo},resolved:resolved.filter(e=>e.path!==path)});
+					setNotice(label('已保存到中枢任务分支，等待提交 PR。','Saved on the hub task branch. Submit a PR when ready.'));
+					const updated=await list(dir).catch(()=>null);
+					if(updated) change({directory:updated,matches:null,query:''});
+				},false);
+				const undo=file?.undo;
+				const canUndo=!!undo?.undoOperationId && !dirty && undo.head===file.head && undo.head===directory.head &&
+					undo.upstream===task.upstream && undo.revision===task.revision && !unreachable;
+				const undoSave=()=>run(async()=>{
+					if(!canUndo) return;
+					await call('peer.write',{...target,input:undo});
+					change({file:null,upstream:null,resolved:resolved.filter(e=>e.path!==file.path),matches:null,query:''});
+					setNotice(label('已撤销本次保存。','Last save undone.'));
+					const updated=await list(dir).catch(()=>null);
+					change(updated?{directory:updated}:{dir:'',directory:await list('')});
+				},false);
+				const inspect=()=>run(async()=>change({review:await read({op:'diff'})}),false);
+				const submit=()=>run(async()=>{
+					try {
+						await call('peer.submit',{...target,head:review.head,summary:summary.trim(),verification:verification.trim(),
+							...(conflicts.length?{resolveBase:job.conflictBase,resolutions:resolved}:{})});
+						setEditing(null);
+						setNotice(label('PR 已提交，等待评审。','PR submitted for review.'));
+					} catch(error) {
+						if(error.status===409){change({review:null});await reload();}
+						throw error;
+					}
+				});
+				const conflict=file && conflicts.includes(file.path);
+				const upstream=editing.upstream?.head===job.conflictBase?editing.upstream:null;
+				const compare=()=>run(async()=>{
+					try { change({upstream:await load(file.path,upstream,job.conflictBase)}); }
+					catch(error){if(error.status===409) await reload();throw error;}
+				},false);
+				const confirm=()=>change({base:job.conflictBase,resolved:[...resolved,{path:file.path,version:file.version}]});
+				const entries=editing.matches?.matches ?? directory.entries;
+				const submitDisabled=!review?.files?.length || !summary.trim() || !verification.trim() || unresolved.length>0;
+				const hint=label('输入相对路径，例如 docs/说明.md','Enter a relative path, e.g. docs/guide.md');
+				const heading=label('任务文件','Task files');
+				const hasMore=label('继续读取','Read more');
+				return h(Modal,{open:true,title:heading+' · #'+task.number+' '+task.title,closeLabel:t('close'),onClose:close,
+					className:'at-workbench-dialog at-pr-dialog',contentClassName:'at-dialog-content'},
+					h('section',{className:'at-collab at-pr at-remote-files','aria-busy':busy},
+						h('div',{className:'at-collab-title'},
+							h('div',{className:'at-collab-actions'},h(Tag,{tone:'neutral'},label('中枢分支','Hub branch')),
+								h('code',null,shortId(review?.head ?? file?.head ?? directory.head)),
+								h('small',null,task.scope?.length?label('可修改 · ','Allowed changes · ')+task.scope.join(' · '):label('按需读取，合入前不影响主分支。','Read on demand. Changes stay on this branch until merged.'))),
+							h('div',{className:'at-collab-actions'},
+								review ? button(label('返回编辑','Back to files'),()=>change({review:null}),false,'back') :
+									button(label('新建文件','New file'),createFile,false,'plus'),
+								button(review?label('刷新变更','Refresh changes'):label('查看变更并交付','Review changes'),inspect,!!dirty,'flow',review?'':'at-collab-accent'))),
+						notice && h('div',{className:'at-banner',role:'status'},notice),
+						unreachable && h('small',{className:'at-pr-error',role:'status'},label('暂时无法连接中枢，请保留编辑并稍后重试。','Hub unreachable. Keep your edits and retry later.')),
+						conflicts.length ? h('div',{className:'at-collab-actions'},h('strong',null,label('请逐个核对上游冲突','Review each upstream conflict')),
+							conflicts.map(path=>h('button',{type:'button',key:path,disabled:busy,'aria-label':path,className:'at-btn',onClick:()=>open(path)},withIco(unresolved.includes(path)?'alert':'check',path)))) :
+							(task.needsUpdate || outdated) && h('small',null,label('上游已更新，提交时将重新检查冲突。','Upstream changed. Conflicts will be checked again on submission.')),
+						review ? h(React.Fragment,null,
+							h('div',{className:'at-collab-actions'},h('strong',null,label('变更文件','Changed files')+' · '+review.files.length),
+								review.files.map(path=>h('button',{key:path,type:'button',className:'at-tasklink',disabled:busy,onClick:()=>open(path)},path))),
+							review.files.length ? h('pre',{className:'at-collab-patch',tabIndex:0},review.diff) :
+								h('small',null,label('还没有保存的改动。','No saved changes yet.')),
+							review.truncated && h('small',{className:'at-pr-error'},label('变更预览不完整，请逐个打开文件核对。','Partial preview. Open each file to review.')),
+							h('footer',{className:'at-pr-review'},
+								inputControl({value:summary,disabled:busy,'aria-label':label('交付说明','Summary'),placeholder:label('说明做了什么改动','Describe the changes'),onChange:e=>change({summary:e.target.value})}),
+								areaControl({rows:2,value:verification,disabled:busy,'aria-label':label('验证记录','Verification'),placeholder:label('写下实际核对的步骤和结果','Describe the checks and results'),onChange:e=>change({verification:e.target.value})}),
+								button(label('提交 PR','Submit PR'),submit,!!submitDisabled,'flow','at-collab-primary'))) :
+							h('div',{className:'at-pr-changes'},
+								h('div',{className:'at-pr-files'},
+									h('div',{className:'at-collab-actions'},
+										dir && button(label('上一级','Up'),()=>browse(dir.split('/').slice(0,-1).join('/')),false,'back','at-icon-action'),
+										h('code',{className:'at-collab-copy'},dir || '/'),
+										button(label('刷新目录','Refresh directory'),()=>browse(dir),false,'sync','at-icon-action')),
+									h('form',{className:'at-collab-actions',onSubmit:e=>{e.preventDefault(); if(query.trim() && !busy) void searchFiles();}},
+										inputControl({type:'search',value:query,disabled:busy,'aria-label':label('搜索文件内容','Search contents'),placeholder:label('搜索内容…','Search…'),onChange:e=>change({query:e.target.value,matches:null})}),
+										button(label('搜索','Search'),searchFiles,!query.trim(),'search','at-icon-action')),
+									entries.map((entry,i)=>h('button',{type:'button',key:i,disabled:busy,title:entry.path,'aria-pressed':entry.path===file?.path,
+										onClick:()=>entry.type==='directory'?browse(entry.path):open(entry.path)},
+										withIco(entry.type==='directory'?'folder':'file',entry.name ?? entry.path+(entry.line?' · '+entry.line:'')))),
+									page.nextOffset!=null && button(label('继续查看','Show more'),more,false,'down'),
+									!entries.length && h('small',null,editing.matches?label('没有匹配结果','No matches'):label('空目录','Empty directory'))),
+								h('section',{className:'at-remote-editor'},
+									!file ? h('div',{className:'at-pr-info'},h('strong',null,label('选择文件或新建文件','Choose a file or create one')),h(MessageBody,{t,text:task.body || task.title})) :
+									h(React.Fragment,null,
+										h('div',{className:'at-collab-title'},
+											fresh?inputControl({value:file.path,placeholder:hint,disabled:busy,'aria-label':label('文件路径','File path'),onChange:e=>edit({path:e.target.value})}):
+												h('code',{className:'at-collab-copy'},file.path),
+											h('div',{className:'at-collab-actions'},!fresh && button(label('重新读取','Reload file'),()=>open(file.path),false,'sync','at-icon-action'),
+												undo && button(label('撤销本次保存','Undo this save'),undoSave,!canUndo,'undo'),
+												button(t('save'),save,!!partial || !dirty || !file.path.trim() || file.path.endsWith('/'),'check','at-collab-primary'))),
+										conflict && h('div',{className:'at-collab-actions'},
+											!upstream || upstream.nextOffset!=null ? button(upstream?label('继续读取上游','Read more upstream'):label('对照上游','Compare upstream'),compare,false,'layers') :
+												button(label('已核对，采用当前文件','Use reviewed file'),confirm,!!(dirty||partial||upstream.truncated||!unresolved.includes(file.path)),'check'),
+											h('small',null,label('核对后修改并保存，再确认采用当前内容。','Compare, save edits and confirm the resolution.'))),
+										upstream && h('pre',{tabIndex:0},upstream.content),
+										areaControl({value:file.text,'aria-label':label('文件内容','File content'),disabled:busy,readOnly:!!partial,spellCheck:false,onChange:e=>edit({text:e.target.value})}),
+										partial && h('div',{className:'at-collab-actions'},h('small',null,label('部分内容只读，读完后才能编辑。','Read the entire file to edit it.')),
+											file.nextOffset!=null && button(hasMore,readMore,false,'down')))))));
+			};
 			const row = (item, remote) => {
 				const job = peer?.jobs?.find(entry=>entry.taskId===item.id && entry.attemptId===item.attemptId);
 				const parentIssue = (remote ? peer?.issues : info?.issues)?.find(entry=>entry.id===item.parentId);
 				const mine = remote && !!item.assigneeId && item.assigneeId===peer?.memberId;
+				const files=remote && remoteFiles(item,job);
+				const claim=()=>run(()=>files && job?openFiles(item,job.projectId):receiveClaim(call('peer.claim',{taskId:item.id})),false);
 				const claimable = remote && !unreachable && (item.status==='pending' && !item.assigneeId || item.status==='in_progress' && mine);
 				const pr = item.pr;
 				const heading = '#'+item.number+' '+item.title;
@@ -4548,26 +4768,35 @@ window.__ModuleLoader__.load({
 					text,item.scope?.length ? h('div',{className:'at-collab-actions'},item.scope.map(path=>h('code',{key:path,className:'at-path'},highlight(path)))):null);
 				return h('article',{key:item.id,className:'at-collab-issue','data-issue':item.number},
 					h('div',{className:'at-collab-head'},h('strong',null,highlight(heading)),
-						claimable && button(job?label('继续团队任务','Continue team task'):label('领取并交给本机团队','Claim for local team'),
-							()=>item.remote && !job?.ready?inspectNative(item,'claim'):run(async()=>{const result=await call('peer.claim',{taskId:item.id}); await onProject(result.projectId);},false),
-							false,'users','at-collab-accent',undefined,job?label('继续','Resume'):label('领取','Claim')),
+						claimable && button(files?(job?label('打开任务文件','Open task files'):label('领取并打开文件','Claim and open files')) :
+								job?label('继续团队任务','Continue team task'):label('领取并交给本机团队','Claim for local team'),
+							()=>item.remote && !job?.ready?inspectNative(item,'claim'):
+								!job?.ready && !files && !item.remote && item.type!=='report'?prepareLegacy(claim):claim(),
+							false,files?'folder':'users','at-collab-accent',undefined,job?(files?label('文件','Files'):label('继续','Resume')):label('领取','Claim')),
 						button(label('讨论与记录','Discussion and history'),()=>remote?showDiscussion(item):onTask(item.id),false,'chat','at-icon-action'),
 						!item.parentId && button(label('添加子问题','Add sub-issue'),e=>{setParent(item); e.currentTarget.closest('.at-collab').querySelector('textarea')?.focus();},false,'plus','at-icon-action'),
 						(!item.native && !job?.pendingNative || !remote && item.native?.state==='closed') && (!remote || mine) && item.status==='in_progress' &&
 							button(label('退回待领','Return for claim'),()=>run(()=>call(remote?'peer.return':'return',{taskId:item.id})),false,'undo','at-icon-action')),
-					list || name ? h('div',{className:'at-collab-actions at-issue-meta'},
+					list || name || mine && job ? h('div',{className:'at-collab-actions at-issue-meta'},
 						list && h(Tag,{tone:item.status==='done'?'success':'neutral'},issueStatus[item.status]),
 						name && h('span',{className:'at-issue-owner'},h(Avatar,{name,size:18}),h('span',null,highlight(name))),
 						list && item.updatedAt && h('time',{title:new Date(item.updatedAt).toLocaleString()},new Date(item.updatedAt).toLocaleString(undefined,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})),
-						mine && job && !item.remote && !item.needsUpdate && item.status==='in_progress' &&
+						mine && job && files && item.status==='in_progress' && button(label('交给本机团队','Start with local team'),()=>run(async()=>{
+							const result=await call('peer.team',{taskId:item.id,localProjectId:job.projectId});
+							await onProject(result.projectId);
+						},false),unreachable,'users','',label('仅在宿主能限制工具权限时启动，文件保留在中枢。','Requires restricted tools. Files stay on the hub.')),
+						mine && job && !files && !item.remote && !item.needsUpdate && item.status==='in_progress' &&
 							button(item.type==='report'?label('交付报告','Submit report'):label('交付 PR','Submit PR'),()=>run(()=>call('peer.submit',{taskId:item.id})),false,'flow')) : null,
 					item.type==='report' && h('div',{className:'at-collab-actions'},
 						h(Tag,{tone:'neutral'},label('纯调研','Research')),
 						item.report && button(label('查看报告','View report'),()=>showDiff(item,remote),false,'file','at-collab-accent')),
 					item.needsUpdate && h('div',{className:'at-collab-actions'},
-						h(Tag,{tone:'neutral'},label('需同步上游','Update required')),
+						h(Tag,{tone:'neutral'},files && item.status==='in_progress'?label('上游已更新','Upstream changed'):label('需同步上游','Update required')),
 						h('code',{title:item.upstream},item.base.slice(0,7)+' → '+item.upstream.slice(0,7)),
-						mine && job && button(label('同步并复验','Update and recheck'),()=>run(()=>call('peer.sync',{taskId:item.id})),false,'sync')),
+						mine && job && (!files || item.status==='pending_acceptance') && button(label('同步并复验','Update and recheck'),()=>run(async()=>{
+							try { await call('peer.sync',{taskId:item.id,...(files?{localProjectId:job.projectId}:{})}); }
+							catch(error){if(files && error.status===409) await reload();throw error;}
+						}),unreachable,'sync')),
 					mine && job?.syncError && h('small',{className:'at-pr-error',role:'status'},job.syncError),
 					item.reviewNote && item.status==='in_progress' && h('small',{role:'status'},label('待修改 · ','Changes requested · ')+item.reviewNote),
 					(list || item.body?.length>160) && !match ? (text || item.scope?.length || parentIssue || item.direct ?
@@ -4807,7 +5036,7 @@ window.__ModuleLoader__.load({
 					h('small',null,preview.init.count+label(' 个文件 · 样例 ',' files · Sample ')+preview.init.sample.join(' · ')),
 					button(label('确认建仓并开启','Create and host'),()=>openCenter(preview),!preview.init.count,'folderPlus','at-collab-accent'))
 				:h(React.Fragment,null,
-					h('small',null,preview.date+' · '+label('批准设备可读取所选版本的完整文件树。','Approved devices can read the entire selected version.')+
+					h('small',null,preview.date+' · '+label('参与者可按需读取所选版本的文件，修改保存在独立任务分支，评审合入后生效。','Contributors can read files on demand. Edits stay on task branches until reviewed and merged.')+
 						(preview.changes?label(' 工作目录有 '+preview.changes+' 项变更，默认留在本机。',' Local changes stay on this device.') : '')),
 					h('div',{className:'at-collab-actions'},
 						button(label('使用上次提交','Use last commit')+' · '+shortId(preview.head),()=>openCenter({head:preview.head}),false,'check','at-collab-accent'),
@@ -4821,6 +5050,22 @@ window.__ModuleLoader__.load({
 					preview.remote && button(label('确认通过原仓库交付','Use native pull requests')+' · '+preview.remote.branch+' @ '+shortId(preview.remote.base),()=>openCenter(preview),false,'flow','at-collab-accent')),
 				button(label('取消','Cancel'),()=>setPreview(null)));
 			const workspace=peer?.workspace;
+			const remoteWorkspace=hosted?!info?.remote && (info?.workspaceMode ?? center?.workspaceMode)==='remote':
+				!peer?.remote && peer?.workspaceMode==='remote';
+			const canUpgrade=hosted && center?.projectId===projectId && !info.remote && !remoteWorkspace && !center.url && !center.publicUrl;
+			const pendingUpgrade=canUpgrade && info.issues.some(item=>['in_progress','pending_acceptance'].includes(item.status));
+			const upgradeLabel=label('切换至远程工作区','Switch to remote workspace');
+			const upgrade=async()=>{
+				const before=revision.current;
+				const confirmed=await askConfirm(upgradeLabel,label(
+					'已授权设备和协作记录保留。切换后，参与者直接访问中枢任务分支，旧客户端无法再下载完整基线，请先通知同事更新插件。网络入口仍保持关闭。',
+					'Approvals and history are kept. Participants will edit hub branches directly. Ask colleagues to update before switching. Older clients cannot download a snapshot. Network access stays off.'));
+				if(confirmed && before===revision.current) await run(()=>call('upgrade-workspace',{confirmed:true}));
+			};
+			const propose=()=>run(async()=>{
+				await receiveClaim(call('peer.propose',{title:issueText[0].slice(0,200),body:draft.trim()}));
+				if(remoteWorkspace)setDraft('');
+			},false);
 			const phases={starting:label('正在核对授权','Checking access'),downloading:label('正在获取基线','Downloading'),
 				verifying:label('核对文件树','Verifying'),cached:label('复用已校验版本','Cached'),uploading:label('上传差量','Uploading changes')};
 			const destination=hosted?label('本机枢纽','Local hub'):peer?.name || peer?.address;
@@ -4854,7 +5099,7 @@ window.__ModuleLoader__.load({
 						h('div',{className:'at-collab-actions'},
 							button(t('refresh'),()=>run(reload,false),false,'sync','at-icon-action'),
 							hosted && button(label('邀请同事','Invite'),()=>panel==='invite'?setPanel(''):invite?setPanel('invite'):issueInvite(),!local&&!internet,'userPlus','at-collab-accent'))),
-				notice && !detail ? h('div',{role:'status',className:'at-banner'},notice) : null,
+				notice && !detail && !editing ? h('div',{role:'status',className:'at-banner'},notice) : null,
 				hosted && !!info?.local?.length && h('details',{className:'at-collab-panel'},
 					h('summary',null,label('本机任务 · 移交与复验','Local tasks · Hand off and verify')+' · '+info.local.length),
 					h('small',null,label('只共享展开后列出的内容。移交后本机停止派发该卡，合入后回到原单复验。','Only the details below will be shared. The original task stays here for verification.')),
@@ -4871,12 +5116,20 @@ window.__ModuleLoader__.load({
 					transfer.total>0 && h('progress',{max:transfer.total,value:transfer.received ?? 0}),
 					transfer.total>0 && h('small',null,[transfer.received ?? 0,transfer.total].map(n=>(n/1048576).toFixed(2)).join(' / ')+' MiB'),
 					transfer.cancellable && h('button',{type:'button',className:'at-btn',onClick:()=>call('peer.cancel').catch(e=>setNotice(e.message))},label('停止准备','Stop'))),
-				!hosted && ready && !peer.remote && h('div',{className:'at-collab-actions'},
+				canUpgrade && h('div',{className:'at-collab-actions'},
+					button(upgradeLabel,upgrade,pendingUpgrade || unreachable,'folder','at-collab-accent'),
+					h('small',null,pendingUpgrade?label('请先完成或退回已领取的任务，处理待评审和待合入的 PR。','Finish or release active tasks and resolve pending PRs first.'):
+						label('按需读写，参与者无需下载完整仓库。','Read and write files without downloading a full snapshot.'))),
+				ready && remoteWorkspace && h('div',{className:'at-collab-actions'},
+					h('strong',null,withIco('folder',label('远程工作区','Remote workspace'))),
+					h('small',null,hosted?label('参与者按需读取本机仓库，修改经 PR 评审后合入。','Contributors read files on demand. Review PRs before merging.'):
+						label('无需下载仓库。领取后可直接编辑中枢任务分支，提交 PR。','No clone required. Claim an issue to edit its hub branch and submit a PR.'))),
+				!hosted && ready && !peer.remote && !remoteWorkspace && h('div',{className:'at-collab-actions'},
 					h('strong',null,label('本机工作区','Local workspace')),
 					h('small',null,workspace ? shortId(workspace.head)+(workspace.head===peer.head ? label(' · 已就绪',' · Ready'):label(' · 上游已更新',' · Update available'))
-						:label('领取时自动准备，仅取一版','One version, prepared on claim')),
-					workspace?.head!==peer.head && button(workspace?label('准备新版','Update'):label('提前初始化','Initialize'),()=>run(()=>call('peer.initialize')),unreachable,'folderPlus'),
-					workspace && button(label('重置基线','Reset baseline'),()=>run(()=>call('peer.reset')),unreachable,'sync','',label('重新下载，不覆盖已开工目录','Refresh cache without overwriting active work')),
+						:label('旧版中枢 · 领取前需要下载一版完整文件','Legacy hub · A complete snapshot is required before claiming')),
+					workspace?.head!==peer.head && button(workspace?label('准备新版','Update'):label('提前初始化','Initialize'),()=>prepareLegacy(()=>run(()=>call('peer.initialize'))),unreachable,'folderPlus'),
+					workspace && button(label('重置基线','Reset baseline'),()=>prepareLegacy(()=>run(()=>call('peer.reset')),true),unreachable,'sync','',label('重新下载，不覆盖已开工目录','Refresh cache without overwriting active work')),
 					workspace && button(peer.previous?label('撤销重置','Restore previous'):label('撤销初始化','Undo initialization'),()=>run(()=>call('peer.undo')),false,'undo')),
 				hosted ? h(React.Fragment,null,
 					panel==='lan' ? h('div',{className:'at-collab-panel at-network-line'},
@@ -4948,11 +5201,9 @@ window.__ModuleLoader__.load({
 							button(reportOnly?label('纯调研 · 只交报告','Report only'):label('代码任务','Code task'),()=>{setReportOnly(!reportOnly);setPanel('');},
 								false,reportOnly?'file':'flow',reportOnly?'at-collab-accent':'',label('切换代码与纯调研。调研只交正文和依据，不改仓库。','Switch between code changes and a report with evidence.')),
 							!reportOnly && toolbar('scope','folder',label('限制修改范围','Limit changed paths')+(scopeDraft.trim()?' ✓':''),!scopeDraft.trim()),
-							!reportOnly && !hosted && !peer?.remote && button(label('交给本机团队','Start with local team'),()=>run(async()=>{
-								const result=await call('peer.propose',{title:issueText[0].slice(0,200),body:draft.trim()});
-								await onProject(result.projectId);
-							},false),!draft.trim()||!!parent||!!scopeDraft.trim()||unreachable,'users','at-icon-action',
-								label('主动提出改进并由本机团队领取','Propose and claim for this team')),
+							!reportOnly && !hosted && !peer?.remote && button(remoteWorkspace?label('发布并领取','Publish and claim'):label('交给本机团队','Start with local team'),
+								()=>remoteWorkspace?propose():prepareLegacy(propose),!draft.trim()||!!parent||!!scopeDraft.trim()||unreachable,remoteWorkspace?'folder':'users','at-icon-action',
+								remoteWorkspace?label('主动提出并领取，打开任务文件','Propose, claim and open files'):label('主动提出改进并由本机团队领取','Propose and claim for this team')),
 							h('button',{type:'submit',className:'at-btn at-collab-primary',title:label('发布问题（Ctrl / ⌘ + Enter）','Publish issue (Ctrl / ⌘ + Enter)'),disabled:busy||!draft.trim()||!hosted && (unreachable||!peer?.centerId)},
 								withIco('plus',publishing?label('发布中…','Publishing…'):hosted?label('发布问题','Publish issue'):label('发给枢纽','Send to hub')))),
 						!reportOnly && panel==='scope' ? areaControl({value:scopeDraft,rows:2,onChange:e=>setScopeDraft(e.target.value),
@@ -4963,7 +5214,7 @@ window.__ModuleLoader__.load({
 							field(version,setVersion,'v1.0.0'),button(label('创建版本标签','Create tag'),()=>run(async()=>{
 								const published=await call('release',{name:version,commit:info.head}); setNotice(`${published.name} · ${published.commit.slice(0,12)}`); setVersion('');
 							},false),!version.trim()))) : null,
-				detail?.entries ? discussionDialog(detail) : detail ? reviewDialog() : null);
+				editing ? remoteDialog() : detail?.entries ? discussionDialog(detail) : detail ? reviewDialog() : null);
 		}
 
 		function FlowEditor({ t, project, agents, options, active, onPlan, onClose, sourceTask = null, initialText = '' }) {

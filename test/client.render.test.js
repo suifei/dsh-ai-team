@@ -1859,7 +1859,13 @@ async function collaborationView(collaboration,browser={},options={}) {
 	};
 	byClass(render(),'at-navrow').find(node=>node.props['data-nav']==='collaboration').props.onClick();
 	await settle();
-	return {pane,settle,button,click,commands,data,render,find,select,update};
+	const baseline=async(answer='确定')=>{
+		const dialog=find(render(),'WorkbenchDialog');
+		assert.match(JSON.stringify(dialog),/旧版中枢.*全部文件/);
+		byType(dialog,'button').find(node=>node.children.includes(answer)).props.onClick();
+		await settle();
+	};
+	return {pane,settle,button,click,commands,data,render,find,select,update,baseline};
 }
 
 test('天网无会话也能申请加入，旧项目和全局授权须显式转到独立工作区，切回参与项目仍直达天网',async()=>{
@@ -2063,7 +2069,7 @@ test('天网 HTTP 401 回读本机授权，代理拦截保留退出入口，确�
 	const connection={connected:true,centerId:'hub',id:'dev',approved:true,address:'http://127.0.0.1:1234',name:'配送'};
 	let reachable=false,expired=false;
 	const actions=[];
-	const {pane,button,click}=await collaborationView(input=>{
+	const {pane,button,click,baseline}=await collaborationView(input=>{
 		actions.push(input.action);
 		if(input.action==='info')return {addresses:[]};
 		if(input.action==='peer.connection')return expired?{connected:false,reason:'expired',centerId:'hub'}:connection;
@@ -2082,6 +2088,7 @@ test('天网 HTTP 401 回读本机授权，代理拦截保留退出入口，确�
 	reachable=true;
 	await click('刷新');
 	await click('提前初始化');
+	await baseline();
 	assert.deepEqual(actions.slice(-2),['peer.initialize','peer.connection']);
 	assert.match(JSON.stringify(pane()),/授权已过期/);
 	assert.equal(button('退出协作'),undefined);
@@ -2158,7 +2165,7 @@ test('天网参与者可提前初始化、停止准备、重置与撤销，已�
 	const participant={...connection,approved:true,issues:[issue],memberId:'owner',head:'1'.repeat(40),
 		jobs:[{taskId:issue.id,attemptId:issue.attemptId,projectId:'demo',ready:true}]};
 	let block=true,finish;
-	const {pane,button,click,commands,settle}=await collaborationView(async input=>{
+	const {pane,button,click,commands,settle,baseline}=await collaborationView(async input=>{
 		const {action}=input;
 		if(action==='info') return {hosted:false,issues:[],addresses:[]};
 		if(action==='peer.connection') return connection;
@@ -2175,6 +2182,10 @@ test('天网参与者可提前初始化、停止准备、重置与撤销，已�
 	assert.ok(button('继续团队任务'));
 	assert.equal(sent.length,0);
 	await click('提前初始化');
+	await baseline('取消');
+	assert.equal(sent.length,0);
+	await click('提前初始化');
+	await baseline();
 	await timers.get(350)();
 	await settle();
 	const stop=byType(pane(),'button').find(node=>node.children.includes('停止准备'));
@@ -2184,11 +2195,13 @@ test('天网参与者可提前初始化、停止准备、重置与撤销，已�
 	stop.props.onClick();await settle();
 	assert.ok(button('提前初始化'));
 	await click('提前初始化');
+	await baseline();
 	assert.match(JSON.stringify(pane()),/1111111111 · 已就绪/);
 	participant.head='2'.repeat(40);
 	await click('刷新');
 	assert.ok(button('准备新版'));
 	await click('重置基线');
+	await baseline();
 	assert.match(JSON.stringify(pane()),/2222222222 · 已就绪/);
 	await click('撤销重置');
 	assert.match(JSON.stringify(pane()),/1111111111 · 上游已更新/);
@@ -2198,6 +2211,329 @@ test('天网参与者可提前初始化、停止准备、重置与撤销，已�
 	assert.equal(commands.length,0);
 	assert.deepEqual(sent.map(s=>s.action),['peer.initialize','peer.progress','peer.cancel','peer.initialize','peer.reset','peer.undo','peer.undo']);
 	assert.ok(sent.every(s=>s.centerId===connection.centerId && s.projectId==='prj_t'));
+});
+
+test('天网远程任务从领取到交付只访问任务分支，未读完不能覆盖，保存重试复用操作号',async()=>{
+	const actions=[],head='a'.repeat(40),updated='b'.repeat(40),next='c'.repeat(40);
+	const connection={centerId:'center',address:'https://hub.invalid',connected:true,approved:true,id:'device'};
+	const issue={id:'wiki',number:4,title:'补充术语表',status:'pending',workspaceMode:'remote'};
+	const job={projectId:'prj_peer_wiki',taskId:issue.id,attemptId:'attempt',workspaceMode:'remote',ready:true};
+	let current=head,saved=false;
+	const {pane,button,click,settle,update,commands}=await collaborationView(input=>{
+		const {action,input:request}=input;
+		if(action==='info') return {hosted:false,issues:[],addresses:[]};
+		if(action==='peer.connection') return connection;
+		if(action==='peer.status')return structuredClone({...connection,memberId:'me',issues:[issue],head,workspaceMode:'remote',jobs:issue.attemptId?[job]:[]});
+		actions.push(input);
+		if(action==='peer.claim'){
+			Object.assign(issue,{assigneeId:'me',attemptId:job.attemptId,status:'in_progress'});
+			return {projectId:job.projectId,issue};
+		}
+		if(action==='peer.read'){
+			if(request.op==='list')return {head:current,entries:request.path===''?[{type:'directory',name:'docs',path:'docs'}]:
+				[{type:'file',name:'words.md',path:'docs/words.md'}]};
+			if(request.op==='read')return {head,version:'v1',content:request.offset?'语表':'术',nextOffset:request.offset?null:3};
+			if(request.op==='diff')return {head:current,files:['docs/words.md','docs/links.md'],diff:'+ 补充说明'};
+		}
+		if(action==='peer.write'){
+			if(!saved){saved=true;throw new Error('连接中断，保留编辑');}
+			current=request.version===null?next:updated;
+			return {head:current,version:'v2'};
+		}
+		if(action==='peer.submit'){issue.status='pending_acceptance';return {issue};}
+		throw new Error('意外操作 '+action);
+	});
+	const dialog=()=>byClass(pane(),'at-remote-files')[0];
+	const select=async name=>{
+		const node=byType(dialog(),'button').find(b=>b.props.title===name);
+		assert.ok(node,name);node.props.onClick();await settle();
+	};
+	const field=(name,type='textarea')=>byType(dialog(),type).find(el=>el.props['aria-label']===name).props;
+	assert.match(JSON.stringify(pane()),/无需下载仓库/);
+	assert.equal(button('提前初始化'),undefined);
+	assert.equal(actions.length,0);
+	await click('领取并打开文件');
+	assert.ok(dialog());
+	await select('docs');
+	await select('docs/words.md');
+	assert.ok(field('文件内容').readOnly);
+	assert.ok(button('保存').props.disabled);
+	await click('继续读取');
+	assert.equal(field('文件内容').value,'术语表');
+	assert.ok(!field('文件内容').readOnly);
+	assert.equal(actions.at(-1).input.offset,3);
+	assert.equal(actions.at(-1).input.head,head);
+	update(field('文件内容'),'术语表\n补充说明');
+	assert.ok(button('查看变更并交付').props.disabled);
+	await click('保存');
+	assert.match(JSON.stringify(dialog()),/连接中断，保留编辑/);
+	assert.equal(field('文件内容').value,'术语表\n补充说明');
+	await click('保存');
+	const [first,retry]=actions.filter(row=>row.action==='peer.write');
+	assert.ok(first.input.operationId);
+	assert.deepEqual(retry.input,{op:'write',path:'docs/words.md',version:'v1',head,content:'术语表\n补充说明',operationId:first.input.operationId});
+	await click('新建文件');
+	assert.equal(field('文件路径','input').value,'docs/');
+	update(field('文件路径','input'),'docs/links.md');
+	update(field('文件内容'),'链接');
+	await click('保存');
+	const create=actions.filter(row=>row.action==='peer.write').at(-1).input;
+	assert.equal(create.head,updated);
+	assert.equal(create.version,null);
+	assert.notEqual(create.operationId,first.input.operationId);
+	await click('查看变更并交付');
+	assert.match(JSON.stringify(dialog()),/补充说明/);
+	assert.ok(button('提交 PR').props.disabled);
+	update(field('交付说明','input'),'补充术语和链接');
+	update(field('验证记录'),'逐项核对两个文件');
+	await click('提交 PR');
+	assert.equal(actions.at(-1).action,'peer.submit');
+	assert.equal(actions.at(-1).head,next);
+	assert.equal(actions.at(-1).summary,'补充术语和链接');
+	assert.equal(actions.at(-1).verification,'逐项核对两个文件');
+	assert.equal(dialog(),undefined);
+	assert.equal(button('打开任务文件'),undefined);
+	assert.ok(actions.every(action=>action.centerId===connection.centerId && action.taskId===issue.id &&
+		(action.action==='peer.claim'||action.localProjectId===job.projectId)));
+	assert.equal(commands.length,0);
+});
+
+test('天网上游冲突须读过新版并确认每个文件版本，不能夹带旧版本确认',async()=>{
+	const connection={centerId:'hub',connected:true,approved:true,id:'device',address:'https://hub.invalid'};
+	const issue={id:'task',attemptId:'a1',number:5,status:'in_progress',assigneeId:'me',title:'确定版本',workspaceMode:'remote'};
+	const job={taskId:issue.id,attemptId:issue.attemptId,projectId:'local',workspaceMode:'remote',ready:true};
+	const head='1'.repeat(40),upstream='2'.repeat(40),sent=[];
+	const {pane,click,button,update}=await collaborationView(input=>{
+		if(input.action==='info')return {hosted:false,issues:[],addresses:[]};
+		if(input.action==='peer.connection')return connection;
+		if(input.action==='peer.status')return structuredClone({...connection,issues:[issue],memberId:'me',jobs:[job],workspaceMode:'remote'});
+		sent.push(input);
+		if(input.action==='peer.read'){
+			const {op,path,source}=input.input;
+			if(op==='list')return {head,entries:[]};
+			if(op==='diff')return {head,files:['a.md','b.md'],diff:'+ 决定'};
+			if(op==='read')return {head:source?upstream:head,content:source?'新版':'本次',version:(source?'v2':'v1')+path,nextOffset:null};
+		}
+		if(input.action==='peer.submit'){
+			if(!input.resolveBase){
+				Object.assign(job,{conflicts:['a.md','b.md'],conflictBase:upstream});
+				throw Object.assign(new Error('上游有冲突'),{status:409});
+			}
+			issue.status='pending_acceptance';
+			return {issue};
+		}
+		throw new Error('意外操作 '+input.action);
+	});
+	await click('打开任务文件');
+	await click('查看变更并交付');
+	for(const [kind,name] of [['input','交付说明'],['textarea','验证记录']]){
+		update(byType(pane(),kind).find(node=>node.props['aria-label']===name).props,name);
+	}
+	await click('提交 PR');
+	assert.match(JSON.stringify(pane()),/上游有冲突/);
+	for(const path of ['a.md','b.md']){
+		await click(path);
+		assert.equal(button('已核对，采用当前文件'),undefined);
+		await click('对照上游');
+		assert.equal(sent.at(-1).input.head,upstream);
+		assert.equal(sent.at(-1).input.source,'upstream');
+		assert.equal(sent.at(-1).input.path,path);
+		await click('已核对，采用当前文件');
+		if(path==='a.md'){
+			await click('查看变更并交付');
+			assert.ok(button('提交 PR').props.disabled);
+			await click('返回编辑');
+		}
+	}
+	await click('查看变更并交付');
+	await click('提交 PR');
+	assert.equal(sent.at(-1).resolveBase,upstream);
+	assert.deepEqual(sent.at(-1).resolutions,[{path:'a.md',version:'v1a.md'},{path:'b.md',version:'v1b.md'}]);
+});
+
+test('天网远程大目录和搜索按版本翻页，含中文的大文件通过分块保存',async()=>{
+	const {createHash}=await import('node:crypto');
+	const hash=bytes=>createHash('sha256').update(bytes).digest();
+	const text='雨'.repeat(400_000);
+	const connection={centerId:'hub',connected:true,approved:true,id:'device',address:'https://hub.invalid'};
+	const issue={id:'task',attemptId:'a1',number:5,status:'in_progress',assigneeId:'me',title:'补充附件',workspaceMode:'remote'};
+	const job={taskId:issue.id,attemptId:issue.attemptId,projectId:'local',workspaceMode:'remote',ready:true};
+	const head='1'.repeat(40),calls=[],blocks=[];
+	const {pane,click,button,update}=await collaborationView(input=>{
+		if(input.action==='info')return {hosted:false,issues:[],addresses:[]};
+		if(input.action==='peer.connection')return connection;
+		if(input.action==='peer.status')return {...connection,issues:[issue],memberId:'me',jobs:[job],workspaceMode:'remote'};
+		const value=input.input;
+		calls.push(value);
+		if(value.op==='list')return {head,entries:[{name:'a.md',path:'a.md',type:'file'}],nextOffset:value.offset?null:1};
+		if(value.op==='search')return {head,matches:[{path:'a.md',line:value.offset?2:1}],nextOffset:value.offset?null:1};
+		if(value.op==='write'){
+			const part=Buffer.from(value.content,'base64');
+			blocks.push(part);
+			const nextOffset=value.offset+part.length;
+			return nextOffset<value.size?{pending:true,nextOffset}:{version:'new',head:'2'.repeat(40)};
+		}
+		throw new Error('不支持的操作');
+	},{TextEncoder,btoa,crypto:{subtle:{digest:async(algorithm,bytes)=>hash(bytes)}}});
+	await click('打开任务文件');
+	await click('继续查看');
+	assert.deepEqual(calls.at(-1),{path:'',offset:1,head,op:'list'});
+	assert.equal(button('继续查看'),undefined);
+	const field=(kind,name)=>byType(pane(),kind).find(node=>node.props['aria-label']===name).props;
+	update(field('input','搜索文件内容'),'示例');
+	await click('搜索');
+	await click('继续查看');
+	assert.deepEqual(calls.at(-1),{path:'',offset:1,head,op:'search',query:'示例'});
+	await click('新建文件');
+	update(field('input','文件路径'),'b.md');
+	update(field('textarea','文件内容'),text);
+	await click('保存');
+	assert.equal(blocks.length,2);
+	assert.equal(Buffer.concat(blocks).toString(),text);
+	const writes=calls.filter(row=>row.op==='write');
+	assert.equal(writes.at(-1).sha256,hash(text).toString('hex'));
+	assert.equal(writes.at(-1).operationId,writes.at(-2).operationId);
+	assert.ok(writes.every(row=>JSON.stringify(row).length<2*1024*1024));
+	assert.ok(button('保存').props.disabled);
+});
+
+test('天网远程工作区仅在人主动选择后调用受限团队，授权撤回时清空文件编辑器',async()=>{
+	const connection={centerId:'hub',connected:true,approved:true,id:'device',address:'https://hub.invalid'};
+	const issue={id:'task',attemptId:'a1',number:5,status:'in_progress',assigneeId:'me',title:'写说明',workspaceMode:'remote'};
+	const job={taskId:issue.id,attemptId:issue.attemptId,projectId:'local',workspaceMode:'remote',ready:true};
+	const calls=[];
+	let revoked=false,poll;
+	const {pane,button,click,update,settle,commands}=await collaborationView(input=>{
+		if(input.action==='info')return {hosted:false,issues:[],addresses:[]};
+		if(input.action==='peer.connection')return connection;
+		if(input.action==='peer.status')return revoked?{connected:false,reason:'revoked'}:
+			{...connection,issues:[issue],memberId:'me',jobs:[job],workspaceMode:'remote'};
+		calls.push(input);
+		if(input.action==='peer.team')throw Object.assign(new Error('无法启动受限团队，请直接打开远程文件'),{status:409});
+		if(input.action==='peer.read')return {head:'h1',entries:[]};
+		throw new Error('不应调用 '+input.action);
+	},{setInterval(fn,delay){if(delay===30000)poll=fn;return 1;}});
+	assert.equal(calls.length,0);
+	await click('交给本机团队');
+	assert.deepEqual(calls.map(row=>[row.action,row.centerId,row.localProjectId,row.taskId]),[['peer.team','hub','local','task']]);
+	assert.match(JSON.stringify(pane()),/无法启动受限团队/);
+	assert.equal(commands.length,0);
+	await click('打开任务文件');
+	await click('新建文件');
+	update(byType(pane(),'textarea').find(el=>el.props['aria-label']==='文件内容').props,'临时说明');
+	assert.match(JSON.stringify(pane()),/临时说明/);
+	revoked=true;await poll();await settle();
+	assert.doesNotMatch(JSON.stringify(pane()),/临时说明|写说明/);
+	assert.equal(button('保存'),undefined);
+	assert.match(JSON.stringify(pane()),/枢纽已移除本机/);
+});
+
+test('天网撤销只针对本次保存，草稿、上游、交单或认领变化后不再可用',async()=>{
+	const connection={centerId:'hub',connected:true,approved:true,id:'device',address:'https://hub.invalid'};
+	const issue={id:'task',attemptId:'a1',revision:1,number:5,status:'in_progress',assigneeId:'me',title:'写说明',workspaceMode:'remote',upstream:'1'.repeat(40)};
+	const job={taskId:issue.id,attemptId:issue.attemptId,projectId:'local',workspaceMode:'remote',ready:true};
+	const sent=[];
+	let head=issue.upstream,poll;
+	const {pane,click,button,update,settle}=await collaborationView(({action,input,...target})=>{
+		if(action==='info')return {hosted:false,issues:[],addresses:[]};
+		if(action==='peer.connection')return connection;
+		if(action==='peer.status')return structuredClone({...connection,issues:[issue],memberId:'me',jobs:[job],workspaceMode:'remote'});
+		if(action==='peer.read')return {head,entries:[]};
+		if(action==='peer.write'){
+			sent.push({...target,...input});
+			head=String(sent.length+1).repeat(40);
+			return {head,version:'file-v1',operationId:input.operationId};
+		}
+		throw new Error('不应调用 '+action);
+	},{setInterval(fn,delay){if(delay===30000)poll=fn;return 1;}});
+	const save=async()=>{
+		await click('新建文件');
+		update(byType(pane(),'input').find(e=>e.props['aria-label']==='文件路径').props,'note.md');
+		update(byType(pane(),'textarea').find(e=>e.props['aria-label']==='文件内容').props,'保存说明');
+		await click('保存');
+		assert.ok(!button('撤销本次保存').props.disabled);
+	};
+	await click('打开任务文件');
+	await save();
+	const expected=head;
+	await click('撤销本次保存');
+	assert.equal(sent[1].op,'undo');
+	assert.equal(sent[1].head,expected);
+	assert.equal(sent[1].upstream,issue.upstream);
+	assert.equal(sent[1].revision,issue.revision);
+	assert.equal(sent[1].undoOperationId,sent[0].operationId);
+	assert.notEqual(sent[1].operationId,sent[0].operationId);
+	assert.equal(sent[1].localProjectId,job.projectId);
+	assert.equal(sent[1].taskId,issue.id);
+	assert.equal(button('撤销本次保存'),undefined);
+	await save();
+	issue.upstream='9'.repeat(40);await poll();await settle();
+	assert.ok(button('撤销本次保存').props.disabled);
+	issue.status='pending_acceptance';issue.revision++;await poll();await settle();
+	assert.equal(button('撤销本次保存'),undefined);
+	issue.attemptId=job.attemptId='a2';issue.status='in_progress';await poll();await settle();
+	await click('打开任务文件');
+	assert.equal(button('撤销本次保存'),undefined);
+	assert.equal(sent.length,3);
+});
+
+test('本地天网仅在旧中枢关闭两种入口并处理在途任务后可确认升级，原生仓库不显示升级动作',async()=>{
+	const center={projectId:'prj_t',devices:[],url:'http://127.0.0.1:1234'};
+	const status={hosted:true,addresses:['127.0.0.1'],issues:[],center};
+	const calls=[];
+	const {button,click,find,render,settle,pane}=await collaborationView(input=>{
+		if(input.action==='info')return structuredClone(status);
+		if(input.action==='peer.connection')return {connected:false};
+		calls.push(input);
+		if(input.action==='upgrade-workspace')center.workspaceMode='remote';
+		return {};
+	},{},{setup(data){data.collaboration=true;}});
+	const label='切换至远程工作区';
+	assert.equal(button(label),undefined);
+	center.url='';center.publicUrl='https://gateway.invalid';await click('刷新');
+	assert.equal(button(label),undefined);
+	center.publicUrl='';
+	for(const provider of ['gitlab','github']){
+		status.remote={provider};await click('刷新');assert.equal(button(label),undefined);
+	}
+	status.remote=null;
+	for(const stage of ['in_progress','pending_acceptance']){
+		status.issues=[{id:'i',title:'文档',number:7,status:stage}];
+		await click('刷新');
+		assert.ok(button(label).props.disabled);
+	}
+	status.issues=[];await click('刷新');
+	for(const answer of ['取消','确定']){
+		await click(label);
+		const dialog=find(render(),'WorkbenchDialog');
+		assert.match(JSON.stringify(dialog),/已授权设备.*旧客户端.*更新插件/);
+		assert.equal(calls.length,0);
+		byType(dialog,'button').find(node=>node.children.includes(answer)).props.onClick();
+		await settle();
+	}
+	assert.deepEqual(calls,[{action:'upgrade-workspace',projectId:'prj_t',confirmed:true}]);
+	assert.equal(button(label),undefined);
+	assert.match(JSON.stringify(pane()),/参与者按需读取本机仓库/);
+});
+
+test('连接旧天网首次领取整版基线需要确认，取消不发起下载和派发',async()=>{
+	const calls=[];
+	const connection={centerId:'hub',connected:true,approved:true,id:'device',address:'https://hub.invalid'};
+	const issue={id:'task',number:5,status:'pending',title:'补充附件'};
+	const {click,baseline,commands}=await collaborationView(input=>{
+		if(input.action==='info')return {hosted:false,issues:[],addresses:[]};
+		if(input.action==='peer.connection')return connection;
+		if(input.action==='peer.status')return {...connection,issues:[issue],memberId:'me',head:'old'};
+		calls.push(input.action);
+		throw new Error('操作未执行');
+	});
+	await click('领取并交给本机团队');
+	await baseline('取消');
+	assert.equal(calls.length,0);
+	assert.equal(commands.length,0);
+	await click('领取并交给本机团队');
+	await baseline();
+	assert.deepEqual(calls,['peer.claim']);
 });
 
 test('天网原生变更指向真实仓库，外发前让参与者确认，上游变动只提供同步',async()=>{
