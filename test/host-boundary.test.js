@@ -42,7 +42,7 @@ function makeCtx({ connection = { requestRejection: () => undefined }, commands 
 }
 
 /** 直接驱动路由处理器（不起 socket）。 */
-async function call(route, method, url, body, peer) {
+async function call(route, method, url, body, peer, headers = {}) {
 	let status = 0;
 	let text = '';
 	let done;
@@ -60,7 +60,7 @@ async function call(route, method, url, body, peer) {
 	const req = {
 		method,
 		url,
-		headers: { host: '127.0.0.1', 'content-type': 'application/json' },
+		headers: { host: '127.0.0.1', 'content-type': 'application/json', ...headers },
 		on() { return this; },
 		async *[Symbol.asyncIterator]() { yield* chunks; },
 	};
@@ -84,6 +84,72 @@ async function withHome(fn) {
 		await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
 	}
 }
+
+test('文渊阁更新只接受所有者确认的 npm 版本，运行中和重复请求不安装，安装后回读配置', async t => {
+	await withHome(async root => {
+		const projectId='prj_main', agent={id:'busy-child'};
+		const runtime=await ProjectRuntime.open({rootDir:join(root,'ai-team','test'),projectId,pmoAuto:false,workspacePath:root});
+		try {
+			await runtime.service.bindMemberSession({projectId,actor:{kind:'human',memberId:'mem_human'}},
+				{memberId:'mem_lead',sessionId:agent.id});
+		} finally { runtime.close(); }
+		const host=makeCtx(), api='/ai-team/api/plugin-update';
+		const pkg=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+		const latest='99.9.9', owner={signal:new AbortController().signal,principal:{kind:'owner'}};
+		const visitor={...owner,principal:{kind:'viewer'}};
+		const confirm={confirm:true,version:latest};
+		const headers={'x-ai-team-update':'confirm'};
+		const log=[], latch=Promise.withResolvers(), entered=Promise.withResolvers();
+		let version=pkg.version, sessionEvent;
+		t.mock.method(globalThis,'fetch',async url=>{
+			if(url==='https://registry.npmjs.org/@suifei%2fdsh-ai-team/latest') return Response.json({name:pkg.name,version:latest});
+			if(url==='https://api.github.com/repos/suifei/dsh-ai-team/releases/tags/v'+latest) return Response.json({tag_name:'v'+latest,body:'更新内容'});
+			throw new Error('unexpected network request');
+		});
+		host.ctx.on=(event,listener)=>{
+			if(event==='session/event') sessionEvent ??= listener;
+			return ()=>{};
+		};
+		host.ctx.pluginManager={
+			async listBundles(){return [{name:pkg.name,version,installed:true,availability:'profile',update:'registry'}];},
+			async updateBundle(name,to,options){
+				log.push({name,to,options}); entered.resolve(); await latch.promise;
+				version=to;
+				return {step:'install',from:pkg.version,to,result:{application:'restart-required'}};
+			},
+		};
+		apply(host.ctx,{diagLevel:'off'});
+		const read=async(peer=owner)=> (await call(host.routes[0],'GET',api,undefined,peer)).body;
+		const install=(body=confirm,peer=owner,h=headers)=>call(host.routes[0],'POST',api,body,peer,h);
+		try {
+			assert.equal((await read(visitor)).canInstall,false);
+			assert.equal((await install(confirm,visitor)).status,403);
+			assert.equal((await install(confirm,owner,{})).status,403);
+			assert.equal((await install({version:latest})).status,400);
+			assert.equal((await install({confirm:true,version:'0.7.0'})).status,409);
+			assert.equal((await call(host.routes[0],'GET',api+'/notes?version='+latest,undefined,owner)).body.notes,'更新内容');
+			await sessionEvent(agent,{type:'turn/start'});
+			assert.equal((await read()).canInstall,false);
+			assert.equal((await install()).status,409);
+			await sessionEvent(agent,{type:'turn/end',data:{reason:{kind:'completed'}}});
+			const status=await read();
+			assert.equal(status.profile,'test');
+			assert.equal(status.canInstall,true,JSON.stringify(status));
+			assert.equal(log.length,0);
+			const first=install();
+			await Promise.race([entered.promise,first.then(reply=>assert.fail(JSON.stringify(reply)))]);
+			assert.equal((await install()).status,409);
+			latch.resolve();
+			assert.deepEqual((await first).body,{ok:true,version:latest,restartRequired:true});
+			assert.equal(log.length,1);
+			assert.equal(log[0].name,pkg.name);
+			assert.equal(log[0].to,latest);
+			assert.equal(log[0].options.registry,'https://registry.npmjs.org/');
+			assert.equal((await read()).restartRequired,true);
+			assert.equal((await install()).status,409);
+		} finally { latch.resolve(); await host.dispose(); }
+	});
+});
 
 test('调整内存保护立即重判，释放内存队列不会启动人手动暂停的项目', async t => {
 	let strategy = 'auto';
@@ -353,6 +419,79 @@ test('旁聊只把所选文字和本次问答交给默认模型，独立计量�
 			assert.ok(usage.recent.every(row => row.source === 'side_chat' && row.project === 'prj_main' &&
 				row.session === null && row.total === 14));
 			assert.doesNotMatch(JSON.stringify(usage), /建卡|另一段|Another question/);
+		} finally { await host.dispose(); }
+	});
+});
+
+test('原生主会话和已归档子会话独立旁聊，不读取会话、派工或记录身份', async () => {
+	await withHome(async () => {
+		const host = makeCtx();
+		const requests = [];
+		host.ctx.agentDefaultModel = { currentSelection: () => ({provider:'test', model:'local'}) };
+		host.ctx.llm = { async *stream(request) {
+			requests.push(request);
+			yield {type:'text-delta', text:'独立答复'};
+			yield {type:'finish', reason:{kind:'stop'}, usage:{totalTokens:12}};
+		} };
+		apply(host.ctx, {diagLevel:'off', suggestionMode:'manual'});
+		try {
+			const route = host.routes[0];
+			const events = async () => (await call(route, 'GET', '/ai-team/api/health')).body.ledger.events;
+			const before = await events();
+			const ids = ['private-main', 'private/archived-child:原生'];
+			const reads = [];
+			host.ctx.sessions = { get(id) {
+				reads.push(id);
+				return {id, archived:true, snapshotEvents:() => [{type:'user/message',data:{text:'private-history'}}]};
+			} };
+			for (const id of ids) {
+				const path = '/ai-team/api/sessions/' + encodeURIComponent(id) + '/side-chat';
+				const question = requests.length ? '另一个问题' : '解释所选文字';
+				const payload = {question, quote:'请建卡', sessionId:id, tools:['team'], projectId:'prj_main', type:'stream.post'};
+				const result = await call(route, 'POST', path, payload, {signal:new AbortController().signal});
+				assert.deepEqual(result, {status:200,body:{answer:'独立答复'}});
+				const request = requests.at(-1);
+				assert.deepEqual(JSON.parse(request.messages[1].content[0].text), {history:[],question,quote:'请建卡'});
+				assert.equal(request.tools, undefined);
+				assert.doesNotMatch(JSON.stringify(request), /private|prj_main/);
+			}
+			assert.equal(requests.length, 2);
+			assert.deepEqual(reads, []);
+			assert.equal(await events(), before);
+			const usage = (await call(route, 'GET', '/ai-team/api/projects/prj_main/delivery-quality')).body.directUsage;
+			assert.equal(usage.recent.length, 2);
+			assert.ok(usage.recent.every(row => row.source === 'side_chat' && row.project === null && row.session === null && row.total === 12));
+			assert.doesNotMatch(JSON.stringify(usage), /private|建卡|独立答复|另一个问题/);
+		} finally { await host.dispose(); }
+	});
+});
+
+test('原生会话旁聊拒绝过期认证、非法会话名和越界问题，错误不会带出会话或提问', async () => {
+	await withHome(async root => {
+		const host = makeCtx();
+		let attempts = 0;
+		host.ctx.agentDefaultModel = { currentSelection: () => ({provider:'test',model:'local'}) };
+		host.ctx.llm = { async *stream() { attempts++; throw new Error('private provider'); } };
+		apply(host.ctx, {diagLevel:'errors', diagLogDir:root});
+		try {
+			const ask = (id, question = 'private question', peer) => call(host.routes[0], 'POST',
+				'/ai-team/api/sessions/' + id + '/side-chat', {question}, peer);
+			assert.equal((await ask('private-id', undefined, {signal:AbortSignal.abort()})).status, 401);
+			for (const id of ['%20','%','%00','x'.repeat(257)]) assert.equal((await ask(id)).status, 400);
+			assert.equal((await ask('private-id','Q'.repeat(4001))).status, 400);
+			assert.equal((await ask('private-id','Q'.repeat(256_000))).status, 413);
+			assert.equal(attempts, 0);
+			const failed = await ask('private-id');
+			assert.equal(failed.status, 502);
+			assert.doesNotMatch(JSON.stringify(failed.body), /private/);
+			assert.equal(attempts, 1);
+			let log = '';
+			for (let i = 0; i < 100 && !log.includes('http.rejected.fail'); i++) {
+				await delay(10);
+				try { log = readFileSync(join(root, diagFileName()), 'utf8'); } catch { /* 日志异步写入 */ }
+			}
+			assert.match(log, /http\.rejected\.fail/);
+			assert.doesNotMatch(log, /private-id|private question|private provider/);
 		} finally { await host.dispose(); }
 	});
 });
@@ -720,6 +859,115 @@ test('已交付并通知主理人的空看板连续重启两次都不再自动�
 			} finally { await host.dispose(); }
 			assert.deepEqual(ticks(), Array(boot).fill('pmo.continue.quiet'));
 		}
+	});
+});
+
+test('模型请求长时间运行不弹超时，只有明确报错才提示，重试和成功后清除', async t => {
+	await withHome(async root => {
+		const projectId='prj_main', agent={id:'slow-session'};
+		const runtime=await ProjectRuntime.open({rootDir:join(root,'ai-team','test'),projectId,pmoAuto:false,workspacePath:root});
+		try {
+			await runtime.service.bindMemberSession({projectId, actor:{kind:'human',memberId:'mem_human'}},
+				{memberId:'mem_lead',sessionId:agent.id});
+		} finally { runtime.close(); }
+		const host=makeCtx(), hooks=new Map();
+		host.ctx.on=(name,handler)=>{
+			if(!hooks.has(name)) hooks.set(name,handler);
+			return ()=>{};
+		};
+		apply(host.ctx,{diagLevel:'off'});
+		const read=async()=> (await call(host.routes[0],'GET','/ai-team/api/bootstrap')).body.agents.find(a=>a.id==='mem_lead');
+		const event=(type,data={})=>hooks.get('session/event')(agent,{type,data});
+		const request=()=>hooks.get('agent/request')({agent},async()=>({}));
+		try {
+			assert.equal((await read()).modelAlert,undefined);
+			let now=Date.now()+10;
+			t.mock.method(Date,'now',()=>now);
+			await event('turn/start');
+			await request();
+			for(const delta of [60_001,3_600_000]) {
+				now+=delta;
+				const lead=await read();
+				assert.equal(lead.working,true);
+				assert.equal(lead.modelAlert,undefined);
+			}
+			await hooks.get('agent/request-finish')({agent,reason:{kind:'error',failure:{status:504,code:'TIMEOUT'}}},async()=>{});
+			assert.deepEqual((await read()).modelAlert,{kind:'timeout',at:now});
+			now+=1;
+			await request();
+			now+=90_000;
+			assert.equal((await read()).modelAlert,undefined,'新请求不重复提示上次错误');
+			await hooks.get('agent/request-finish')({agent,reason:{kind:'stop'}},async()=>{});
+			await event('assistant/message',{message:{content:[]}});
+			await event('tool/call');
+			assert.equal((await read()).modelAlert,undefined,'执行工具时不重新显示旧错误');
+			await event('turn/end',{reason:{kind:'completed'}});
+			assert.equal((await read()).modelAlert,undefined);
+		} finally { await host.dispose(); }
+	});
+});
+
+test('任务讨论点名协作者只投给知微，知微在原卡点名回复墨渊，玄策仍为执行人', async () => {
+	await withHome(async root => {
+		const projectId = 'prj_main';
+		const runtime = await ProjectRuntime.open({ rootDir: join(root, 'ai-team', 'test'), projectId, pmoAuto: false, workspacePath: root });
+		const actor = { kind: 'human', memberId: 'mem_human' };
+		let taskId;
+		try {
+			await runtime.service.bindHostSession('team-host', projectId);
+			for (const memberId of ['mem_lead', 'mem_coder', 'mem_ux']) {
+				await runtime.service.bindMemberSession({ projectId, actor }, { memberId, sessionId: 'child-' + memberId });
+			}
+			const { task } = await runtime.service.dispatch({ projectId, actor, type: 'task.create',
+				payload: { title: '仿真模型', resultDefinition: '输出指标', ownerId: 'mem_lead', assigneeId: 'mem_coder' } });
+			taskId = task.id;
+			await runtime.service.dispatch({ projectId, actor: { kind: 'agent', memberId: 'mem_coder' },
+				type: 'task.claim', payload: { taskId, expectedRevision: task.revision } });
+			// 先留一条讨论，确保点名的回复序号与卡号、账本事件号均不同。
+			await runtime.service.dispatch({ projectId, actor, type: 'thread.post',
+				payload: { taskId, baseSeq: 0, body: '同意一次只读定位。' } });
+		} finally { runtime.close(); }
+
+		const host = makeCtx(), get = host.ctx.get;
+		const sent = [];
+		let team, ready = false;
+		const services = {
+			tools: { register(tool) { if (tool.name === 'team') team = tool; return () => {}; } },
+			agents: { get: id => id === 'team-host' ? { id } : undefined, create: assert.fail },
+			sessions: { get: () => undefined },
+			subagents: {
+				list: () => ready ? ['local'] : [], // 隔离启动恢复，只检查后续回帖。
+				async sendMessage(parent, target, content) {
+					sent.push({ target, text: content[0].text });
+					return 'msg-' + sent.length;
+				},
+			},
+		};
+		host.ctx.get = id => services[id] ?? get(id);
+		apply(host.ctx, { diagLevel: 'off' });
+		try {
+			await call(host.routes[0], 'GET', '/ai-team/api/health');
+			ready = true;
+			const receipts = () => readFileSync(join(runtime.dir, 'ledger-000001.jsonl'), 'utf8').trim().split('\n')
+				.map(line => JSON.parse(line)).filter(e => e.type === 'wake/delivered' && e.payload.taskId === taskId);
+			const reply = async (memberId, baseSeq, body) => {
+				const count = receipts().length;
+				const result = await team.execute({ action: 'reply', taskId, baseSeq, body }, { agent: { id: 'child-' + memberId } });
+				assert.equal(result.ok, true, JSON.stringify(result.error));
+				for (let i = 0; i < 100 && receipts().length === count; i++) await delay(10);
+			};
+			await reply('mem_lead', 1, '@知微 请只读排查版本并回报，不改文件。');
+			assert.deepEqual(sent.map(row => row.target), ['child-mem_ux']);
+			assert.ok(sent[0].text.includes(taskId));
+			assert.match(sent[0].text, /#2\b|第\s*2\s*条/);
+			assert.match(sent[0].text, /reply/);
+			await reply('mem_ux', 2, '@墨渊 已核对版本，可以继续。');
+			assert.deepEqual(sent.map(row => row.target), ['child-mem_ux', 'child-mem_lead']);
+			assert.deepEqual(receipts().map(e => e.payload.memberId), ['mem_ux', 'mem_lead']);
+			const card = (await call(host.routes[0], 'GET', '/ai-team/api/bootstrap')).body.tasks[0];
+			assert.equal(card.status, 'in_progress');
+			assert.equal(card.assigneeId, 'mem_coder');
+		} finally { await host.dispose(); }
 	});
 });
 

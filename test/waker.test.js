@@ -291,6 +291,48 @@ test('thread reply wakes owner/assignee except the author', () => {
 	assert.match(plans[0].prompt, /Thread/);
 });
 
+test('任务开头点名只通知被点到的成员，协助回报不改变分工，也不叫醒停写的执行人', () => {
+	const members = { ...state.members, ux: { id:'ux', name:'知微', kind:'agent', status:'idle' } };
+	for (const extra of [{}, { goalPath:{ step:6 } }, { codeDelivery:true }]) {
+		const task = { ...state.tasks.t2, ...extra, status:'in_progress' };
+		const s = { ...state, members, tasks:{ t2:task } };
+		const post = (seq, authorId, body) => planWakes(s, { event:{
+			type:'thread/posted', seq:1200+seq, actor:{kind:members[authorId].kind, memberId:authorId},
+			payload:{taskId:'t2', seq, authorId, body},
+		} }, {}, {projectId:'p1'});
+		const plans = post(196,'a1','@知微 第 193 条的只读排查现在到哪一步了？保持文件不变。');
+		assert.deepEqual(plans.map(p=>[p.memberId,p.reason,p.key]), [['ux','thread_reply','thread:t2:1396:ux:p1']]);
+		assert.match(describeWake(plans[0],s), /#196.*reply/s);
+		assert.deepEqual(post(197,'ux','@沈舟 已核对版本。').map(p=>p.memberId), ['a1']);
+		assert.deepEqual(post(198,'h1','@ 知微、@林岚 @知微 请各自回报。').map(p=>p.memberId), ['ux','a2']);
+		assert.deepEqual(post(199,'a1','@沈舟 @知微 谢谢。').map(p=>p.memberId), ['ux']);
+		assert.deepEqual([task.status,task.ownerId,task.assigneeId], ['in_progress','a1','a2']);
+		task.status='cancelled';
+		assert.equal(canDeliverWake(s,plans[0]),false);
+		assert.deepEqual(post(200,'a1','@知微 不再执行。'),[]);
+	}
+});
+
+test('讨论点名遵守成员状态和蓝图路由，决策引文、邮件及正文回顾不会重新点名', () => {
+	const s = { ...state, members:{...state.members, ux:{id:'ux',name:'知微',kind:'agent',status:'idle',sessionId:'s4'}} };
+	const post = (body, authorId='a1') => planWakes(s, { event:{ type:'thread/posted', seq:10,
+		actor:{kind:s.members[authorId]?.kind ?? 'system',memberId:authorId},payload:{taskId:'t2',seq:3,authorId,body},
+	} }).map(p=>p.memberId);
+	const link = '@[旧名字](dsh-session:' + Buffer.from(JSON.stringify('s4')).toString('base64url') + ')';
+	assert.deepEqual(post(link+' 请帮忙'),['ux']);
+	assert.deepEqual(post('@知微 请核对「@林岚 继续停写」的记录'),['ux']);
+	assert.deepEqual(post('第 3 条说过 @知微，联系 a@知微.com'),['a2']);
+	assert.deepEqual(post('Human 决策：\n- 是否 @知微？同意','h1'),['a1','a2']);
+	assert.deepEqual(post('@知微','mem_pmo'),['a1','a2']);
+	s.members.ux.status='failed';
+	assert.deepEqual(post('@知微'),[]);
+	s.members.ux.status='retired';
+	assert.ok(!post('@知微').includes('ux'));
+	s.members.ux.status='idle';
+	s.projects={p1:{...state.projects.p1,blueprint:{}}};
+	assert.deepEqual(post('@知微'),['a2']);
+});
+
 test('a Human Main-stream message wakes the Agent Project owner', () => {
 	const plans = planWakes(state, {
 		event: { type: 'stream/posted', seq: 9, payload: { kind: 'human_message', authorId: 'h1', body: '把回归清干净' } },
@@ -507,12 +549,14 @@ test('a route change wakes the member and rebuilds the session, even when it fai
 		event:{type:'member/config-updated',seq:31,payload:{memberId:'a1',routeChanged:true,manualRetry:true}},
 	}), [], '重试按钮自己负责投递，不额外唤醒');
 	const idle = {...failed,tasks:{},members:{a1:{...failed.members.a1,routeSeq:33}}};
-	const resume = planWakes(idle, {event:{type:'member/config-updated',seq:33,
-		payload:{memberId:'a1',routeChanged:true}}}, {}, {resumeRequest:true});
+	const changed = { event:{type:'member/config-updated',seq:33,payload:{memberId:'a1',routeChanged:true}} };
+	assert.deepEqual(planWakes(idle,changed),[], '换模型不会重启没有任务的会话');
+	const active = {...idle,tasks:failed.tasks};
+	const resume = planWakes(active,changed);
 	assert.equal(resume.length,1);
-	assert.equal(canDeliverWake(idle,resume[0]),true);
-	idle.members.a1.routeSeq++;
-	assert.equal(canDeliverWake(idle,resume[0]),false);
+	assert.equal(canDeliverWake(active,resume[0]),true);
+	active.members.a1.routeSeq++;
+	assert.equal(canDeliverWake(active,resume[0]),false);
 
 	// 非路由变更（例如只改编排预算）不唤醒：避免每次改配置都重建会话。
 	const quiet = planWakes(failed, {

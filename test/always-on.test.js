@@ -71,6 +71,49 @@ test('open decisions distinguish requesters and complete questionnaires while id
 	assert.notEqual((await ask('worker',['A?'])).item.id,first.item.id);
 });
 
+test('目标清单只等用户尚未回答的问题，不等成员回报、通知或 PMO 自动答复', async t => {
+	const f = await fixture(t);
+	const { id: taskId } = (await f.command('task.create', {
+		title:'输出仿真指标', resultDefinition:'验证结果', ownerId:'owner', assigneeId:'worker',
+	})).task;
+	const view = () => f.service.bootstrap('project-a');
+	const blocker = () => view().goalProgress.goals[0].blocker;
+	const ask = async () => (await f.member('owner', {
+		action:'askHuman', taskId, title:'确认排查分工', questions:['是否授权只读排查？'],
+	})).item.id;
+	const original = await ask();
+	assert.equal(blocker(), undefined, '自动处理中的问题不要求用户操作');
+	assert.deepEqual(view().quadrants.q1.inboxIds, []);
+	await f.command('project.pmo.update', { pmoAuto:false });
+	const expected = itemId => ({ kind:'decision', itemId, detail:'确认排查分工' });
+	assert.deepEqual(blocker(), expected(original));
+	await f.command('inbox.ack', { itemId:original, disposition:'read' });
+	f.restart();
+	assert.deepEqual(blocker(), expected(original), '已读不等于已答');
+	await f.command('decision.answer', { itemId:original, answers:[{ id:'q1', value:'同意只读' }] });
+	for (const [memberId, ref] of [
+		['h1', {kind:'member_failure', failedMemberId:'worker'}],
+		['h1', {kind:'staffing_advice', title:'建议增员'}],
+		['h1', {category:'thread_mention', title:'等待同事回复'}],
+		['worker', {questions:[{id:'q1',text:'还有什么阻碍？'}]}],
+	]) {
+		const notice = await f.service.notify({ memberId, type:'decision_required', ref:{taskId,...ref} });
+		assert.equal(blocker(), undefined, JSON.stringify(ref));
+		if (memberId === 'h1') await f.command('inbox.ack', { itemId:notice.id, disposition:'read' });
+		assert.equal(blocker(), undefined);
+	}
+	assert.deepEqual(view().quadrants.q1.inboxIds, []);
+	const reopened = await ask();
+	assert.notEqual(reopened, original);
+	assert.deepEqual(blocker(), expected(reopened));
+	await f.command('project.pmo.update', { pmoAuto:true });
+	await f.service.autoAnswerDecisions('project-a');
+	f.restart();
+	assert.equal(blocker(), undefined);
+	assert.equal(f.service.state.inbox[reopened].decision.auto, true);
+	assert.equal(f.service.state.inbox[original].decision.answers[0].value, '同意只读');
+});
+
 test('auto answer returns through the same route, existing thread recipients get no extra wake', async t => {
 	const f = await fixture(t);
 	const task = (await f.command('task.create',{ title:'Owned card', resultDefinition:'check', ownerId:'owner', assigneeId:'worker' })).task;

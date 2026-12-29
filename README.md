@@ -49,6 +49,8 @@ dsh --profile web --no-open --port 33271
 
 点侧栏 **文渊阁**，选择工作目录并创建项目。第一张卡先写明要交付什么、谁来验收，以及用什么证据判断完成。
 
+点 **文渊阁** 旁的版本号可[检查更新](./GUIDE.md#检查文渊阁更新)、查看新版说明。在支持直接更新的 DSH 里，由所有者[确认安装范围](https://suifei.github.io/dsh-ai-team/gallery.html#71)后安装。
+
 <a id="打开文渊阁后提示-503"></a>
 <a id="只读编制巡检试跑"></a>
 
@@ -61,6 +63,8 @@ dsh --profile web --no-open --port 33271
 点 **＋ 派任务** 发出这句话。主理人分工，执行人提交改动，验收人核对两笔订单。点总览里的数字，就能回到任务卡查看文件、讨论和验收记录。
 
 只想问问「为什么要测 79 元和 80 元？」可以在主对话里选中这句话，点 **旁聊解释**。回答只出现在[旁聊](https://suifei.github.io/dsh-ai-team/workspace.html)里，不会打断团队或新建任务。
+
+在 [DSH 主会话](https://suifei.github.io/dsh-ai-team/gallery.html#67)和子代理会话里，点标题栏的 **旁聊** 气泡即可提问。[右侧内嵌的子会话](https://suifei.github.io/dsh-ai-team/gallery.html#68)在顶部点 **旁聊**。只读子会话也能先选中文字再提问。每个会话的旁聊独立，刷新页面后清空。
 
 调整本项目的人员，点 **当前协作 → 管理成员**。查看跨项目人员、准备新项目预设或更改全局提示词，打开侧栏的 **[团队管理](https://suifei.github.io/dsh-ai-team/teams.html)**。
 
@@ -162,7 +166,7 @@ dsh --profile web --no-open --port 33271
 
 ## 遇到故障，从提示直接处理
 
-额度耗尽、上游报错或模型请求等了 60 秒，点 **换模型** 就能看到受影响的成员。正在执行的工具操作会继续。DSH 的 V8 堆占用较高时，工作台显示采样值和恢复线。点 **并发 → 内存保护** 可选择自动、仅紧急时或关闭。[查看处理方法](https://suifei.github.io/dsh-ai-team/trouble.html)
+宿主或模型服务明确报错时，点 **换模型** 可以查看受影响的成员。长时间推理、流式输出和工具执行不会因耗时触发超时提醒。DSH 的 V8 堆占用较高时，工作台显示采样值和恢复线。点 **并发 → 内存保护** 可选择自动、仅紧急时或关闭。[查看处理方法](https://suifei.github.io/dsh-ai-team/trouble.html)
 
 [![模型故障提醒](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/model-alert.png)](https://suifei.github.io/dsh-ai-team/gallery.html#56)
 

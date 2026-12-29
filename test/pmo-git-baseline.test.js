@@ -30,6 +30,9 @@ test('the PMO can propose a local Git baseline, but creation needs the Human dec
 	const check = 'node -e "process.exit(0)"';
 	const proposed = await tool.execute({ action: 'gitBaseline', integrationCheck: check }, exec);
 	assert.equal(proposed.ok, true, JSON.stringify(proposed));
+	assert.deepEqual(service.bootstrap('prj_pmo').quadrants.q1.inboxIds, [proposed.item.id]);
+	assert.deepEqual(await service.autoAnswerDecisions('prj_pmo'), [], 'PMO cannot authorize its own Git baseline');
+	assert.equal(service.state.inbox[proposed.item.id].state, 'unread');
 	assert.equal(proposed.preview.count, 2);
 	assert.equal(existsSync(join(workspace, '.git')), false, 'proposal uses a temporary preview and creates no repository');
 	const waiting = await tool.execute({ action: 'gitBaseline', decisionId: proposed.item.id }, exec);

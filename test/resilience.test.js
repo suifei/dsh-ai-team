@@ -5,23 +5,20 @@ import {
 	applyMemberConfigPatch,
 	buildAgentOptions,
 	DEFAULT_MEMBER_CONFIG,
-	MODEL_ALERT_DELAY_MS,
 	modelAlert,
 	normalizeMemberConfig,
 	validateMemberConfigPolicy,
 } from '../lib/domain/member-config.js';
 import { DomainError } from '../lib/domain/errors.js';
 
-test('model alerts measure one actual request, ignoring previous turns and superseded failures', () => {
+test('model alerts require a reported failure and never infer one from request duration', () => {
 	const now = 3_000_000;
 	const member = {kind:'agent',status:'running',activatedAt:1,attempts:9,config:{provider:'p1',model:'m1'}};
-	assert.equal(MODEL_ALERT_DELAY_MS,60_000);
-	for (const start of [undefined,null,NaN,now+1,now-60_000]) assert.equal(modelAlert(member,start,now),null);
-	assert.deepEqual(modelAlert(member,now-60_001,now),{kind:'timeout',at:now-60_001});
+	for (const start of [undefined,null,NaN,now+1,now-60_000,now-60_001,0]) assert.equal(modelAlert(member,start,now),null);
 	const lastFailure = {at:now-100_000,category:'billing',provider:'p1',model:'m1'};
 	const failed = {...member,lastFailure};
 	assert.equal(modelAlert(failed,now-30_000,now),null);
-	assert.deepEqual(modelAlert(failed,now-70_000,now),{kind:'timeout',at:now-70_000});
+	assert.equal(modelAlert(failed,now-70_000,now),null);
 	for (const change of [{lastRecoveredAt:lastFailure.at},{lastRetryRequestedAt:now},{activatedAt:now},{routeStale:true},
 		{config:{provider:'p2',model:'m1'}},{config:{provider:'p1',model:'m2'}},{config:{},configUpdatedAt:now}]) {
 		assert.equal(modelAlert({...failed,...change},null,now),null);
@@ -34,12 +31,12 @@ test('model alerts measure one actual request, ignoring previous turns and super
 	assert.equal(modelAlert({...failed,status:'failed'},null,now+600_000).kind,'quota');
 });
 
-test('a first request started before session binding still times out, unlike a stale failure', () => {
+test('a slow first request started before session binding ignores stale failures', () => {
 	const start = 100;
 	const member = {kind:'agent', status:'running', activatedAt:start+5, lastFailure:{at:start-10, category:'billing'}};
-	const now = start + MODEL_ALERT_DELAY_MS + 1;
+	const now = start + 60_001;
 	assert.equal(modelAlert(member, start, now-1), null);
-	assert.deepEqual(modelAlert(member, start, now), {kind:'timeout', at:start});
+	assert.equal(modelAlert(member, start, now), null);
 	assert.equal(modelAlert(member, null, now), null);
 });
 
@@ -48,7 +45,7 @@ test('model alert reasons use the host failure category and distinguish transpor
 	for (const [error,kind] of [
 		[{status:401},'auth'],[{status:402},'quota'],[{status:429},'quota'],[{code:'ECONNRESET'},'network'],
 		[{code:'TRANSPORT'},'network'],[{code:'TIMEOUT'},'timeout'],[{code:'ETIMEDOUT'},'timeout'],
-		[{status:504},'timeout'],[{status:503},'unavailable'],[{status:404},'unavailable'],
+		[{status:408},'timeout'],[{status:504},'timeout'],[{status:503},'unavailable'],[{status:404},'unavailable'],
 		[{message:'模型不可用'},'unavailable'],[{message:'余额不足'},'quota'],
 	]) assert.deepEqual(alert(classifyLlmFailure(error)),{kind,at:10});
 	for (const category of ['policy','context_overflow','session','unknown']) assert.equal(alert({category,message:'tool failed'}),null);

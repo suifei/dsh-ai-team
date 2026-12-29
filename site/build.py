@@ -73,7 +73,7 @@ def benchmark():
 
 
 def home():
-    tabs = [(10, "工作台"), (59, "追加任务"), (13, "工作流画布"), (53, "远程工作区"), (63, "编辑文件"), (39, "公网协作"), (55, "Git 验收"), (57, "切换模型"), (58, "内存保护")]
+    tabs = [(10, "工作台"), (67, "主会话旁聊"), (68, "子会话旁聊"), (69, "检查更新"), (59, "追加任务"), (13, "工作流画布"), (53, "远程工作区"), (63, "编辑文件"), (39, "公网协作"), (55, "Git 验收"), (57, "切换模型"), (58, "内存保护")]
     demo = "".join(f'<button type="button" data-demo="{i}" aria-pressed="{str(i==10).lower()}">{label}</button>'
                    for i, label in tabs)
     intro = [
@@ -89,7 +89,7 @@ def home():
   <div class="wrap"><div class="intro">
     <a class="version" href="changes.html"><span>v{VERSION}</span>DeepSeek Harness 插件 {ARROW}</a>
     <h1>一句话，调动<br><em>一支 AI 团队。</em></h1>
-    <p>说清目标，团队分工、执行和验收。<br class="wide">看不懂某条回复？选中文字，在旁聊里追问，不打断正在进行的任务。</p>
+    <p>说清目标，团队分工、执行和验收。<br class="wide">在文渊阁、DSH 主会话或子会话里选中文字，随时旁聊追问，不打断团队。</p>
     <div class="ctas"><a class="gold" href="start.html">快速开始 {ARROW}</a><a class="outline" href="gallery.html#5">浏览界面</a></div>
   </div></div>
 </section>
@@ -100,9 +100,9 @@ def home():
   <div class="demo-note"><p aria-live="polite">{SHOTS[9][3]}</p><span>脱敏演示数据</span></div>
 </section>
 <section class="wrap steps"><h2>工作台新功能</h2><div>
-<a href="workspace.html"><small>01</small><h3>在旁聊里追问{ARROW}</h3><p>选中主对话中的文字，点「旁聊解释」。回答留在侧窗，不会通知成员或创建任务。</p></a>
-<a href="teams.html"><small>02</small><h3>管理项目成员{ARROW}</h3><p>在「当前协作」旁点「管理成员」，只调整所选项目。跨项目人员、预设和全局提示词在「团队管理」中。</p></a>
-<a href="changes.html"><small>03</small><h3>查看 v{VERSION} 更新{ARROW}</h3><p>主理人直接回应建卡要求。重试时优先续接已有会话，成本与质量页刷新后只保留一张用量表。</p></a>
+<a href="workspace.html"><small>01</small><h3>在 DSH 会话里旁聊{ARROW}</h3><p>点标题栏的旁聊气泡，或选中文字点「旁聊解释」。各会话单独保存追问，回答不会发回原会话。</p></a>
+<a href="start.html"><small>02</small><h3>查看插件更新{ARROW}</h3><p>点文渊阁旁的版本号，查看 npm 最新正式版和更新说明。支持直接更新时，团队空闲后由所有者确认安装。</p></a>
+<a href="changes.html"><small>03</small><h3>查看 v{VERSION} 更新{ARROW}</h3><p>点「等你决定」直接回答待处理的问题。任务讨论开头可以点名协助者，模型长时间运行也不会触发超时误报。</p></a>
 </div></section>
 <section class="wrap steps"><h2>从交办到验收</h2><div>{steps}</div></section>
 {benchmark()}

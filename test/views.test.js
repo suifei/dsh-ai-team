@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardView, projectOverview, quadrantsView, taskCard } from '../lib/host/views.js';
+import { boardView, goalProgress, projectOverview, quadrantsView, taskCard } from '../lib/host/views.js';
 
 const now = Date.UTC(2026, 10, 9, 8, 0, 0);
 const old = now - 10 * 24 * 60 * 60 * 1000;
@@ -148,6 +148,30 @@ test('quadrantsView puts each task in one quadrant and Q1 only where Human must 
 	assert.equal(ids.includes('t5'), false);
 	assert.equal(ids.includes('t8'), false);
 	assert.equal(ids.includes('t7'), false);
+});
+
+test('自动处理不遮挡同卡人工授权，历史项与其他项目的问题不触发提示', () => {
+	const project = { id:'p', pmoAuto:true };
+	const ref = { taskId:'t1', questions:[{id:'q1', text:'允许改派吗？'}], humanOnly:true };
+	const manual = { ...state.inbox.in1, ref };
+	const inbox = {
+		in1: manual,
+		auto: { ...manual, id:'auto', ref:{...ref, humanOnly:false} },
+		other: { ...manual, id:'other', projectId:'p2' },
+		agent: { ...manual, id:'agent', memberId:'a1' },
+	};
+	for (const status of ['done','resolved','dismissed','superseded']) {
+		inbox[status] = { ...manual, id:status, state:status };
+	}
+	const source = { ...state, inbox, humanMemberId:'h1' };
+	const progress = () => goalProgress(source, project, [taskCard(source, source.tasks.t1)]).goals[0];
+	assert.deepEqual(progress().blocker, { kind:'decision', itemId:'in1', detail:'允许改派吗？' });
+	assert.deepEqual(quadrantsView(source, { project, now }).q1.inboxIds, ['in1']);
+	manual.state = 'dismissed';
+	assert.equal(progress().blocker, undefined);
+	assert.deepEqual(quadrantsView(source, { project, now }).q1.inboxIds, []);
+	project.runState = 'stopped';
+	assert.equal(progress().blocker.itemId, 'auto', '停用调度时不假定 PMO 会代答');
 });
 
 test('quadrantsView honours q4Limit while q4 totals stay exact', () => {

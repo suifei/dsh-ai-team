@@ -47,7 +47,7 @@ import { repairArchivedHosts as repairHostSessions, repairOnce } from './lib/run
 import { classifyLlmFailure, memberAttemptLimit, nextRequestAttempt, retryDecision } from './lib/runtime/failure-policy.js';
 import { memberIdentity, unfinishedTasksFor } from './lib/domain/member-profile.js';
 import { ownerIdentity } from './lib/domain/owner-voice.js';
-import { sameModelRoute, modelAlert, MODEL_ALERT_DELAY_MS } from './lib/domain/member-config.js';
+import { sameModelRoute, modelAlert } from './lib/domain/member-config.js';
 import { blocksBlueprintTask, blueprintFingerprint, blueprintUseCases, buildTeamBlueprint, renderTeamBlueprint } from './lib/domain/team-blueprint.js';
 import { findSkill, findSkillText, loadSkillContext } from './lib/runtime/skill-loader.js';
 import { skillKindForMember } from './lib/runtime/core-skill.js';
@@ -72,6 +72,7 @@ import { awaitActivationText } from './lib/skillopt/subagent-text.js';
 import { taskHistory } from './lib/host/task-history.js';
 import { pmoNextStep, predictInput, predictionAnchor } from './lib/host/next-input.js';
 import { sideChat } from './lib/host/side-chat.js';
+import { createPluginUpdate, createProfileUpdater } from './lib/host/plugin-update.js';
 import { createSessionSuggester, isPublicSessionReport } from './lib/host/session-next-input.js';
 import { capabilityEvent, sessionEnvironment } from './lib/host/session-capabilities.js';
 import { createSessionReader } from './lib/host/session-reader.js';
@@ -725,6 +726,7 @@ export function apply(ctx, config = {}) {
 					if (disposed) return;
 					if (pmoTimer === null) {
 						pmoTimer = setInterval(() => {
+							if (pluginUpdating) return;
 							void collaboration.syncPeers().catch(error => diag.append({ev:'collaboration.sync.fail',code:error.code}));
 							for (const runtime of booted?.runtimes?.values() ?? []) {
 								tickBackgroundWork(runtime);
@@ -784,12 +786,8 @@ export function apply(ctx, config = {}) {
 		// limits end the turn too: no backoff clock means an immediate retry just
 		// burns the budget against a throttled route.
 		const requestAttempts = new Map();
-		// 每个真实模型步骤最多一个提醒，只通知 UI，不轮询、不唤醒模型。
-		const waitingRequests = new Map();
-		function endRequest(id) {
-			clearTimeout(waitingRequests.get(id)?.timer);
-			waitingRequests.delete(id);
-		}
+		// 仅用新请求的开始时间屏蔽上次故障，直到本轮结束。长推理和工具执行不触发提醒。
+		const latestRequestAt = new Map();
 		const handleRequestFailure = async (payload, next) => {
 			if (booted === null) return next();
 			const failureRuntime = runtimeForAgent(payload?.agent?.id);
@@ -844,7 +842,6 @@ export function apply(ctx, config = {}) {
 		const offRequestError = ctx.on?.('agent/request-error', handleRequestFailure, { prepend:true });
 		const offRequestFinish = ctx.on?.('agent/request-finish', (payload, next) => {
 			const reason = payload?.reason;
-			if (!reason?.failure || payload.signal?.aborted) endRequest(payload?.agent?.id);
 			if (!reason?.failure || payload.signal?.aborted || !['error', 'aborted'].includes(reason.kind)) return next();
 			return handleRequestFailure({ ...payload, provider:payload.config?.provider,
 				model:payload.config?.model, failure:reason.failure }, next);
@@ -1049,6 +1046,7 @@ export function apply(ctx, config = {}) {
 			diag,
 		});
 		const offMemberDispose = typeof ctx.on === 'function' && ctx.on('session/disposed', async session => {
+			latestRequestAt.delete(session?.id);
 			if (disposed || heap.active || !session?.id || !(session.header?.origin === 'subagent' || teamProjectOf(session.id))) return;
 			try { await suggestForSession.rememberMember(session); }
 			catch (error) { diag.append({ ev:'next.window.fail', sessionId:session.id, error:error.message }); }
@@ -1057,18 +1055,7 @@ export function apply(ctx, config = {}) {
 			const config=await next();
 			const id=payload?.agent?.id;
 			if (!id) return config;
-			// 首次请求可能早于 childId 绑定。仅在确认父会话归属本插件后开始计时。
-			const parentId = payload.agent?.session?.header?.parentSession;
-			const runtime = runtimeForAgent(id) ?? (parentId && [...(booted?.runtimes.values() ?? [])]
-				.find(r => r.service.state.hostSessionId === parentId));
-			if (runtime && !payload.signal?.aborted && !waitingRequests.has(id)) {
-				const since = Date.now();
-				const timer = setTimeout(() => {
-					if (!disposed && waitingRequests.get(id)?.since === since) broadcast(undefined, runtime);
-				}, MODEL_ALERT_DELAY_MS + 1);
-				timer.unref?.();
-				waitingRequests.set(id, { since, timer });
-			}
+			if (!payload.signal?.aborted && runtimeForAgent(id)) latestRequestAt.set(id,Date.now());
 			try { return progress.reviewRequest(payload,config,deliveryScope(id)); }
 			catch (error) { diag.append({ev:'delivery.review.limit.fail',message:error.message}); return config; }
 		});
@@ -1117,7 +1104,7 @@ export function apply(ctx, config = {}) {
 				try { teamDiscipline.observe(session, event); } catch { /* 观察失败不影响事件流 */ }
 				try { deferredWakes.observe(session, event); } catch { /* 观察失败不影响事件流 */ }
 				if (typeof session?.id === 'string') {
-					if (['assistant/message', 'tool/call', 'turn/end'].includes(event?.type)) endRequest(session.id);
+					if (event?.type === 'turn/end') latestRequestAt.delete(session.id);
 					if (event?.type === 'assistant/message' || event?.type === 'turn/end') requestAttempts.delete(session.id);
 					if (event?.type === 'turn/start') turnsInFlight.set(session.id, null);
 					else if (event?.type === 'turn/end') turnsInFlight.delete(session.id);
@@ -1223,7 +1210,9 @@ export function apply(ctx, config = {}) {
 		const hosts = new Map();
 		const hostPromises = new Map();
 		const needsRouteRepair = new Set();
-		const paused = runtime => heap.active || runtime.service.state.projects?.[runtime.id]?.runState === 'stopped';
+		let activeSideChats = 0;
+		let pluginUpdating = false;
+		const paused = runtime => pluginUpdating || heap.active || runtime.service.state.projects?.[runtime.id]?.runState === 'stopped';
 		// 同一批成员释放、验收、增员事件合并检查。真正分配仍在项目写锁内复核。
 		const reviewChecks = new WeakSet();
 		function queueReviews(runtime) {
@@ -1239,7 +1228,7 @@ export function apply(ctx, config = {}) {
 			});
 		}
 		function requireRunning(runtime, human = false) {
-			if (!heap.checkBeforeStart() || (!human && paused(runtime))) throw Object.assign(new Error('项目已暂停自动派发'), { code: 'E_PROJECT_PAUSED' });
+			if (pluginUpdating || !heap.checkBeforeStart() || (!human && paused(runtime))) throw Object.assign(new Error('项目已暂停自动派发'), { code: 'E_PROJECT_PAUSED' });
 		}
 		// 失败成员不会收到普通启动唤醒。恢复时沿用同一投递路径，优先保留会话。
 		function reconcileRoutes(runtime) {
@@ -1429,7 +1418,7 @@ export function apply(ctx, config = {}) {
 		// 造成 autoAnswerDecisions/reconcileJobs 并发执行同一条账本。按 Project 去重。
 		const backgroundBusy = new Map();
 		function tickBackgroundWork(runtime, resumed = false) {
-			if (heap.active) return;
+			if (pluginUpdating || heap.active) return;
 			const { state } = runtime.service;
 			if (disposed || (!state.timers && !state.outbox && !Object.keys(state.pendingDecisionReplies ?? {}).length)) return;
 			if (state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) return;
@@ -1591,30 +1580,7 @@ export function apply(ctx, config = {}) {
 				&& ['member/message', 'stream/posted'].includes(result?.event?.type);
 			if (gateProject?.runState === 'stopped' && (result?.event?.type === 'team/startup' || result?.event?.type?.startsWith('pmo/'))) return;
 			const reflect = config.afterDeliveryReflection;
-			let resumeRequest = false;
-			const event = result.event;
-			if (event?.type === 'member/config-updated' && event.actor?.kind === 'human' && event.payload.switchNow && !whilePaused && !heap.active) {
-				const member = projectRuntime.service.state.members[event.payload.memberId];
-				const sessionId = member?.sessionId;
-				const pending = waitingRequests.get(sessionId);
-				const parent = hosts.get(projectRuntime.id);
-				const subagents = serviceOf(ctx, 'subagents');
-				// 只对用户点过的那一次等待生效。选择持久化后复核，不能打断后来的请求或工具。
-				if (pending && pending.since === event.payload.switchAt && member.routeSeq === event.seq &&
-					parent && subagents?.selectModel && subagents.interrupt && turnsInFlight.has(sessionId)) {
-					await applyMemberRoute(projectRuntime, parent, member);
-					const fresh = projectRuntime.service.state.members[member.id];
-					if (fresh?.routeSeq !== event.seq || fresh?.sessionId !== sessionId) return;
-					if (!fresh.routeStale && !paused(projectRuntime) && canUseSession(projectRuntime, parent, fresh) &&
-						waitingRequests.get(sessionId) === pending && turnsInFlight.has(sessionId)) {
-						subagents.interrupt(sessionId, {kind:'ancestor',agent:parent.agent});
-						resumeRequest = true;
-						diag.append({ev:'member.model.resume',projectId:projectRuntime.id,memberId:member.id,sessionId});
-					}
-				}
-			}
 			const plans = planWakes(projectRuntime.service.state, result, actor, {
-				resumeRequest,
 				projectId: projectRuntime.id, reflect: reflect === 'on' ? true : reflect === 'off' ? false : undefined,
 			});
 			if (human && result.event.type === 'stream/posted' && !plans.some(plan => plan.reason === 'human_message')) {
@@ -1654,7 +1620,7 @@ export function apply(ctx, config = {}) {
 					};
 				}
 				const queueMessage = isMessageWake(plan) && (plan.directSeq || !whilePaused || !gateProject?.workspacePath);
-				if (heap.active || (whilePaused && !human) || queueMessage) {
+				if (pluginUpdating || heap.active || (whilePaused && !human) || queueMessage) {
 					if (whilePaused && plan.taskId) plan.queueByTask = true;
 					if (!wakeKeys.has(plan.key)) deferredWakes.defer({ kind: 'inbox', projectId: projectRuntime.id, memberId: plan.memberId, plan });
 				} else immediate.push(plan);
@@ -1740,7 +1706,8 @@ export function apply(ctx, config = {}) {
 						return;
 					}
 					if (mode.mode === 'git') {
-						if (canDispatchTask(projectRuntime.service.state, gitTask, plan.memberId, { ignoreWriteScopes: true })) {
+						// 讨论中的点名不为协助者分配 Git 写入工作树。
+						if (plan.reason !== 'thread_reply' && canDispatchTask(projectRuntime.service.state, gitTask, plan.memberId, { ignoreWriteScopes: true })) {
 							const prepared = await controller.prepareAttempt(plan.taskId, plan.memberId);
 							if (!prepared?.attempt) return;
 							gitAttempt = prepared.attempt;
@@ -3341,7 +3308,7 @@ export function apply(ctx, config = {}) {
 		// #166: a fresh project accepts chat before it has a cwd. Park the existing
 		// durable queue until setup completes instead of waiting for a 10-minute retry.
 		const holdQueue = runtime => paused(runtime) || !projectWorkspace(runtime);
-		const syncQueue = runtime => deferredWakes.setPaused(runtime.id, holdQueue(runtime), !heap.active && !!projectWorkspace(runtime));
+		const syncQueue = runtime => deferredWakes.setPaused(runtime.id, holdQueue(runtime), !pluginUpdating && !heap.active && !!projectWorkspace(runtime));
 		// Read-only. Opening an idle project must not create a parent Agent or run a model.
 		function concurrencySnapshot(runtime) {
 			const id = runtime.id;
@@ -3540,6 +3507,27 @@ export function apply(ctx, config = {}) {
 			return runtimePromise;
 		}
 		const projectOperations = new Set();
+		const updates = createPluginUpdate({current:VERSION});
+		const updater = createProfileUpdater({
+			updates, profile:profileName(),
+			manager:() => serviceOf(ctx,'pluginManager'),
+			busy:() => {
+				if (disposed || !booted || activeSideChats || activations.size || activationTasks.size ||
+					projectOperations.size || pmoBusy.size || backgroundBusy.size) return true;
+				for (const runtime of booted.runtimes.values()) {
+					const state = runtime.service.state;
+					if (turnsInFlight.has(state.hostSessionId) || Object.values(state.members).some(m => turnsInFlight.has(m.sessionId))) return true;
+					const slots = concurrencySnapshot(runtime);
+					if (slots.running || (!slots.paused && slots.queue.length)) return true;
+				}
+				return false;
+			},
+			pause:value => {
+				pluginUpdating = value;
+				if (!disposed) for (const runtime of booted.runtimes.values()) syncDispatch(runtime);
+			},
+			log:row => diag.append(row),
+		});
 		function trackProjectOperation(operation) {
 			const settled = () => projectOperations.delete(operation);
 			projectOperations.add(operation);
@@ -3705,12 +3693,14 @@ export function apply(ctx, config = {}) {
 					}
 					if (rejection !== undefined) {
 						const status = rejection === 401 || rejection === 403 ? rejection : 503;
-						diag.append({ ev: 'http.rejected.fail', status, method: req.method, path: String(req.url ?? '').split('?')[0], origin: req.headers?.origin ?? null });
+						const path = String(req.url ?? '').split('?')[0].replace(/\/ai-team\/api\/sessions\/.*$/, '/ai-team/api/sessions/[redacted]');
+						diag.append({ ev: 'http.rejected.fail', status, method: req.method, path, origin: req.headers?.origin ?? null });
 						if (status === 503) return send(res, { error: { code: 'E_TRUST_FENCE_UNAVAILABLE', message: 'connection service is unavailable' } }, status);
 						return send(res, { error: { code: status === 401 ? 'E_UNAUTHENTICATED' : 'E_FORBIDDEN', message: 'request rejected by the connection trust fence' } }, status);
 					}
 					const url = new URL(req.url, 'http://local');
 					await ready;
+					if (pluginUpdating && req.method === 'POST') return send(res, {error:{code:'E_UPDATING',message:'文渊阁正在更新，请稍后重试。'}},409);
 					if (booted !== null && !disposed && req.method === 'POST' && url.pathname === '/ai-team/api/collaboration') {
 						return send(res, await trackProjectOperation(collaboration.run(await readJson(req, 2 * 1024 * 1024))));
 					}
@@ -3720,6 +3710,20 @@ export function apply(ctx, config = {}) {
 						}, 503);
 					}
 
+					if (req.method === 'GET' && url.pathname === '/ai-team/api/plugin-update') {
+						return send(res,{ok:true,...await updater.status(peer?.principal?.kind === 'owner',url.searchParams.get('refresh') === '1')});
+					}
+					if (req.method === 'GET' && url.pathname === '/ai-team/api/plugin-update/notes') {
+						return send(res,{ok:true,...await updates.notes(url.searchParams.get('version'))});
+					}
+					if (req.method === 'POST' && url.pathname === '/ai-team/api/plugin-update') {
+						if (peer?.principal?.kind !== 'owner' || req.headers['x-ai-team-update'] !== 'confirm'
+							|| !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+							return send(res,{error:{code:'E_FORBIDDEN',message:'请由 DSH 所有者在更新窗口中确认。'}},403);
+						}
+						// updateBundle 可能热卸载此插件。不能加入卸载过程本身会等待的 projectOperations。
+						return send(res,{ok:true,...await updater.install(await readJson(req,512),peer)});
+					}
 					if (req.method === 'POST' && url.pathname === '/ai-team/api/session-frame') {
 						const frame = await readJson(req, 256);
 						return send(res, { acknowledged: memberStarts.acknowledge(frame?.id) });
@@ -4219,27 +4223,39 @@ export function apply(ctx, config = {}) {
 						return send(res, page);
 					}
 					const side = url.pathname.match(/^\/ai-team\/api\/projects\/([^/]+)\/side-chat$/);
-					if (req.method === 'POST' && side) {
-						const runtime = projectRuntime(decodeURIComponent(side[1]));
-						if (!runtime) return send(res, { error: { code: 'NOT_FOUND', message: 'project not found' } }, 404);
-						let input;
-						try {
-							input = await readJson(req, 256_000);
-						} catch (error) {
-							// JSON parse errors can quote the private question.
-							return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: 'Invalid side chat request.' } },
-								error.status === 413 ? 413 : 400);
+					const sessionSide = url.pathname.match(/^\/ai-team\/api\/sessions\/([^/]+)\/side-chat$/);
+					if (req.method === 'POST' && (side || sessionSide)) {
+						// 原生会话 ID 只用于客户端区分旁聊。归档会话也能使用，不读历史、不绑定成员或计入项目。
+						if (sessionSide) {
+							let id = '';
+							try { id = decodeURIComponent(sessionSide[1]); } catch { /* invalid encoding */ }
+							if (!id.trim() || id.length > 256 || /[\x00-\x1f\x7f]/.test(id))
+								return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: 'Invalid session.' } }, 400);
 						}
-						const closed = new AbortController();
-						if (res.destroyed) return;
-						res.on('close', () => closed.abort());
-						const signals = [heap.signal, closed.signal];
-						if (peer?.signal instanceof AbortSignal) signals.push(peer.signal);
-						const result = await sideChat(input, () => ({
-							llm: adviceModel({ source: 'side_chat', projectId: runtime.id }),
-							selection: serviceOf(ctx, 'agentDefaultModel')?.currentSelection?.(),
-						}), AbortSignal.any(signals));
-						return send(res, result);
+						const runtime = side ? projectRuntime(decodeURIComponent(side[1])) : null;
+						if (side && !runtime) return send(res, { error: { code: 'NOT_FOUND', message: 'project not found' } }, 404);
+						res.setHeader('cache-control', 'no-store');
+						activeSideChats++;
+						try {
+							let input;
+							try {
+								input = await readJson(req, 256_000);
+							} catch (error) {
+								// JSON parse errors can quote the private question.
+								return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: 'Invalid side chat request.' } },
+									error.status === 413 ? 413 : 400);
+							}
+							const closed = new AbortController();
+							if (res.destroyed) return;
+							res.on('close', () => closed.abort());
+							const signals = [heap.signal, closed.signal];
+							if (peer?.signal instanceof AbortSignal) signals.push(peer.signal);
+							const result = await sideChat(input, () => ({
+								llm: adviceModel({ source: 'side_chat', projectId: runtime?.id }),
+								selection: serviceOf(ctx, 'agentDefaultModel')?.currentSelection?.(),
+							}), AbortSignal.any(signals));
+							return send(res, result);
+						} finally { activeSideChats--; }
 					}
 					// 按需读取会话计量，常规 bootstrap 不加载历史。
 					const quality = url.pathname.match(/^\/ai-team\/api\/projects\/([^/]+)\/delivery-quality$/);
@@ -4408,7 +4424,7 @@ export function apply(ctx, config = {}) {
 						if (!bootstrap.project?.archived && bootstrap.project?.runState !== 'stopped') {
 							for (const agent of bootstrap.agents) {
 								const member = bootstrapRuntime.service.state.members[agent.id];
-								const alert = modelAlert(member, waitingRequests.get(member?.sessionId)?.since, Date.now());
+								const alert = modelAlert(member, latestRequestAt.get(member?.sessionId), Date.now());
 								if (alert) agent.modelAlert = alert;
 							}
 						}
@@ -4881,7 +4897,7 @@ export function apply(ctx, config = {}) {
 			// session-controller graph half-disposed and broke plugin toggles.
 			disposed = true;
 			for (const timer of concurrencyFrames.values()) clearTimeout(timer);
-			for (const id of waitingRequests.keys()) endRequest(id);
+			latestRequestAt.clear();
 			concurrencyFrames.clear();
 			memberStarts.dispose();
 			try { avatarLib.dispose(); } catch { /* already disposed */ }

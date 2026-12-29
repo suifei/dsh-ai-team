@@ -153,5 +153,8 @@ test('client factory registers the sidebar, workbench and session header entries
 	assert.ok(calls.some((call) => call[0] === 'register' && call[1] === 'sidebar.panellist' && call[2] === 'ai-team'));
 	assert.ok(calls.some((call) => call[0] === 'register' && call[1] === 'main' && call[2] === 'ai-team'));
 	assert.ok(calls.some((call) => call[0] === 'register' && call[1] === 'conversation.session.header.actions' && call[2] === 'ai-team-board'));
+	assert.ok(calls.some((call) => call[0] === 'register' && call[1] === 'conversation.session.header.actions' && call[2] === 'ai-team-side-chat'));
+	assert.ok(calls.some((call) => call[0] === 'register' && call[1] === 'conversation.input.overlay' && call[2] === 'ai-team-embedded-side-chat'));
+	assert.ok(calls.some((call) => call[0] === 'register' && call[1] === 'conversation.chat.selection-actions' && call[2] === 'ai-team-side-explain'));
 	assert.equal(styleTags.length, 1);
 });

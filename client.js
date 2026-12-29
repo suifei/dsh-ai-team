@@ -200,6 +200,16 @@ window.__ModuleLoader__.load({
 			navAria: '页面导航',
 			websiteGuide: '官网与手册',
 			communityAria: '社区与反馈',
+			updateTitle: '文渊阁更新', updateVersion: '版本', updateCheck: '检查更新', updateChecking: '正在检查…',
+			updateCurrent: '当前版本 v{current}', updateAvailable: '发现新版本 v{latest}', updateNone: '暂无可用更新',
+			updateChecked: '上次检查 {time}', updateNotes: '更新内容', updateLink: '在 GitHub 查看发布说明',
+			updateNotesFailed: '暂时无法获取更新内容。', updateCheckFailed: '检查失败，请稍后重试。',
+			updateInstall: '安装 v{version}', updateInstalling: '正在安装…', updateFailed: '未收到安装结果。请先在 DSH 插件管理中核对版本，避免重复安装。',
+			updateConfirm: '将更新 DSH「{profile}」配置下所有项目使用的插件。请先保存工作。若安装后提示重启，请手动重启 DSH。',
+			updateManual: '需要手动安装时，请在运行 DSH 的主机上执行以下命令，然后重启 DSH。',
+			updateBlocked: '当前无法在此安装，请检查 DSH 的插件管理设置。',
+			updateRestart: '重启生效', updateInstalled: 'v{version} 已安装。请保存工作并重启 DSH，使新版生效。',
+			updateReload: '刷新生效', updateApplied: '已更新至 v{version}。请刷新工作台以加载新界面。',
 			communityStar: '给文渊阁仓库点 Star',
 			communityStarHint: '在 GitHub 打开文渊阁仓库并点 Star',
 			communityQQ: '问题反馈 QQ 群 515567968',
@@ -234,7 +244,8 @@ window.__ModuleLoader__.load({
 			emptyBoardAction: '回到主对话',
 			inboxTitle: '收件箱',
 			inboxGoal: '集中处理各项目的消息和验收，排查当前项目的风险',
-			inboxNew:'未读', inboxReviews:'待验收', inboxRisk:'项目风险', inboxPast:'历史',
+			inboxNew:'未读', inboxOpen:'未读与待答', inboxReviews:'待验收', inboxRisk:'项目风险', inboxPast:'历史',
+			decisionClosed:'当前没有需要你回答的问题。',
 			inboxNoReviews:'各项目暂无待验收任务', inboxNoRisks:'当前项目暂无待处理风险', inboxNoPast:'暂无历史消息',
 			inboxUnavailable:'读取失败，请重试', inboxResolve:'处理决策',
 			inboxEmptyTitle: '没有需要你处理的事',
@@ -367,6 +378,9 @@ window.__ModuleLoader__.load({
 			sideQuestion: '请用通俗的话解释这段内容。',
 			sideHint: '只发送问题、引用和近期旁聊。不会发到主对话，也不会派工。',
 			sideEmpty: '可以直接问，也可以选中主对话中的文字，点「旁聊解释」。',
+			sessionSideHint:'旁聊 · 选中本会话中的文字后可引用提问',
+			sessionSideEmpty:'可以直接提问。想解释某段话时，先选中文字，再点「旁聊解释」或会话顶部的旁聊按钮。',
+			sessionSideMissing:'找不到当前会话，请重新打开后再试。',
 			sidePlaceholder: '想问点什么？',
 			sideClear: '清空旁聊',
 			sideClose: '收起旁聊',
@@ -385,9 +399,9 @@ window.__ModuleLoader__.load({
 			teamPulseStarting: '正在处理请求，有新任务时会显示在这里。',
 			memberShortcuts:'当前协作', memberAll:'{n} 人', memberOpenWork:'在手 {n} 项', memberSearch:'搜索成员姓名或职责', memberEmpty:'没有匹配的成员',
 			memberFilterLabel:'成员显示范围', memberFilterAll:'全部', memberFilterWorking:'工作中', memberNoWorking:'暂无正在工作的成员',
-			switchModels:'换模型', modelTimeout:'等待模型响应超时', modelAlertOthers:'{name} 等 {n} 位成员',
+			switchModels:'换模型', modelTimeout:'模型请求超时', modelAlertOthers:'{name} 等 {n} 位成员',
 			modelQuota:'配额不足或请求被限流', modelUnavailable:'模型服务不可用',
-			switchModelNote:'已选中本项目受影响的成员。只停止仍在等待的模型请求，保留已完成操作，不打断正在运行的工具。其他成员下一轮切换。',
+			switchModelNote:'已选中本项目报错的成员。新模型在下次唤醒时生效，当前回合和正在执行的工具会继续运行。',
 			newProject: '新建项目',
 			addAgent: '添加成员',
 			newProjectTitle: '新建项目',
@@ -1004,6 +1018,16 @@ window.__ModuleLoader__.load({
 			navAria: 'Page navigation',
 			websiteGuide: 'Website & guide',
 			communityAria: 'Community and feedback',
+			updateTitle: 'Wenyuan Pavilion updates', updateVersion: 'Version', updateCheck: 'Check for updates', updateChecking: 'Checking…',
+			updateCurrent: 'Current version v{current}', updateAvailable: 'New version v{latest}', updateNone: 'No updates available',
+			updateChecked: 'Last checked {time}', updateNotes: 'What’s new', updateLink: 'View release notes on GitHub',
+			updateNotesFailed: 'Release notes are unavailable.', updateCheckFailed: 'Could not check for updates. Please try again.',
+			updateInstall: 'Install v{version}', updateInstalling: 'Installing…', updateFailed: 'No installation result received. Check the version in DSH plugin management before trying again.',
+			updateConfirm: 'This updates the plugin for all projects in the “{profile}” DSH profile. Save your work first and restart DSH manually if prompted.',
+			updateManual: 'To install manually, run the following command on the DSH host and restart DSH.',
+			updateBlocked: 'Installation is unavailable here. Check the DSH plugin settings.',
+			updateRestart: 'Restart', updateInstalled: 'v{version} is installed. Save your work and restart DSH to use it.',
+			updateReload: 'Refresh', updateApplied: 'Updated to v{version}. Refresh the workbench to load the new interface.',
 			communityStar: 'Star the Wenyuan Pavilion repository',
 			communityStarHint: 'Open the GitHub repository and star the project',
 			communityQQ: 'Feedback QQ group 515567968',
@@ -1038,7 +1062,8 @@ window.__ModuleLoader__.load({
 			emptyBoardAction: 'Back to main',
 			inboxTitle: 'Inbox',
 			inboxGoal: 'Review messages and deliveries across projects, or check risks in this project',
-			inboxNew:'Unread', inboxReviews:'Reviews', inboxRisk:'Project risks', inboxPast:'History',
+			inboxNew:'Unread', inboxOpen:'Unread & pending', inboxReviews:'Reviews', inboxRisk:'Project risks', inboxPast:'History',
+			decisionClosed:'No questions need your answer here.',
 			inboxNoReviews:'No deliveries awaiting review', inboxNoRisks:'No open risks in this project', inboxNoPast:'No past messages',
 			inboxUnavailable:'Could not load this view. Try again.', inboxResolve:'Resolve decision',
 			inboxEmptyTitle: 'Nothing needs you',
@@ -1171,6 +1196,9 @@ window.__ModuleLoader__.load({
 			sideQuestion: 'Explain this passage in plain language.',
 			sideHint: 'Only your question, quotes and recent side chat are sent. Nothing is posted to the team or assigned.',
 			sideEmpty: 'Ask here, or select text in the main conversation and choose “Ask in side chat”.',
+			sessionSideHint:'Open side chat or ask about selected text in this session',
+			sessionSideEmpty:'Ask a question or select a passage and use “Ask in side chat” or the header button.',
+			sessionSideMissing:'Session unavailable. Reopen it and try again.',
 			sidePlaceholder: 'Ask a question',
 			sideClear: 'Clear side chat',
 			sideClose: 'Hide side chat',
@@ -1189,9 +1217,9 @@ window.__ModuleLoader__.load({
 			teamPulseStarting: 'Work is in progress. New tasks will appear here.',
 			memberShortcuts:'Team members', memberAll:'{n} members', memberOpenWork:'{n} open', memberSearch:'Search by name or role', memberEmpty:'No matching members',
 			memberFilterLabel:'Member list filter', memberFilterAll:'All', memberFilterWorking:'Working', memberNoWorking:'No members working now',
-			switchModels:'Switch model', modelTimeout:'Timed out waiting for a model response', modelAlertOthers:'{n} members including {name}',
+			switchModels:'Switch model', modelTimeout:'Model request timed out', modelAlertOthers:'{n} members including {name}',
 			modelQuota:'Quota or rate limit reached', modelUnavailable:'Model service unavailable',
-			switchModelNote:'Affected members of this project are selected. Only pending model requests stop. Tools keep running and completed work is preserved. Other members switch next turn.',
+			switchModelNote:'Members with errors in this project are selected. The new model takes effect on the next wake. Current turns and tools keep running.',
 			newProject: 'New project',
 			addAgent: 'Add member',
 			newProjectTitle: 'New project',
@@ -1771,6 +1799,13 @@ window.__ModuleLoader__.load({
 				&& !(Array.isArray(item.ref?.questions) && item.ref.questions.length > 0);
 		}
 
+		function isOpenQuestion(item) {
+			return item.type === 'decision_required' && item.requiresDecision === true
+				&& (item.state === 'unread' || item.state === 'read')
+				&& Array.isArray(item.ref?.questions) && item.ref.questions.length > 0;
+		}
+		const isInboxPending = item => item.state === 'unread' || isOpenQuestion(item);
+
 		/** The host computes quadrants; the client only renders them (single read model). */
 		function deriveQuadrants(data) {
 			return data?.quadrants ?? null;
@@ -2096,8 +2131,17 @@ window.__ModuleLoader__.load({
 			.at-top { position:relative; contain:layout; z-index:20; height:36px; flex:none; display:none; align-items:center; gap:8px; min-width:0; padding-inline:8px; border-bottom:1px solid var(--dsw-alias-border-l1); background:var(--dsw-alias-bg-layer-1); }
 			.at-brand { display:flex; align-items:center; gap:8px; min-height:34px; color:var(--dsw-alias-label-primary); font-size:14px; font-weight:600; white-space:nowrap; }
 			.at-brand svg { color:var(--dsw-alias-label-primary-inverted); background:linear-gradient(145deg,color-mix(in srgb,var(--at-ink) 77%,var(--dsw-alias-bg-base)),var(--at-ink)); padding:3px; border-radius:var(--dsw-radius-md); box-shadow:var(--at-lift); flex:none; }
-			.at-brand strong { font-size:15px; letter-spacing:.04em; }
-			.at-left .at-brand { padding:2px 8px 10px; margin-block-end:4px; gap:10px; }
+			.at-brand strong { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:15px; letter-spacing:.04em; }
+			.at-left .at-brand { padding:2px 4px 10px; margin-block-end:4px; gap:6px; }
+			.at-top .at-brand { min-width:0; gap:5px; }
+			.at-top .at-brand strong { font:inherit; }
+			.at-version { flex:none; padding:2px 5px; min-height:24px; border:1px solid var(--dsw-alias-border-l1); border-radius:var(--dsw-radius-sm); font:inherit; font-size:11px; font-weight:500; font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-secondary); background:transparent; cursor:pointer; }
+			.at-version-new, .at-version:hover { color:var(--dsw-alias-state-business-primary); background:var(--at-wash); border-color:currentColor; }
+			.at-modal.at-update { --at-modal-width:34rem; font-size:13px; line-height:1.55; }
+			.at-update .at-barrow { margin:0; justify-content:space-between; }
+			.at-update .at-notesbox { max-height:min(34cqb,20rem); margin:0; }
+			.at-update code { user-select:all; }
+			.at-update a { color:var(--dsw-alias-state-business-primary); }
 			.at-communitylinks { margin-inline-start:auto; display:inline-flex; align-items:center; gap:3px; flex:none; }
 			.at-communitylink { appearance:none; display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:var(--dsw-radius-sm); color:var(--dsw-alias-label-secondary); background:transparent; text-decoration:none; cursor:pointer; }
 			.at-communitylink:hover { color:var(--dsw-alias-label-primary); background:var(--at-wash); }
@@ -2155,6 +2199,26 @@ window.__ModuleLoader__.load({
 			.at-side-compose [role=alert] { color:var(--dsw-alias-state-danger-primary); }
 			.at-side-compose .at-side-input { width:100%; resize:vertical; max-height:10rem; min-height:3rem; }
 			.at-side-compose .at-barrow { margin:0; justify-content:space-between; }
+			.at-session-chat-toggle[aria-expanded=true] { color:var(--dsw-alias-state-business-primary); background:var(--dsw-alias-interactive-bg-hover); }
+			.at-embedded-side-bar { order:-1; flex:none; display:flex; justify-content:flex-end; padding:3px 10px; border-bottom:1px solid var(--dsw-alias-border-l1); }
+			.at-embedded-side-bar .at-session-chat-toggle { display:inline-flex; justify-content:center; inline-size:auto; gap:5px; padding-inline:8px; font:var(--dsw-font-xs-13); }
+			.at-session-chat-explain { padding:5px 10px; border:0; background:transparent; font:var(--dsw-font-xs-13); cursor:pointer; white-space:nowrap; color:var(--dsw-alias-state-business-primary); }
+			.at-session-chat-explain:is(:hover,:focus-visible) { background:var(--dsw-alias-button-floating-hover); }
+			.at-root.at-session-side {
+				--at-side-size:100%; position:fixed; z-index:80; inset:0; margin:0; padding:0;
+				inset-block-start:max(3.5rem,env(safe-area-inset-top)); inset-block-end:max(12px,env(safe-area-inset-bottom));
+				inset-inline-start:auto; inset-inline-end:max(12px,env(safe-area-inset-right));
+				width:min(28rem,calc(100% - 24px)); height:auto; box-sizing:border-box; text-align:start; white-space:normal;
+				border:1px solid var(--dsw-alias-border-l2); border-radius:var(--at-corner);
+				box-shadow:var(--dsw-elevation-panel,0 8px 24px var(--dsw-alias-bg-mask-2));
+			}
+			.at-session-side .at-side-chat { border:0; }
+			@media (min-width:60rem) {
+				.at-root.at-session-side.at-from-sidebar { inset-inline-start:max(12px,env(safe-area-inset-left)); inset-inline-end:auto; }
+			}
+			@media (max-width:32rem) {
+				.at-root.at-session-side { inset-inline:6px; width:auto; inset-block-end:max(6px,env(safe-area-inset-bottom)); }
+			}
 			@container at-center (max-width: 50rem) {
 				.at-with-side { padding-inline-end:0; }
 				.at-with-side > :not(.at-side-chat) { visibility:hidden; }
@@ -2497,6 +2561,8 @@ window.__ModuleLoader__.load({
 			.at-goalstrip .at-goalbutton:hover { background:var(--dsw-alias-state-business-tertiary); }
 			.at-goalstrip .at-goalbutton > svg { color:var(--dsw-alias-state-business-primary); }
 			.at-goalstrip .at-flow-trigger { min-height:32px; flex:none; color:var(--dsw-alias-state-business-primary); }
+			.at-goalstrip .at-goal-decision { flex:none; min-height:32px; white-space:nowrap; }
+			@container at-center (max-width:24rem) { .at-goalstrip { flex-wrap:wrap; } .at-goalstrip .at-goalbutton { flex-basis:8rem; } }
 			.at-progress { display:block; height:5px; width:clamp(3rem,8cqi,6rem); border-radius:5px; background:var(--dsw-alias-border-l2); overflow:hidden; }
 			.at-progress > span { display:block; height:100%; border-radius:inherit; background:var(--dsw-alias-state-business-primary); }
 			@container at-center (max-width:32rem) { .at-goalstrip .at-progress, .at-goalstrip .at-goalpreview { display:none; } }
@@ -3384,6 +3450,8 @@ window.__ModuleLoader__.load({
 				.at-quadrants { grid-template-columns: minmax(0, 1fr); }
 			}
 			@container at-wb (max-width: 1119px) {
+				.at-left .at-brand>svg { display:none; }
+				.at-left .at-brand { gap:4px; padding-inline:0; }
 				.at-grid { grid-template-columns: 200px minmax(0, 1fr); }
 				.at-boardwrap { padding: 12px; }
 				.at-board { gap: 8px; }
@@ -3408,6 +3476,12 @@ window.__ModuleLoader__.load({
 			@container at-detail (max-width: 420px) {
 				.at-rh { flex-basis: 100%; }
 				.at-rhead { flex-wrap: wrap; }
+			}
+			@container at-wb (max-width: 359px) {
+				.at-top { padding-inline:4px; gap:4px; }
+				.at-top .at-brand { gap:3px; }
+				.at-top .at-mobilesummary, .at-top .at-pending { padding-inline:4px; }
+				.at-top .at-mobilesummary span { display:none; }
 			}
 			.at-workbar > * { min-width:0; max-width:100%; }
 			.at-workbar-id { display:flex; align-items:center; gap:9px; font-size:14px; letter-spacing:.025em; }
@@ -3583,6 +3657,123 @@ window.__ModuleLoader__.load({
 		/** 图标 + 文字（按钮、标题、标签共用；图标单色随文字色）。 */
 		function withIco(name, label, size = 13) {
 			return [h(Ico, { key: 'i', name, size }), h('span', { key: 't' }, label)];
+		}
+
+		async function requestJson(path, options, fallback) {
+			const response = await fetch(path, options).catch(() => null);
+			if (!response) throw new Error(fallback);
+			const body = await response.json().catch(() => null);
+			if (!response.ok || !body || body.ok === false) throw new Error(body?.error?.message || fallback);
+			return body;
+		}
+
+		const UPDATE_API = '/ai-team/api/plugin-update';
+		const UPDATE_PERIOD = 6 * 60 * 60 * 1000;
+
+		// 桌面侧栏和移动顶栏共用一次检查。弹窗打开后固定所见版本，避免检查改动待确认的版本。
+		function usePluginUpdate(t, ready, askConfirm) {
+			const [info, setInfo] = React.useState(null);
+			const [open, setOpen] = React.useState(false);
+			const [installed, setInstalled] = React.useState(null);
+			const [busy, setBusy] = React.useState('');
+			const [problem, setProblem] = React.useState('');
+			const next = React.useRef(0);
+			const active = React.useRef(false);
+			async function check(manual) {
+				if (active.current || installed) return;
+				active.current = true;
+				next.current = Date.now() + UPDATE_PERIOD;
+				setBusy('check');
+				setProblem('');
+				try {
+					const result = await requestJson(UPDATE_API + (manual ? '?refresh=1' : ''), { cache:'no-store' }, t('updateCheckFailed'));
+					if (!result.current || !result.latest) throw new Error(t('updateCheckFailed'));
+					setInfo(result);
+				} catch (error) {
+					setProblem(error.message || t('updateCheckFailed'));
+				} finally { active.current = false; setBusy(''); }
+			}
+			React.useEffect(() => {
+				if (!ready || open || installed) return;
+				let timer;
+				const schedule = () => {
+					clearTimeout(timer);
+					if (document.hidden) return;
+					if (Date.now() >= next.current) void check(false);
+					const remaining = next.current - Date.now();
+					timer = setTimeout(schedule, remaining > 0 ? remaining : UPDATE_PERIOD);
+				};
+				schedule();
+				document.addEventListener?.('visibilitychange', schedule);
+				return () => {
+					clearTimeout(timer);
+					document.removeEventListener?.('visibilitychange', schedule);
+				};
+			}, [ready, open, installed]);
+			const status = installed ? tf(t, installed.restartRequired ? 'updateInstalled' : 'updateApplied', installed)
+				: info?.restartRequired ? info.reason || t('updateRestart') : '';
+			const version = info?.available && !status ? info.latest : '';
+			const canInstall = version && info.canInstall === true && !problem;
+			const label = status || [info && tf(t,'updateCurrent',info),
+				version ? tf(t,'updateAvailable',info) : t('updateCheck')].filter(Boolean).join(' · ');
+			async function install() {
+				if (!canInstall || active.current) return;
+				active.current = true;
+				try {
+					if (!await askConfirm(tf(t,'updateInstall',{version}), tf(t,'updateConfirm',info))) return;
+					setBusy('install');
+					const result = await requestJson(UPDATE_API, {
+						method:'POST', headers:{'content-type':'application/json','X-AI-Team-Update':'confirm'},
+						body:JSON.stringify({version,confirm:true}),
+					}, t('updateFailed'));
+					if (result.version !== version || typeof result.restartRequired !== 'boolean') throw new Error(t('updateFailed'));
+					setInstalled(result);
+				} catch (error) {
+					setProblem(error.message || t('updateFailed'));
+				} finally { active.current = false; setBusy(''); }
+			}
+			const button = h('button',{type:'button',className:cx('at-version',version && 'at-version-new'),
+				'aria-label':label, title:label, 'aria-haspopup':'dialog','aria-expanded':open,
+				onClick:()=>{ setOpen(true); if (!info || (version && !info.canInstall)) void check(!info); }},
+				status ? t(installed?.restartRequired===false ? 'updateReload' : 'updateRestart') : version ? '↑ v'+version : info ? 'v'+info.current : t('updateVersion'));
+			const dialog = open && h(ModalBack,{busy:busy==='install', onClose:()=>setOpen(false)},
+				h('div',{className:'at-modal at-update',role:'dialog','aria-modal':'true','aria-label':t('updateTitle')},
+					h('h2',{className:'at-modaltitle'},t('updateTitle')),
+					h('div',{className:'at-modalactions'},
+						h('button',{className:'at-btn at-update-close',type:'button',disabled:busy==='install',onClick:()=>setOpen(false)},t('close')),
+						!installed && h('button',{type:'button',className:'at-btn at-update-check',disabled:!!busy,
+							onClick:()=>check(true)},t(busy==='check'?'updateChecking':'updateCheck'))),
+					info && !installed && h('div',{className:'at-barrow'},tf(t,'updateCurrent',info),
+						h('span',{className:'at-modalmeta'},tf(t,'updateChecked',{time:new Date(info.checkedAt).toLocaleString()}))),
+					problem && h('div',{className:'at-modalerror',role:'alert'},problem),
+					status ? h('strong',{role:'status'},status)
+					: version ? h('div',{className:'at-barrow'},
+						h('strong',null,tf(t,'updateAvailable',info)),
+						canInstall && h('button',{type:'button',className:'at-btn at-btn-primary at-update-install',disabled:!!busy,
+							onClick:install},busy==='install'?t('updateInstalling'):tf(t,'updateInstall',{version})))
+					: info && !problem && !busy && h('strong',{role:'status'},t('updateNone')),
+					version && !info.canInstall && h('div',null,info.reason || t('updateBlocked')),
+					version && !info.canInstall && info.command && h('div',null,t('updateManual'),
+						h('div',{className:'at-notesbox'},h('code',null,info.command))),
+					version && h(PluginReleaseNotes,{t,version})));
+			return {button, dialog};
+		}
+
+		function PluginReleaseNotes({t, version}) {
+			const [notes, setNotes] = React.useState(null);
+			React.useEffect(() => {
+				const controller = new AbortController();
+				const {signal} = controller;
+				requestJson(UPDATE_API+'/notes?version='+encodeURIComponent(version),{signal},t('updateNotesFailed')).then(result=>{
+					if (!signal.aborted) setNotes({version, text:result.version===version && typeof result.notes==='string' ? result.notes.trim() : ''});
+				},()=>{ if (!signal.aborted) setNotes({version,text:''}); });
+				return ()=>controller.abort();
+			},[version]);
+			return h('section',null,
+				h('div',{className:'at-barrow'},h('strong',null,t('updateNotes')),
+					h('a',{href:COMMUNITY_REPO+'/releases/tag/v'+encodeURIComponent(version),target:'_blank',rel:'noopener noreferrer'},t('updateLink'))),
+				h('div',{className:'at-notesbox at-update-notes',tabIndex:0},
+					notes?.version!==version ? t('loading') : notes.text || t('updateNotesFailed')));
 		}
 
 		/** 社区入口：GitHub Star 直接打开仓库，QQ 图标打开群号与二维码弹层。 */
@@ -5459,7 +5650,7 @@ window.__ModuleLoader__.load({
 			}
 		}
 
-		function GoalList({ t, progress, tasks, project, agents, planOptions, onTask, onPlan }) {
+		function GoalList({ t, progress, tasks, project, agents, planOptions, onTask, onPlan, decisions, onDecision }) {
 			const [offset, setOffset] = React.useState(null);
 			const open = offset !== null;
 			const [planning, setPlanning] = React.useState(false);
@@ -5480,6 +5671,15 @@ window.__ModuleLoader__.load({
 			const meter = (done, total) => h('span', {className:'at-progress', 'aria-hidden':true},
 				h('span', {style:{width:100 * done / total + '%'}}));
 			const currentGoal = goals.find(g=>g.currentId && g.currentId===focus);
+			// 以当前项目可打开的原问题为准，过期快照不能跳到同卡另一项或其他项目。
+			const decisionFor = goal => goal?.blocker?.kind === 'decision' && decisions.find(item =>
+				item.ref.taskId === goal.currentId && (!goal.blocker.itemId || item.id === goal.blocker.itemId));
+			const decision = decisionFor(currentGoal);
+			const decisionButton = item => h('button', {
+				type:'button', className:'at-btn at-btn-warn at-goal-decision',
+				title:item.ref.title || item.ref.questions[0].text,
+				onClick:() => { close(); onDecision(item.id); },
+			}, withIco('inbox',t('goal_decision')));
 			const blockerLabel = blocker => t('goal_' + blocker.kind)
 				+ (blocker.kind === 'dependency' ? blocker.detail : '');
 			return h(React.Fragment, null,
@@ -5490,7 +5690,8 @@ window.__ModuleLoader__.load({
 						currentGoal ? h('span', {className:'at-goalpreview'}, t('flowSteps') + ' ' + currentGoal.done + '/' + currentGoal.taskIds.length) : null,
 						h('span', { className: 'at-goalpreview' }, running.length>1 ? t('flowRunning')+' · '+running.length+' · '+running.map(task=>'#'+taskNo(task)).join(' ')
 							: current ? t('goalFocus') + ' #' + taskNo(current) + ' · ' + current.title : project.goal || project.name),
-						currentGoal?.blocker ? h(Tag, {tone:'warning'}, blockerLabel(currentGoal.blocker)) : null),
+						currentGoal?.blocker && currentGoal.blocker.kind !== 'decision' ? h(Tag, {tone:'warning'}, blockerLabel(currentGoal.blocker)) : null),
+					decision ? decisionButton(decision) : null,
 					planOptions ? h(Button, {size:'sm', variant:'outline', className:'at-flow-trigger', 'aria-haspopup':'dialog', onClick:()=>setPlanning(true)},
 						withIco('flow',t('flowPlan'),15)) : null),
 				planning && planOptions ? h(FlowEditor, {t, project, agents, options:planOptions, active:!!focus, onPlan, onClose:()=>setPlanning(false)}) : null,
@@ -5515,12 +5716,15 @@ window.__ModuleLoader__.load({
 							if (groupEnd <= first || start >= end) return null;
 							const active = !!focus && goal.currentId === focus;
 							const blocker = goal.blocker;
+							const pending = decisionFor(goal);
 							const status = goal.currentId ? (active ? 'goalFocus' : 'goalQueue') : (goal.cancelled ? 'stCancelled' : 'stDone');
 							return h('section', { key: goal.taskIds[0], className: 'at-goalcard', 'data-focus': active },
 								h('h3', null, '#' + (index + 1) + ' ' + goal.title,
 									h(Tag, { tone: active ? 'info' : status === 'stDone' ? 'success' : 'neutral' }, t(status)),
 									meter(goal.done, goal.taskIds.length), h(Tag, { tone: 'quiet' }, goal.done + '/' + goal.taskIds.length)),
-								blocker ? h('div', { className: 'at-goalblock' },
+								pending ? h('div', { className: 'at-goalblock' },
+									decisionButton(pending), pending.ref.title || pending.ref.questions[0].text)
+								: blocker && blocker.kind !== 'decision' ? h('div', { className: 'at-goalblock' },
 									h(Tag, { tone: blocker.kind === 'failure' ? 'danger' : 'warning' }, t('goalBlocked')),
 									blockerLabel(blocker) + (blocker.detail && blocker.kind !== 'dependency' ? ' · ' + blocker.detail : '')) : null,
 								goal.taskIds.slice(Math.max(0,first-start),end-start).map(id => {
@@ -6118,7 +6322,7 @@ window.__ModuleLoader__.load({
 			const named = tasks.filter(task => numbered.length ? numbered.includes(Number(taskNo(task))) : task.title && text.includes(task.title.toLowerCase()));
 			const targets = newRequest ? [] : numbered.length ? named : scoped.length ? scoped : named;
 			const decision = decisions.find(item=>scoped.some(task=>task.id===item.ref?.taskId));
-			const questions = decision?.ref?.questions?.length ? decision.ref.questions : [{id:'q1',text:decision?.ref?.title}];
+			const questions = decision?.ref.questions ?? [];
 			const prior = answers?.id===decision?.id ? answers?.values ?? [] : [];
 			const question = questions[prior.length];
 			const answer = decision && question && (/^(?:答|回答|answer)\s*[:：]\s*(.+)$/i.exec(query.trim())?.[1]
@@ -7070,12 +7274,7 @@ window.__ModuleLoader__.load({
 			const [edits, setEdits] = React.useState({});
 			const [error, setError] = React.useState('');
 			const [saving, setSaving] = React.useState(false);
-			async function request(options) {
-				const response = await fetch('/ai-team/api/prompts', options);
-				const body = await response.json();
-				if (!response.ok) throw new Error(body.error?.message || t('promptError'));
-				return body;
-			}
+			const request = options => requestJson('/ai-team/api/prompts', options, t('promptError'));
 			React.useEffect(() => {
 				let live = true;
 				request().then(data => { if (live) setSettings(data); }, () => { if (live) setError(t('promptError')); });
@@ -8964,9 +9163,17 @@ window.__ModuleLoader__.load({
 			return history;
 		}
 
-		function useSideChat(projectId, t) {
+		function useSideChat(projectId, t, sessions) {
 			const empty = {turns:[],draft:'',quote:'',open:false};
-			const [chat,setChat] = useProjectValue(projectId,empty);
+			const [chat,setChat] = useProjectValue(projectId,sessions?.get(projectId) ?? empty);
+			// DSH 切换会话时可能卸载标题栏。仅在本窗口内保留最近打开的旁聊。
+			React.useLayoutEffect(()=>{
+				if (!sessions) return;
+				sessions.delete(projectId);
+				if (!chat.turns.length && !chat.draft && !chat.quote) return;
+				sessions.set(projectId,{...chat,open:false,busy:false,error:''});
+				if (sessions.size>20) sessions.delete(sessions.keys().next().value);
+			},[sessions,projectId,chat]);
 			const requests = React.useRef(new Map());
 			const trigger = React.useRef(null);
 			React.useEffect(()=>()=>{
@@ -8998,7 +9205,7 @@ window.__ModuleLoader__.load({
 				edit({busy:true,error:''});
 				let error = 'sideFailed';
 				try {
-					const response = await fetch('/ai-team/api/projects/'+encodeURIComponent(projectId)+'/side-chat',{
+					const response = await fetch('/ai-team/api/'+(sessions?'sessions/':'projects/')+encodeURIComponent(projectId)+'/side-chat',{
 						method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,
 						body:JSON.stringify({...turn,history:sideHistory(chat.turns)}),
 					});
@@ -9006,7 +9213,8 @@ window.__ModuleLoader__.load({
 					if (controller.signal.aborted) return;
 					if (!response.ok || typeof result?.answer !== 'string' || !result.answer.trim()) {
 						error = ({ E_RUNTIME_UNAVAILABLE:'sideUnavailable', E_SIDE_CHAT_TIMEOUT:'sideTimeout',
-							E_SIDE_CHAT_BUSY:'sideBusy', E_INVALID_ARGUMENT:'sideInvalid', NOT_FOUND:'sideMissing' })[result?.error?.code] || error;
+							E_SIDE_CHAT_BUSY:'sideBusy', E_INVALID_ARGUMENT:'sideInvalid', NOT_FOUND:'sideMissing', E_NOT_FOUND:'sideMissing' })[result?.error?.code] || error;
+						if (sessions && (error==='sideMissing' || response.status===404)) error='sessionSideMissing';
 						return edit({busy:false,error});
 					}
 					edit({busy:false,draft:'',quote:'',truncated:false,
@@ -9020,7 +9228,7 @@ window.__ModuleLoader__.load({
 			return {chat,open,close,clear,edit,send};
 		}
 
-		function SideChat({t,projectId,side}) {
+		function SideChat({t,projectId,side,session=false}) {
 			const {chat,close,clear,edit,send} = side;
 			const input = React.useRef(null);
 			const follow = useFollowLatest({key:projectId,shown:true,count:chat.turns.length,tail:chat.turns.at(-1)});
@@ -9040,7 +9248,7 @@ window.__ModuleLoader__.load({
 					h('button',{type:'button',className:'at-btn at-side-close',onClick:close,title:t('sideClose'),'aria-label':t('sideClose')},h(Ico,{name:'close'}))),
 				h('p',{className:'at-side-hint'},t('sideHint')),
 				h('div',{className:'at-side-log',role:'log',ref:follow.ref,onScroll:follow.onScroll},
-					!chat.turns.length && !chat.quote && !chat.busy && h('p',null,t('sideEmpty')),
+					!chat.turns.length && !chat.quote && !chat.busy && h('p',null,t(session?'sessionSideEmpty':'sideEmpty')),
 					chat.turns.map((turn,i)=>h('div',{key:i,className:'at-side-turn'},
 						turn.quote && h('details',null,h('summary',null,t('sideQuote')),h('blockquote',null,turn.quote)),
 						h('div',{className:'at-side-question'},turn.question),
@@ -9292,6 +9500,7 @@ window.__ModuleLoader__.load({
 				dialogSeqRef.current += 1;
 				setDialog({ mode: 'confirm', title, body, resolve });
 			});
+			const pluginUpdate = usePluginUpdate(t, phase === 'ready', askConfirm);
 			const askPrompt = (title, { placeholder = '', value = '', options = null, optional = false } = {}) => new Promise((resolve) => {
 				dialogSeqRef.current += 1;
 				setDialog({
@@ -9810,11 +10019,13 @@ window.__ModuleLoader__.load({
 				const age = Date.now() - created;
 				return age > 72 * 60 * 60 * 1000 ? 'at-inboxstale2' : age > 24 * 60 * 60 * 1000 ? 'at-inboxstale' : '';
 			};
-			const inboxUnread = inboxItems.filter((item) => item.state === 'unread').length;
+			const pendingInbox = inboxItems.filter(isInboxPending);
+			const inboxUnread = pendingInbox.filter(item=>item.state==='unread').length;
 			const decisionIds = new Set(quadrants?.q1?.inboxIds ?? quadrants?.q1?.items?.filter(item=>item.kind==='inbox').map(item=>item.id));
-			const projectDecisions = inboxItems.filter(item => (item.projectId ?? projectId) === projectId && decisionIds.has(item.id));
+			const projectDecisions = pendingInbox.filter(item => (item.projectId ?? projectId) === projectId && decisionIds.has(item.id));
+			const taskQuestions = projectDecisions.filter(isOpenQuestion);
 			const decisionScope = decisionFilter?.projectId === projectId ? decisionFilter : null;
-			const visibleInbox = !decisionScope ? inboxItems.filter(item=>item.state==='unread') : decisionScope.id
+			const visibleInbox = !decisionScope ? pendingInbox : decisionScope.id
 				? projectDecisions.filter(item => item.id === decisionScope.id) : projectDecisions;
 			const riskTotal = risksData ? (risksData.counts.gates ?? 0) + risksData.counts.blocked + risksData.counts.failures + risksData.counts.staleDecisions : null;
 			const riskError = riskSnapshot?.projectId===projectId && riskSnapshot.error;
@@ -11277,12 +11488,12 @@ window.__ModuleLoader__.load({
 
 			function renderInbox() {
 				const sections = [
-					['unread','inboxNew',inboxUnread],
+					['unread','inboxOpen',pendingInbox.length],
 					['reviews','inboxReviews',pendingError?'!':pendingRows?.length],
 					['risks','inboxRisk',riskError?'!':riskTotal],
-					['history','inboxPast',inboxItems.length-inboxUnread],
+					['history','inboxPast',inboxItems.length-pendingInbox.length],
 				];
-				const entry = item => h('div', { key: (item.projectId ?? projectId)+':'+item.id, className: cx('at-inboxitem', inboxAge(item), item.state !== 'unread' && 'at-inboxdone') },
+				const entry = item => h('div', { key: (item.projectId ?? projectId)+':'+item.id, className: cx('at-inboxitem', inboxAge(item), !isInboxPending(item) && 'at-inboxdone') },
 					h('div', { className: 'at-inboxbody' },
 						h('div', { className: 'at-inboxtitle' },
 							item.type === 'decision_required'
@@ -11291,7 +11502,7 @@ window.__ModuleLoader__.load({
 									? tf(t, 'inboxCompletedTitle', { title: item.ref?.title ?? item.ref?.taskId ?? '' })
 									: t('inboxItemTitle')),
 						Array.isArray(item.ref?.questions) && item.ref.questions.length
-							? item.state === 'unread'
+							? isOpenQuestion(item)
 								? h(InboxDecision, { t, item, onSubmit: (target, answers, note) => answerDecision(target, answers, note) })
 								: h('ol', { className: 'at-inboxquestions' }, item.ref.questions.map((question, index) => h('li', { key: question.id ?? index },
 									h('span', { className: 'at-inboxquestion' }, question.text),
@@ -11313,11 +11524,11 @@ window.__ModuleLoader__.load({
 						item.ref?.kind === 'staffing_advice'
 							? staffingAdviceActions(item)
 							: item.ref?.taskId ? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => openInboxTask(item) }, t('inboxOpenTask')) : null,
-						item.type === 'decision_required' && item.state !== 'unread' && Array.isArray(item.ref?.questions) && item.ref.questions.length
+						item.type === 'decision_required' && !isInboxPending(item) && Array.isArray(item.ref?.questions) && item.ref.questions.length
 							? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => reopenDecision(item) }, t('decisionReopen'))
 							: null,
 						// R-06 决策回流：处理完回到项目现场，看团队接下来的动作。
-						item.state !== 'unread' ? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => { void followUpDecision(item); } }, t('decisionFollowUp')) : null,
+						!isInboxPending(item) ? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => { void followUpDecision(item); } }, t('decisionFollowUp')) : null,
 						item.state === 'unread' && !(item.type === 'decision_required' && Array.isArray(item.ref?.questions) && item.ref.questions.length)
 							? h('button', { className: 'at-btn at-btn-small at-btn-primary', type: 'button', onClick: () => ackInbox(item) }, t('inboxAck'))
 							: null));
@@ -11325,7 +11536,7 @@ window.__ModuleLoader__.load({
 					retry ? h('button',{className:'at-btn at-btn-small',type:'button',onClick:retry},t('retry')) : null);
 				function otherSection() {
 					if (inboxPane==='history') {
-						const past = inboxItems.filter(item=>item.state!=='unread');
+						const past = inboxItems.filter(item=>!isInboxPending(item));
 						return past.length ? past.map(entry) : notice('inboxNoPast');
 					}
 					if (inboxPane==='reviews') {
@@ -11393,7 +11604,7 @@ window.__ModuleLoader__.load({
 					h('div',{className:'at-stream'},
 						// Keep unsent answers and focus context when inspecting a risk or delivery.
 						h('div',{className:'at-inboxpanel',hidden:inboxPane!=='unread'},
-							visibleInbox.length ? visibleInbox.map(entry) : decisionScope ? notice('centerFiltered') :
+							visibleInbox.length ? visibleInbox.map(entry) : decisionScope ? notice('decisionClosed') :
 							h(EmptyState,{t,icon:'inbox',title:t('inboxEmptyTitle'),body:t('inboxEmptyBody'),
 								action:{label:t('inboxEmptyAction'),onClick:switchBoard}})),
 						inboxPane==='unread'?null:h('div',{className:'at-inboxpanel',key:inboxPane},otherSection())));
@@ -11466,7 +11677,7 @@ window.__ModuleLoader__.load({
 						if (isCurrentProject(projectId)) say(t('decomposeDone'));
 						refreshAfterSubmit();
 					},
-					decisions:inboxItems.filter(item=>item.requiresDecision && ['read','unread'].includes(item.state) && (!item.projectId || item.projectId===projectId)),
+					decisions:taskQuestions,
 					onAnswer:async (itemId,answers)=>{await runCommand('decision.answer',{itemId,answers});await reloadData();},
 					initialIds:drillTasks(data,centerScope), initialLabel:centerScope?.label, onClear:()=>setCenterFilter(null),
 					onMember:(id,event)=>{const member=data.agents.find(a=>a.id===id); if(member) openMemberView(member,event); else setCenterFilter({projectId,ids:tasks.filter(x=>memberOfTask(x,id)).map(x=>x.id)});},
@@ -11575,7 +11786,7 @@ window.__ModuleLoader__.load({
 					} },
 						h('summary', { className: 'at-mobilesummary', 'aria-label': t('menuAria') }, h(Ico, { name: 'menu', size: 14 }), h('span', null, t('menu'))),
 						menuOpen ? h('div', { className: 'at-mobilepop' }, h(LeftPanel, leftProps)) : null),
-					h('span', { className:'at-brand' },t('panel'),h(CommunityLinks,{t,qqOpen:communityQQOpen,onQQ:()=>setCommunityQQOpen(true)})),
+					h('span', { className:'at-brand' },h('strong',null,t('panel')),pluginUpdate.button,h(CommunityLinks,{t,qqOpen:communityQQOpen,onQQ:()=>setCommunityQQOpen(true)})),
 					inboxUnread > 0 ? h('button', { className: 'at-pending', type: 'button', onClick: switchInbox,
 						'aria-label': tf(t, 'inboxUnread', { n: inboxUnread }) }, t('inboxNew') + ' · ' + unread) : null),
 				h(ToastStack, { t, toasts, onClose: (id) => setToasts((prev) => prev.filter((toast) => toast.id !== id)) }),
@@ -11600,7 +11811,7 @@ window.__ModuleLoader__.load({
 				}):null,
 				h('div', { className: cx('at-grid', threadOpen && selectedTask && 'at-withthread') },
 					h('aside', { className: 'at-left', role: 'region', 'aria-label': t('projectsAria') },
-						h('div',{className:'at-brand'},h(PavilionMark,{size:28}),h('strong',null,t('panel')),h(CommunityLinks,{t,qqOpen:communityQQOpen,onQQ:()=>setCommunityQQOpen(true)})),
+					h('div',{className:'at-brand'},h(PavilionMark,{size:28}),h('strong',null,t('panel')),pluginUpdate.button,h(CommunityLinks,{t,qqOpen:communityQQOpen,onQQ:()=>setCommunityQQOpen(true)})),
 						h(LeftPanel,leftProps)),
 					h('main', { className: 'at-center' },
 						data.heapPressure ? h('div', { className: 'at-banner at-memory-pause', role: 'status' }, h('b', null, t('heapPressure')),
@@ -11627,6 +11838,7 @@ window.__ModuleLoader__.load({
 								hasDraft:!!(quickDraft?.text || quickDraft?.files?.length),
 								goal:data.collaboration || data.participant ? null : teamProject && data.goalProgress && scope==='project'
 									? h(GoalList, { key: teamProject.id, t, progress: data.goalProgress, tasks, project: teamProject, agents:data.agents, planOptions:data.planOptions, onTask: openTaskById,
+										decisions:taskQuestions, onDecision:showDecisions,
 										onPlan:async payload=>{
 											await runCommand('project.plan', payload, teamProject.id);
 											say(t('flowReady'));
@@ -12029,6 +12241,7 @@ window.__ModuleLoader__.load({
 						onPick: (path) => { workspacePicker.onPick(path); setWorkspacePicker(null); },
 						onClose: () => setWorkspacePicker(null),
 					}) : null,
+					pluginUpdate.dialog,
 					dialog ? h(WorkbenchDialog, { key: dialogSeqRef.current, t, dialog, onDismiss: () => setDialog(null) }) : null,
 					communityQQOpen ? h(CommunityDialog, { t, onClose: () => setCommunityQQOpen(false) }) : null,
 					shortcutsOpen ? h(ModalBack, { onClose: () => setShortcutsOpen(false) },
@@ -12257,6 +12470,80 @@ window.__ModuleLoader__.load({
 						p.quote?h('q',null,p.quote):null))):null);
 		}
 
+		// 只读子代理没有 DSH 引用菜单。标题按钮只读本窗口、本会话同一条消息内的选区。
+		function sessionSelection(button,sessionId) {
+			const selection=button.ownerDocument?.getSelection?.();
+			if (!selection || selection.isCollapsed || selection.rangeCount!==1) return '';
+			const element=node=>node?.nodeType===1?node:node?.parentElement;
+			const message=node=>element(node)?.closest?.('[data-chat-node-key]');
+			const anchor=message(selection.anchorNode),focus=message(selection.focusNode);
+			const item=anchor ?? focus;
+			if (!item || !['user','assistant-step','steering'].includes(item.dataset.chatFlowKind)) return '';
+			const frame=item.closest('[data-conversation-session]');
+			if (frame?.dataset.conversationSession!==sessionId) return '';
+			const text=selection.toString().trim();
+			if (anchor!==focus) {
+				// 三击选段可延伸到相邻控件。Range 还包含不可选的用量和时间，
+				// 只核对浏览器实际选中的文字，确保它完全来自同一条消息。
+				const outside=anchor?selection.focusNode:selection.anchorNode;
+				if ((anchor && focus) || element(outside)?.closest?.('[data-conversation-session]')!==frame ||
+					!item.innerText.includes(text)) return '';
+			}
+			return text;
+		}
+
+		// 右侧子会话没有独立标题栏。只读模式下 DSH 保留输入区但会将其隐藏，
+		// 将按钮放在同一个会话容器的顶部，避免跟随输入区隐藏或挡住正文。
+		function EmbeddedSideChat(props) {
+			const anchor=React.useRef(null);
+			const [root,setRoot]=React.useState(null);
+			React.useLayoutEffect(()=>{
+				const content=anchor.current?.closest('[data-conversation-content]');
+				const next=content?.dataset.conversationVariant==='embedded' &&
+					content.dataset.conversationSession===props.sessionId ? content : null;
+				if (next!==root) setRoot(next);
+			});
+			const stop=event=>event.stopPropagation();
+			return h(React.Fragment,null,
+				h('span',{hidden:true,ref:anchor,className:'at-session-side-anchor'}),
+				root && require('react-dom').createPortal(
+					h('div',{className:'at-embedded-side-bar',onMouseDown:stop,onClick:stop,onKeyDown:stop},
+						h(SessionSideChat,{...props,embedded:root})),root));
+		}
+
+		function SessionSideChat({sessionId,useDocumentPortal,t,sessions,targets,embedded=null}) {
+			const Portal=useDocumentPortal?.();
+			const side=useSideChat(sessionId,t,sessions);
+			const button=React.useRef(null);
+			const panel=React.useRef(null);
+			React.useLayoutEffect(()=>{
+				const quote=(id,doc,source,text)=>{
+					if (id!==sessionId || embedded!==source || button.current?.ownerDocument!==doc) return false;
+					side.open(button.current,text);
+					return !side.chat.busy;
+				};
+				targets.set(button,quote);
+				return ()=>{ targets.delete(button); };
+			},[sessionId,targets,side,embedded]);
+			React.useLayoutEffect(()=>{
+				// 旧宿主没有文档 Portal 时用浏览器顶层，避免被标题栏裁剪。
+				if (side.chat.open && !Portal) panel.current?.showPopover?.();
+			},[side.chat.open,Portal]);
+			const content=side.chat.open && h('div',{className:cx('at-root at-session-side',embedded && 'at-from-sidebar'),ref:panel,
+				popover:Portal?undefined:'manual',role:'dialog','aria-label':t('direct_side_chat')},
+				h(SideChat,{t,projectId:sessionId,side,session:true}));
+			return h(React.Fragment,null,
+				h('button',{type:'button',className:'at-session-board at-session-chat-toggle',ref:button,
+					title:t('sessionSideHint'),'aria-label':t('direct_side_chat'),'aria-expanded':side.chat.open,
+					'aria-haspopup':'dialog',onPointerDown:event=>event.preventDefault(),
+					onClick:event=>{
+						const text=sessionSelection(event.currentTarget,sessionId);
+						if (side.chat.open && !text) side.close();
+						else side.open(event.currentTarget,text);
+					}},h(Ico,{name:'chat',size:18}),embedded && t('direct_side_chat')),
+				content && Portal ? h(Portal,null,content) : content);
+		}
+
 		function SessionBoardShortcut({ sessionId, useSession, t, openBoard }) {
 			const running = useSession((snapshot) => snapshot.running);
 			const [target, setTarget] = React.useState(null);
@@ -12332,6 +12619,31 @@ window.__ModuleLoader__.load({
 			ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
 				name: 'conversation.session.header.actions', id: 'ai-team-board', order: 25,
 			}, (props) => typeof layout()?.selectPanel === 'function' && h(SessionBoardShortcut, { ...props, t, openBoard })));
+			const sessions=new Map(), targets=new Map();
+			ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+				name:'conversation.session.header.actions',id:'ai-team-side-chat',order:24,
+			},props=>props.sessionId && h(SessionSideChat,{...props,key:props.sessionId,t,sessions,targets})));
+			ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+				name:'conversation.input.overlay',id:'ai-team-embedded-side-chat',order:24,
+			},props=>props.sessionId && h(EmbeddedSideChat,{...props,key:props.sessionId,t,sessions,targets})));
+			ctx.slots.inject('conversation.chat.selection-actions', () => ctx.slots.register({
+				name:'conversation.chat.selection-actions',id:'ai-team-side-explain',order:25,
+			},({sessionId,readText,clearSelection,dismiss})=>h('button',{
+				type:'button',className:'at-session-chat-explain',onPointerDown:event=>event.preventDefault(),
+				onClick:event=>{
+					const text=readText()?.trim();
+					if (!text) return dismiss();
+					const doc=event.currentTarget.ownerDocument;
+					const node=doc.getSelection?.()?.anchorNode;
+					const frame=(node?.nodeType===1?node:node?.parentElement)?.closest?.('[data-conversation-content]');
+					const source=frame?.dataset.conversationVariant==='embedded'?frame:null;
+					for (const quote of targets.values()) {
+						if (!quote(sessionId,doc,source,text)) continue;
+						clearSelection();
+						return dismiss();
+					}
+				},
+			},t('sideExplain'))));
 		}
 
 		return { inject: ['slots', 'locale'], apply };

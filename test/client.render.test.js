@@ -487,6 +487,153 @@ test('session header keeps the board shortcut scoped to the current session', as
 	assert.equal(render('ordinary-session'), null, 'changing sessions hides the previous shortcut immediately');
 });
 
+async function sessionChatHarness() {
+	const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+	const React = makeReact(), slots = new Map(), requests = [];
+	let definition;
+	const doc = {createElement:()=>({dataset:{},remove(){}}),head:{append(){}},
+		getSelection:()=>{throw new Error('不能读取全局文档的选区');}};
+	vm.runInNewContext(source, {
+		window:{__ModuleLoader__:{load(value){definition=value;}}},document:doc,AbortController,console,
+		fetch:async(url,options)=>{
+			requests.push({url,method:options.method,body:JSON.parse(options.body)});
+			return {ok:true,json:async()=>({answer:'回答 '+requests.length})};
+		},
+	});
+	const portals=[];
+	definition.factory(name=>name==='react-dom'?{
+		createPortal(child,root) { portals.push(root); return child; },
+	}:React).apply({
+		effect(fn){fn();},locale:{register(){},bind:()=>key=>key},
+		slots:{inject(name,register){register();},register(options,render){slots.set(options.id,render);}},
+	});
+	const ownerDocument={getSelection:()=>null};
+	const trigger={ownerDocument,isConnected:true,focus(options){assert.equal(options.preventScroll,true);}};
+	const inputActions = {insertQuote:()=>assert.fail('不能写入主输入框')};
+	const Portal=({children})=>children;
+	const render=sessionId=>{
+		const tree=slots.get('ai-team-side-chat')({sessionId,useDocumentPortal:()=>Portal,inputActions});
+		const button=byClass(tree,'at-session-chat-toggle')[0];
+		if(button) button.props.ref.current=trigger;
+		return tree;
+	};
+	const explain=(sessionId,props)=>byType(slots.get('ai-team-side-explain')({sessionId,inputActions,...props}),'button')[0];
+	const embedded=(sessionId,root)=>{
+		const paint=()=>slots.get('ai-team-embedded-side-chat')({sessionId,useDocumentPortal:()=>Portal,inputActions});
+		const anchor=byClass(paint(),'at-session-side-anchor')[0];
+		anchor.props.ref.current={closest:selector=>selector==='[data-conversation-content]'?root:null};
+		paint();
+		const tree=paint();
+		const button=byClass(tree,'at-session-chat-toggle')[0];
+		if(button) button.props.ref.current=trigger;
+		return tree;
+	};
+	return {requests,trigger,render,explain,embedded,portals};
+}
+
+test('DSH 右栏内嵌子会话不挂标题栏，旁聊在隐藏的输入框外可用，只读和可继续均能引用',async()=>{
+	for(const readOnly of [true,false]) {
+		const {requests,trigger,embedded,explain,portals}=await sessionChatHarness();
+		const id='child-1';
+		const root={dataset:{conversationVariant:'embedded',conversationSession:id}};
+		const paint=()=>embedded(id,root);
+		const control=name=>byClass(paint(),name)[0]?.props;
+		assert.equal(byClass(embedded(id,{dataset:{conversationVariant:'main',conversationSession:id}}),'at-session-chat-toggle').length,0);
+		assert.equal(byClass(embedded(id,{dataset:{conversationVariant:'embedded',conversationSession:'other'}}),'at-session-chat-toggle').length,0);
+		assert.ok(control('at-session-chat-toggle'));
+		assert.equal(portals.at(-1),root);
+		const msg={dataset:{chatFlowKind:'assistant-step'},closest:()=>root};
+		const node={parentElement:{closest:selector=>selector==='[data-chat-node-key]'?msg:root}};
+		trigger.ownerDocument.getSelection=()=>({rangeCount:1,anchorNode:node,focusNode:node,toString:()=>'子会话选文'});
+		if (readOnly) {
+			control('at-session-chat-toggle').onClick({currentTarget:trigger});
+		} else {
+			explain(id,{readText:()=>'子会话选文',dismiss(){},clearSelection(){}}).props.onClick({currentTarget:trigger});
+		}
+		assert.ok(control('at-side-context'));
+		await control('at-side-send').onClick();
+		assert.deepEqual(requests,[{url:'/ai-team/api/sessions/child-1/side-chat',method:'POST',
+			body:{question:'sideQuestion',quote:'子会话选文',history:[]}}]);
+	}
+});
+
+test('DSH 原生旁聊从选文菜单读取当前会话，主会话与子代理的提问和追问互相隔离',async()=>{
+	const {requests,trigger,render,explain}=await sessionChatHarness();
+	let sessionId='main';
+	const control=name=>byClass(render(sessionId),name)[0]?.props;
+	const toggle=()=>control('at-session-chat-toggle').onClick({currentTarget:trigger});
+	assert.equal(control('at-side-chat'),undefined);
+	let cleared=0,dismissed=0;
+	const select=(id,text,button=trigger)=>explain(id,{readText:()=>text,clearSelection:()=>cleared++,dismiss:()=>dismissed++})
+		.props.onClick({currentTarget:button});
+	select('main',null);
+	select('other','不能跨会话引用');
+	select('main','另一窗口的选文',{ownerDocument:{}});
+	assert.equal(control('at-side-chat'),undefined);
+	select('main','  解释这句  ');
+	assert.equal(cleared,1);
+	assert.ok(dismissed);
+	assert.equal(byType(render(sessionId),'Portal').length,1);
+	assert.equal(requests.length,0);
+	const question=control('at-side-input').value;
+	assert.equal(question,'sideQuestion');
+	await control('at-side-send').onClick();
+	assert.deepEqual(requests,[{url:'/ai-team/api/sessions/main/side-chat',method:'POST',body:{question,quote:'解释这句',history:[]}}]);
+	control('at-side-close').onClick();
+	sessionId='child/1?x';
+	assert.equal(control('at-side-chat'),undefined);
+	toggle();
+	assert.doesNotMatch(JSON.stringify(render(sessionId)),/解释这句|回答 1/);
+	control('at-side-input').onChange({target:{value:'独立问题'}});
+	await control('at-side-send').onClick();
+	assert.deepEqual(requests[1],{url:'/ai-team/api/sessions/child%2F1%3Fx/side-chat',method:'POST',body:{question:'独立问题',history:[]}});
+	control('at-side-close').onClick();
+	sessionId='main';
+	toggle();
+	control('at-side-input').onChange({target:{value:'追问'}});
+	await control('at-side-send').onClick();
+	assert.deepEqual(requests[2].body,{question:'追问',history:[{question,quote:'解释这句',answer:'回答 1'}]});
+});
+
+test('DSH 只读子代理没有选文菜单时，标题入口只接收同一会话同一条消息内的选区',async()=>{
+	const {requests,trigger,render}=await sessionChatHarness();
+	const control=name=>byClass(render('child'),name)[0]?.props;
+	const source=(sessionId,kind='assistant-step')=>{
+		const session={dataset:{conversationSession:sessionId}};
+		const node={dataset:{chatFlowKind:kind},closest:selector=>selector==='[data-conversation-session]'?session:null};
+		return {parentElement:{closest:selector=>selector==='[data-chat-node-key]'?node:null}};
+	};
+	const child=source('child'),foreign=source('main'),tool=source('child','tool');
+	for(const [anchorNode,focusNode,valid] of [[foreign,foreign,false],[child,source('child'),false],
+		[tool,tool,false],[{},child,false],[child,child,true]]) {
+		trigger.ownerDocument.getSelection=()=>({rangeCount:1,anchorNode,focusNode,toString:()=>'选中段落'});
+		control('at-session-chat-toggle').onClick({currentTarget:trigger});
+		assert.equal(!!control('at-side-context'),valid);
+		if(valid) assert.match(JSON.stringify(control('at-side-input').value),/sideQuestion/);
+		control('at-side-close').onClick();
+	}
+	assert.equal(requests.length,0);
+});
+
+test('DSH 整段选文可以含同一会话的空白尾行，拒绝附带其他正文或跨会话的选区',async()=>{
+	for (const [reverse,tail,foreign,valid] of [[false,'\n\n',false,true],[true,'\n',false,true],
+		[false,'\n其他正文',false,false],[false,'\n',true,false]]) {
+		const {trigger,render}=await sessionChatHarness();
+		const frame={dataset:{conversationSession:'child'}};
+		const node={dataset:{chatFlowKind:'assistant-step'},closest:()=>frame,innerText:'说明'};
+		const text={parentElement:{closest:()=>node}};
+		const spacer={parentElement:{closest:sel=>sel==='[data-conversation-session]'?(foreign?{}:frame):null}};
+		trigger.ownerDocument.getSelection=()=>({
+			rangeCount:1,anchorNode:reverse?spacer:text,focusNode:reverse?text:spacer,toString:()=>'说明'+tail,
+			getRangeAt:()=>({toString:()=>'说明用量 0 tok14:25'}),
+		});
+		byClass(render('child'),'at-session-chat-toggle')[0].props.onClick({currentTarget:trigger});
+		const quote=byType(render('child'),'blockquote')[0];
+		assert.equal(!!quote,valid);
+		if (valid) assert.equal(quote.children.at(-1),'说明');
+	}
+});
+
 function byClass(tree, className) {
 	const found = [];
 	const visit = (node) => {
@@ -511,7 +658,7 @@ function byType(tree, type) {
 	return found;
 }
 
-async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,sideChat,collaboration,onActivate,markdown=true}={}) {
+async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,sideChat,pluginUpdate,collaboration,onActivate,markdown=true}={}) {
 	const source=await readFile(new URL('../client.js',import.meta.url),'utf8');
 	const data=structuredClone(BOOTSTRAP),React=makeReact(),commands=[],uploads=[];
 	data.projects[0].owner='a1';
@@ -535,6 +682,7 @@ async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,
 			if (url==='/ai-team/api/collaboration' && collaboration) return ok(await collaboration(JSON.parse(options.body)));
 			if (history && url.includes('/members/') && url.includes('/history')) return history(url,options);
 			if (sideChat && url.endsWith('/side-chat')) return sideChat(url,options);
+			if (pluginUpdate && url.startsWith('/ai-team/api/plugin-update')) return pluginUpdate(url,options);
 			if (url.startsWith('/ai-team/api/risks') && onRiskRequest) { onRiskRequest(url); return ok(RISKS); }
 			if (url==='/ai-team/api/teams' && teams) return ok({teams:await teams});
 			if (url==='/ai-team/api/session-frame') { onFrame(JSON.parse(options.body).id); return ok({}); }
@@ -1790,7 +1938,7 @@ test('模型异常仅凭宿主提示展示，关闭同一事件后不打扰，�
 	const banner=()=>find(render(),'at-model-alert');
 	assert.equal(banner(),undefined,'旧失败记录本身不触发');
 	const agent=data.agents[0];
-	for (const [kind,label] of [['quota',/配额/],['network',/网络/],['timeout',/超时/],['auth',/权限/],['unavailable',/不可用/]]) {
+	for (const [kind,label] of [['quota',/配额/],['network',/网络/],['timeout',/模型请求超时/],['auth',/权限/],['unavailable',/不可用/]]) {
 		agent.modelAlert={kind,at:100};
 		assert.match(JSON.stringify(banner()),label);
 		find(banner(),'at-noteclose').props.onClick();
@@ -1803,7 +1951,7 @@ test('模型异常仅凭宿主提示展示，关闭同一事件后不打扰，�
 	assert.deepEqual(commands,[]);
 });
 
-test('异常提示直达原批量配置窗口，只勾本项目受影响成员，仅对仍在等待的同一请求发送切换标志',async()=>{
+test('异常提示直达原批量配置窗口，只勾本项目报错成员，仅对同一次故障发送切换标志',async()=>{
 	const {data,render,find,tick,commands,update}=await dispatchHarness({
 		setup(data) {
 			data.agents[0].modelAlert={kind:'timeout',at:101};
@@ -1816,7 +1964,7 @@ test('异常提示直达原批量配置窗口，只勾本项目受影响成员�
 	});
 	find(find(render(),'at-model-alert'),'at-btn-accent').props.onClick();
 	const dialog=()=>find(render(),'at-model-picker');
-	assert.match(JSON.stringify(dialog()),/只停止仍在等待的模型请求.*保留已完成操作.*不打断/);
+	assert.match(JSON.stringify(dialog()),/下次唤醒时生效.*当前回合和正在执行的工具会继续运行/);
 	assert.doesNotMatch(JSON.stringify(dialog()),/已退役成员/);
 	const checks=byType(find(dialog(),'at-peoplecheck'),'input');
 	assert.deepEqual(checks.map(box=>box.props.checked),[true,true,false,true]);
@@ -3056,6 +3204,75 @@ test('the goal list surfaces concurrent tasks and opens the selected branch',asy
 	assert.equal(find(render(),'ThreadPanel').props.task.id,'t2');
 });
 
+function goalDecisionFixture(data) {
+	const [item,,staffing]=data.inbox;
+	item.ref={taskId:'t1',title:'确认排查分工',questions:[{id:'q1',text:'是否授权只读排查？',options:['是','否']}]};
+	const other={...item,projectId:'prj_other',ref:{...item.ref,title:'另一项目的同编号决策'}};
+	staffing.ref.taskId='t1';
+	const failure={...item,id:'failure',ref:{taskId:'t1',category:'member_failure',title:'成员会话中断'}};
+	data.inbox=[other,staffing,failure,item];
+	data.quadrants.q1.inboxIds=[staffing.id,failure.id,item.id];
+	data.goalProgress={focus:'t1',completed:0,updatedAt:now,goals:[{
+		title:'仿真',taskIds:['t1'],currentId:'t1',done:0,
+		blocker:{kind:'decision',itemId:item.id,detail:item.ref.title},
+	}]};
+	return item;
+}
+
+for (const entry of ['目标栏','目标清单弹窗']) {
+	test(entry+'直达本项目待答问题，提交后刷新并撤销提示',async()=>{
+		let target;
+		const {render,find,data,commands,update,select}=await dispatchHarness({
+			setup(data){
+				target=goalDecisionFixture(data);
+				if(entry==='目标栏') target.state='read';
+				else target.projectId=data.project.id;
+			},
+			bootstrap:(_url,data)=>({ok:true,json:async()=>structuredClone(data)}),
+			post(){
+				target.state='resolved';
+				delete data.goalProgress.goals[0].blocker;
+				data.quadrants.q1.inboxIds=['i3','failure'];
+				return {ok:true,json:async()=>({})};
+			},
+		});
+		if(entry==='目标栏'){
+			const top=find(render(),'at-goal-decision');
+			assert.equal(top?.type,'button');
+			top.props.onClick();
+		} else {
+			find(render(),'at-goalbutton').props.onClick();
+			const actions=byType(find(render(),'at-goalblock'),'button');
+			assert.equal(actions.length,1);
+			actions[0].props.onClick();
+		}
+		assert.deepEqual(byClass(render(),'at-inboxtitle').map(node=>node.children[0]),[target.ref.title]);
+		assert.equal(find(render(),'at-goal-dialog'),undefined);
+		assert.equal(commands.length,0);
+		update(find(render(),'at-decisionselect').props,'是');
+		await byType(find(render(),'InboxDecision'),'button').find(node=>node.children.includes('提交决策')).props.onClick();
+		assert.deepEqual(commands,[{url:'/ai-team/api/projects/prj_t/commands',type:'decision.answer',
+			payload:{itemId:'i1',answers:[{id:'q1',value:'是'}]}}]);
+		assert.equal(find(render(),'InboxDecision'),undefined);
+		await select(data.project);
+		assert.ok(find(render(),'at-goalstrip'));
+		assert.equal(find(render(),'at-goal-decision'),undefined);
+	});
+}
+
+test('目标栏不把已答决策、跨项目同编号项和无问题的成员提醒显示成等你决定',async()=>{
+	const {render,find,data}=await dispatchHarness({setup(data){
+		goalDecisionFixture(data).state='resolved';
+	}});
+	for(const itemId of ['i1','i3','failure',undefined]){
+		data.goalProgress.goals[0].blocker.itemId=itemId;
+		const strip=find(render(),'at-goalstrip');
+		assert.ok(strip);
+		assert.equal(find(strip,'at-goal-decision'),undefined,itemId);
+		assert.doesNotMatch(JSON.stringify(strip),/等你决定/);
+	}
+});
+
 test('manual handoff, QA fields and asynchronous attachment uploads only affect their original project',async()=>{
 	let complete;
 	const {data,render,find,panel,editor,update,open,select,tick}=await dispatchHarness({
@@ -4231,6 +4448,130 @@ test('成员资料技能页确认后移除技能，取消/失败不改动并可�
 	assert.deepEqual(byClass(profile(),'at-tcskill').map((node)=>node.children[0]),['nuwa-skill']);
 	assert.ok(byClass(profile(),'at-modalmeta').find((node)=>JSON.stringify(node.children).includes('已从「青岚」移除技能「archify」')),'成功后显示移除回执');
 	assert.equal(find(profile(),'at-modalerror'),undefined,'重试成功后旧错误已清除');
+});
+
+const updateInfo = {ok:true,current:'0.6.6',latest:'0.6.7',available:true,profile:'desktop',canInstall:true,checkedAt:1234567890};
+const updateResponse = body => ({ok:body.ok,json:async()=>body});
+
+test('插件更新检查由两个品牌栏共用，隐藏期间暂停，恢复时按六小时间隔检查',async()=>{
+	const document=Object.assign(new EventTarget(),{hidden:true,createElement:()=>({dataset:{}}),head:{append(){}},querySelector:()=>null});
+	const period=6*60*60*1000, requests=[],timers=new Map();
+	let now=10000;
+	const {render,find,tick,select,data}=await dispatchHarness({
+		browser:{document,Date:class extends Date{static now(){return now;}},
+			setTimeout(fn,ms){timers.set(ms,fn);return ms;},clearTimeout(ms){timers.delete(ms);}},
+		pluginUpdate(url){requests.push(url);return updateResponse({...updateInfo,available:false,latest:updateInfo.current});},
+	});
+	const hide=value=>{document.hidden=value;document.dispatchEvent(new Event('visibilitychange'));};
+	assert.equal(requests.length,0);
+	hide(false);await tick();
+	assert.equal(byClass(render(),'at-version').length,2);
+	assert.equal(find(render(),'at-version').children[0],'v0.6.6');
+	await select(data.projects[1]);
+	assert.deepEqual(requests,['/ai-team/api/plugin-update']);
+	now+=period;
+	timers.get(period)();await tick();
+	assert.equal(requests.length,2);
+	hide(true);
+	assert.ok(!timers.has(period));
+	now+=period-1;
+	hide(false);await tick();
+	assert.equal(requests.length,2);
+	hide(true);now+=2;hide(false);await tick();
+	assert.equal(requests.length,3);
+	find(render(),'at-version').props.onClick();
+	assert.match(JSON.stringify(find(render(),'at-update')),/暂无可用更新/);
+	await find(render(),'at-update-check').props.onClick();
+	assert.equal(requests.at(-1),'/ai-team/api/plugin-update?refresh=1');
+});
+
+test('插件更新只在查看时加载纯文本说明，确认后单次安装，区分重启与热更新',async()=>{
+	for(const restartRequired of [true,false]){
+		const requests=[],notes='<img src=x onerror=alert(1)>\n改进团队管理';
+		const {render,find,tick,commands}=await dispatchHarness({pluginUpdate(url,options){
+			requests.push({url,options});
+			if(options.method==='POST')return updateResponse({ok:true,version:'0.6.7',restartRequired});
+			if(url.includes('/notes?'))return updateResponse({ok:true,version:'0.6.7',notes,url:'javascript:unsafe()'});
+			return updateResponse(updateInfo);
+		}});
+		assert.equal(requests.length,1);
+		const buttons=byClass(render(),'at-version-new');
+		assert.equal(buttons.length,2);
+		assert.match(buttons[1].children[0],/0\.6\.7/);
+		buttons[1].props.onClick();render();await tick();
+		assert.equal(requests[1].url,'/ai-team/api/plugin-update/notes?version=0.6.7');
+		const panel=()=>find(render(),'at-update');
+		assert.equal(find(panel(),'at-update-notes').children[0],notes);
+		assert.equal(byType(panel(),'img').length,0);
+		assert.equal(byType(panel(),'a')[0].props.href,'https://github.com/suifei/dsh-ai-team/releases/tag/v0.6.7');
+		const confirm=()=>find(render(),'WorkbenchDialog');
+		find(panel(),'at-update-install').props.onClick();
+		assert.match(JSON.stringify(confirm()),/desktop/);
+		byType(confirm(),'button')[0].props.onClick();await tick();
+		assert.equal(requests.length,2);
+		const install=find(panel(),'at-update-install').props.onClick;
+		install();install();
+		assert.equal(requests.length,2);
+		byType(confirm(),'button')[1].props.onClick();await tick();
+		assert.equal(requests.length,3);
+		assert.equal(requests[2].url,'/ai-team/api/plugin-update');
+		assert.equal(requests[2].options.headers['X-AI-Team-Update'],'confirm');
+		assert.deepEqual(JSON.parse(requests[2].options.body),{version:'0.6.7',confirm:true});
+		assert.match(JSON.stringify(panel()),restartRequired?/重启 DSH/:/刷新工作台/);
+		assert.ok(!find(panel(),'at-update-install'));
+		assert.equal(commands.length,0);
+	}
+});
+
+test('插件更新后台失败保持安静，手动检查和重新打开时重新核对可安装状态，安装失败不重发',async()=>{
+	const checks=[],command='dsh plugin --profile desktop add @suifei/dsh-ai-team@0.6.7';
+	let posts=0;
+	const {render,find,tick}=await dispatchHarness({pluginUpdate(url,options){
+		if(options.method==='POST'){posts++;return updateResponse({ok:false,error:{message:'安装前检测到会话正在运行'}});}
+		if(url.includes('/notes?'))throw new Error('offline');
+		checks.push(url);
+		if(checks.length===1)throw new Error('offline');
+		if(checks.length===2)return updateResponse({...updateInfo,canInstall:false,reason:'其他项目正在工作',command});
+		if(checks.length===3)return updateResponse(updateInfo);
+		return updateResponse({...updateInfo,canInstall:false,restartRequired:true,reason:'已装好，等待重启'});
+	}});
+	const click=name=>find(render(),'at-'+name).props.onClick();
+	const panel=()=>find(render(),'at-update');
+	assert.ok(!panel());
+	assert.doesNotMatch(JSON.stringify(render()),/offline/);
+	click('version');await tick();render();await tick();
+	assert.equal(checks[1],'/ai-team/api/plugin-update?refresh=1');
+	assert.ok(!find(panel(),'at-update-install'));
+	assert.match(JSON.stringify(panel()),/其他项目正在工作/);
+	assert.equal(byType(panel(),'code')[0].children[0],command);
+	assert.match(JSON.stringify(panel()),/暂时无法获取更新内容/);
+	assert.match(byType(panel(),'a')[0].props.href,/releases\/tag\/v0\.6\.7$/);
+	click('update-close');click('version');await tick();
+	assert.equal(checks[2],'/ai-team/api/plugin-update');
+	click('update-install');
+	byType(find(render(),'WorkbenchDialog'),'button')[1].props.onClick();await tick();
+	assert.match(JSON.stringify(panel()),/安装前检测到会话正在运行/);
+	assert.ok(!find(panel(),'at-update-install'));
+	await click('update-check');
+	assert.match(JSON.stringify(panel()),/已装好，等待重启/);
+	assert.ok(!find(panel(),'at-update-install'));
+	assert.equal(posts,1);
+});
+
+test('插件更新安装回执中断时先核对版本，关闭重开不重复安装',async()=>{
+	let posts=0;
+	const {render,find,tick}=await dispatchHarness({pluginUpdate(url,options){
+		if(options.method==='POST'){posts++;throw new TypeError('Failed to fetch');}
+		return updateResponse(url.includes('/notes?')?{ok:true,version:'0.6.7',notes:'改进讨论'}:updateInfo);
+	}});
+	const click=name=>find(render(),'at-'+name).props.onClick();
+	click('version');
+	click('update-install');
+	byType(find(render(),'WorkbenchDialog'),'button')[1].props.onClick();await tick();
+	click('update-close');click('version');await tick();
+	assert.equal(posts,1);
+	assert.match(JSON.stringify(find(render(),'at-update')),/DSH 插件管理中核对版本/);
+	assert.ok(!find(render(),'at-update-install'));
 });
 
 test('品牌栏提供GitHub Star与QQ群入口，QQ弹层显示群号二维码、可关闭且不写项目',async()=>{
