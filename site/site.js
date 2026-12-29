@@ -75,7 +75,8 @@
       $('.viewer h1').textContent = title;
       document.title = title + ' · 文渊阁界面导览';
       $('#note').textContent = note;
-      const origin = note.includes('隔离 DSH 演示') ? 'DSH Web 演示 · 虚构数据'
+      const origin = image.startsWith('update-') ? '界面演示 · 模拟更新'
+        : note.includes('隔离 DSH 演示') ? 'DSH Web 演示 · 虚构数据'
         : image === 'collaboration-discussion' ? '双 DSH Web 实测 · 虚构订单'
         : ['member-chat', 'member-profile'].includes(image) ? '界面演示 · 虚构数据'
         : doc === 'collaboration' ? '双 DSH Web 实测 · 受控模型 · 虚构订单'
