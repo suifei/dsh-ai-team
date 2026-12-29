@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openLedger } from '../lib/ledger/writer.js';
+import { fold } from '../lib/ledger/fold.js';
 import { TeamService } from '../lib/host/service.js';
 import { FAILURE_CATEGORY } from '../lib/runtime/failure-policy.js';
 
@@ -34,6 +35,15 @@ test('an unresumable session stops the member and asks Human; rebinding keeps th
 		// 同一失败不重复刷决策项。
 		const again = await service.recordMemberFailure('a1', { category: 'session', code: 'NOT_RESUMABLE', message: 'not resumable' }, 'prj_s');
 		assert.equal(again.inboxItem, null);
+		// 重试回执不是换绑，也不等于模型已经成功完成回合。
+		await service.dispatch({ type: 'member.retry', actor: human, payload: { memberId: 'a1' } });
+		await service.recordWake('a1', { ok: true, reason: 'member_retry', sessionId: 'old', messageId: 'stale' });
+		assert.equal(service.state.members.a1.status, 'provisioning');
+		await service.recordWake('a1', { ok: true, reason: 'member_retry', sessionId: 's-1', messageId: 'sent' });
+		assert.equal(service.state.members.a1.status, 'running');
+		assert.equal(service.state.members.a1.lastFailure.code, 'NOT_RESUMABLE');
+		assert.equal(ledger.events.filter(e => e.type === 'member/session-bound').length, 1);
+		assert.deepEqual(fold(ledger.events).members.a1, service.state.members.a1);
 
 		// Human 选择复用：重新绑定同一会话即回到 running，不产生新会话。
 		await service.dispatch({ type: 'member.bind', actor: human, payload: { memberId: 'a1', sessionId: 's-1' } });

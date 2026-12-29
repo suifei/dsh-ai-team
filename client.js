@@ -177,7 +177,7 @@ window.__ModuleLoader__.load({
 			streamDown: '实时更新已中断，界面可能滞后；正在自动重连…',
 			heapPressure: 'DSH 的 V8 堆占用较高，已暂缓新派发和建议。消息已排队。',
 			heapSample: '采样时已用 {used} / {limit} MiB（{percent}%），连续三次不超过 {recovery}% 后自动恢复。',
-			teamPrompts: '团队提示词', promptScope: '适用于当前 DSH 配置下的所有项目，保存后从下一轮生效。',
+			teamPrompts: '全局提示词', promptScope: '适用于当前 DSH 配置下的所有项目，保存后从下一轮生效。', promptSaveAll:'保存到所有项目',
 			projectControls: '项目操作',
 			collaboration: '天网',
 			collaborationBoard: '天网',
@@ -361,6 +361,26 @@ window.__ModuleLoader__.load({
 			personWork: '{name} 的活跃任务',
 			memberDetail: '查看 {name} 的任务',
 			teamPulseTitle: '团队动态',
+			direct_side_chat: '旁聊',
+			sideExplain: '旁聊解释',
+			sideExplainHint: '引用选中文字或整条消息，在旁聊中提问',
+			sideQuestion: '请用通俗的话解释这段内容。',
+			sideHint: '只发送问题、引用和近期旁聊。不会发到主对话，也不会派工。',
+			sideEmpty: '可以直接问，也可以选中主对话中的文字，点「旁聊解释」。',
+			sidePlaceholder: '想问点什么？',
+			sideClear: '清空旁聊',
+			sideClose: '收起旁聊',
+			sideQuote: '引用',
+			sideUnquote: '移除引用',
+			sideTruncated: '仅引用前 8000 个字符',
+			sideTemporary: '刷新页面后清空',
+			sideWaiting: '正在回答…',
+			sideFailed: '未能获取回答，请重试。',
+			sideUnavailable: '请先在 DSH 中配置可用的默认模型。',
+			sideTimeout: '回答超时，请稍后重试。',
+			sideBusy: '模型暂时繁忙，请稍后重试。',
+			sideInvalid: '请缩短问题或引用后再试。',
+			sideMissing: '找不到当前项目，请刷新页面。',
 			teamPulseWorking: '成员正在工作',
 			teamPulseStarting: '正在处理请求，有新任务时会显示在这里。',
 			memberShortcuts:'当前协作', memberAll:'{n} 人', memberOpenWork:'在手 {n} 项', memberSearch:'搜索成员姓名或职责', memberEmpty:'没有匹配的成员',
@@ -590,7 +610,8 @@ window.__ModuleLoader__.load({
 			tcHostImporting: '正在安装技能包…', tcHostImportFailed: '技能包导入失败（{error}）',
 			tcHostConflict: '技能 {name} 已存在或正在导入。可以从已安装技能中选择。', tcHostUnseen: 'DSH 未在目标目录识别到 {name}，请检查同名技能后重试。',
 			memberSaveAsTalent: '存为人才', tcFromMember: '从成员「{name}」存出：沿用它此刻的岗位、职责、性格与技能，可先修改再保存。', tcModelKept: '沿用模型：{model}', tcMissing: '这些技能找不到正文，没有带上：{skills}', tcDraftFailed: '读取成员草稿失败：{error}',
-			teamManagement: '团队管理', teamManageGoal: '管理当前项目成员，或为新项目准备团队预设。', teamActiveProject: '当前项目成员', teamPickProject: '切换活动项目以管理成员', teamNoActiveProject: '请选择一个未归档的项目。', teamPresets: '团队预设', teamPresetHint: '预设用于新建项目，不会更改已创建的项目。', teamNoPresets: '没有可用的团队预设。',
+			teamManagement: '团队管理', teamGlobal:'全局', manageMembers:'管理成员', teamActiveProject: '当前项目成员', teamNoActiveProject: '请选择一个未归档的项目。', teamAllProjects: '所有未归档项目',
+			teamPresets: '新项目预设', teamPresetHint: '新建项目时都可选用这些团队预设。修改或删除预设不会影响已有项目。', teamNoPresets: '没有可用的团队预设。',
 			projectTeam: '团队', teamCompose: '组一个新团队', teamComposeTitle: '组队', teamComposeHint: '从人才里挑人组队：同一人才可以招多位，给其中一位定为负责人（新项目的主理人）。', teamName: '团队名', teamDesc: '说明', teamMembers: '成员', teamPick: '从人才里挑人', teamAdd: '加入', teamLead: '负责人', teamEmptyPick: '还没挑人', teamSave: '保存团队', teamBack: '返回', teamDelete: '删除这个团队', teamDeleteConfirm: '删除自建团队「{name}」？团队文件会被删除，已用它建的项目和其中成员不受影响。', teamLoadFailed: '团队列表读取失败：{error}',
 			talentEmpty: '没有符合条件的人才。',
 			talentLoading: '正在读取人才市场…',
@@ -615,7 +636,7 @@ window.__ModuleLoader__.load({
 			cancel: '取消',
 			dialogConfirm: '确定',
 			reseatSession: '重置会话',
-			reseatConfirm: '将关闭该成员的旧会话，并在当前项目工作目录里重建一个新会话（旧会话的 cwd 是创建时钉死的，无法原地修改）。确定？',
+			reseatConfirm: '将在当前工作目录新建会话。宿主会保留同名的旧记录。如果只想继续原会话，请使用「重试」。确定重置？',
 			reseatDone: '会话已在当前项目工作目录重建。',
 			decisionNotePlaceholder: '补充说明（选填，随决定记入任务记录）',
 			decisionFollowUp: '看项目进展',
@@ -682,7 +703,7 @@ window.__ModuleLoader__.load({
 			retry: '重试',
 			retryTask: '重试任务',
 			retryWithModel: '保存模型并重试任务',
-			retried: '已重试并重新激活。',
+			retried: '重试请求已送达。',
 			save: '保存',
 			saving: '保存中…',
 			redistill: '重新蒸馏',
@@ -716,7 +737,7 @@ window.__ModuleLoader__.load({
 			dismiss: '关闭提示',
 			crashTitle: '工作台渲染失败',
 			noProject: '未选择项目',
-			projectBack:'返回 {name}', teamPeople:'跨项目人员', teamMembersTab:'项目成员',
+			projectBack:'返回 {name}', teamPeople:'跨项目人员', projectMembers:'项目成员',
 			agentsScope: '本项目成员',
 			people: '人员',
 			peopleTitle: '人员池',
@@ -965,7 +986,7 @@ window.__ModuleLoader__.load({
 		streamDown: 'Live updates stopped; the view may lag while the stream reconnects…',
 		heapPressure: 'High DSH V8 heap usage. New dispatches and suggestions paused. Messages are queued.',
 		heapSample: 'Sampled {used} / {limit} MiB ({percent}%). Resumes after three consecutive samples at or below {recovery}%.',
-		teamPrompts: 'Team prompts', promptScope: 'Applies to all projects in this DSH profile starting next turn.',
+		teamPrompts: 'Global team prompts', promptScope: 'Applies to all projects in this DSH profile starting next turn.', promptSaveAll:'Save for all projects',
 		projectControls: 'Project actions',
 		collaboration: 'Collaboration',
 		collaborationBoard: 'Skynet',
@@ -1144,6 +1165,26 @@ window.__ModuleLoader__.load({
 			personWork: 'Active tasks for {name}',
 			memberDetail: 'View tasks for {name}',
 			teamPulseTitle: 'Team activity',
+			direct_side_chat: 'Side chat',
+			sideExplain: 'Ask in side chat',
+			sideExplainHint: 'Quote the selection or this message in side chat',
+			sideQuestion: 'Explain this passage in plain language.',
+			sideHint: 'Only your question, quotes and recent side chat are sent. Nothing is posted to the team or assigned.',
+			sideEmpty: 'Ask here, or select text in the main conversation and choose “Ask in side chat”.',
+			sidePlaceholder: 'Ask a question',
+			sideClear: 'Clear side chat',
+			sideClose: 'Hide side chat',
+			sideQuote: 'Quote',
+			sideUnquote: 'Remove quote',
+			sideTruncated: 'Quoting the first 8,000 characters',
+			sideTemporary: 'Clears on reload',
+			sideWaiting: 'Thinking…',
+			sideFailed: 'Could not get a reply. Try again.',
+			sideUnavailable: 'Configure a default model in DSH first.',
+			sideTimeout: 'The reply timed out. Try again later.',
+			sideBusy: 'The model is busy. Try again later.',
+			sideInvalid: 'Shorten the question or quote and try again.',
+			sideMissing: 'Project unavailable. Reload the page.',
 			teamPulseWorking: 'Members are working',
 			teamPulseStarting: 'Work is in progress. New tasks will appear here.',
 			memberShortcuts:'Team members', memberAll:'{n} members', memberOpenWork:'{n} open', memberSearch:'Search by name or role', memberEmpty:'No matching members',
@@ -1373,7 +1414,8 @@ window.__ModuleLoader__.load({
 			tcHostImporting: 'Installing skill package…', tcHostImportFailed: 'Skill package import failed ({error})',
 			tcHostConflict: '{name} is already installed or being imported. Choose it from the installed skills.', tcHostUnseen: 'DSH could not resolve {name} in the selected directory. Check for a skill with the same name and try again.',
 			memberSaveAsTalent: 'Save as talent', tcFromMember: 'Saved from member “{name}”: its current role, duty, personality and skills are filled in; edit before saving.', tcModelKept: 'Keeps the model: {model}', tcMissing: 'These skills have no readable body and were left out: {skills}', tcDraftFailed: 'Could not read the member draft: {error}',
-			teamManagement: 'Team management', teamManageGoal: 'Manage the current project’s members or prepare team presets for new projects.', teamActiveProject: 'Current project members', teamPickProject: 'Switch active project to manage its members', teamNoActiveProject: 'Select a project that is not archived.', teamPresets: 'Team presets', teamPresetHint: 'Presets are used for new projects and do not change existing projects.', teamNoPresets: 'No available team presets.',
+			teamManagement: 'Team management', teamGlobal:'Global', manageMembers:'Manage members', teamActiveProject: 'Current project members', teamNoActiveProject: 'Select a project that is not archived.', teamAllProjects: 'All unarchived projects',
+			teamPresets: 'New project presets', teamPresetHint: 'These team presets are available when creating any new project. Changing or deleting a preset leaves existing projects unchanged.', teamNoPresets: 'No available team presets.',
 			projectTeam: 'Team', teamCompose: 'Compose a new team', teamComposeTitle: 'Compose a team', teamComposeHint: 'Pick talents into a team: the same talent can be hired more than once; mark one as the lead (the new project owner).', teamName: 'Team name', teamDesc: 'Description', teamMembers: 'Members', teamPick: 'Pick from talents', teamAdd: 'Add', teamLead: 'Lead', teamEmptyPick: 'Nobody picked yet', teamSave: 'Save team', teamBack: 'Back', teamDelete: 'Delete this team', teamDeleteConfirm: 'Delete your team “{name}”? Its file is removed; projects already created from it and their members are unaffected.', teamLoadFailed: 'Could not load teams: {error}',
 			talentEmpty: 'No talent matches.',
 			talentLoading: 'Loading the talent market…',
@@ -1398,7 +1440,7 @@ window.__ModuleLoader__.load({
 			cancel: 'Cancel',
 			dialogConfirm: 'OK',
 			reseatSession: 'Reset session',
-			reseatConfirm: 'This closes the member\'s old session and rebuilds a new one in the current project workspace (a session\'s cwd is pinned at creation and cannot be changed in place). Continue?',
+			reseatConfirm: 'This creates a new session in the current workspace. The previous session stays in the host history under the same name. Use Retry to continue that session. Reset now?',
 			reseatDone: 'Session rebuilt in the current project workspace.',
 			decisionNotePlaceholder: 'Extra note (optional, recorded on the thread)',
 			decisionFollowUp: 'See project progress',
@@ -1465,7 +1507,7 @@ window.__ModuleLoader__.load({
 			retry: 'Retry',
 			retryTask: 'Retry tasks',
 			retryWithModel: 'Save model and retry tasks',
-			retried: 'Retried and re-activated.',
+			retried: 'Retry request delivered.',
 			save: 'Save',
 			saving: 'Saving…',
 			redistill: 'Re-distill',
@@ -1499,7 +1541,7 @@ window.__ModuleLoader__.load({
 			dismiss: 'Dismiss',
 			crashTitle: 'Workbench failed to render',
 			noProject: 'No project selected',
-			projectBack:'Back to {name}', teamPeople:'Across projects', teamMembersTab:'Members',
+			projectBack:'Back to {name}', teamPeople:'Across projects', projectMembers:'Project members',
 			agentsScope: 'Project members',
 			people: 'People',
 			peopleTitle: 'People',
@@ -1651,7 +1693,7 @@ window.__ModuleLoader__.load({
 		const projectTabs = (hosted, participant) => participant ? [skyTab] : hosted
 			? PROJECT_TABS.map(tab=>tab[0]==='center'?['center','collaborationBoard','skynet']:tab)
 			: [...PROJECT_TABS,skyTab];
-		const TEAM_TABS = [['members','teamMembersTab','users'],['presets','teamPresets','layers'],['people','teamPeople','folder']];
+		const TEAM_TABS = [['people','teamPeople','users'],['presets','teamPresets','layers']];
 		const cx = (...parts) => parts.filter(Boolean).join(' ');
 		// R-04 失败人话化：账本事件语言（member/llm-failed 的 category）转译为
 		// 用户语言 + 固定建议动作句式（谁/卡在哪/原因/你可以做什么）。
@@ -2086,6 +2128,38 @@ window.__ModuleLoader__.load({
 			.at-center { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--dsw-alias-bg-base); container: at-center / size; }
 			.at-taskstage { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 			.at-taskstage .at-taskcenter[hidden] { display:none; }
+			.at-with-side { --at-side-size:clamp(20rem,38%,30rem); padding-inline-end:var(--at-side-size); }
+			.at-side-chat {
+				position:absolute; inset-block:0; inset-inline-end:0; width:var(--at-side-size); min-height:0;
+				display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain;
+				border-inline-start:1px solid var(--dsw-alias-border-l1); background:var(--dsw-alias-bg-base);
+			}
+			.at-side-head,.at-side-context { display:flex; align-items:center; gap:8px; }
+			.at-side-head { padding:12px 14px 6px; }
+			.at-side-head strong { display:inline-flex; align-items:center; gap:6px; margin-inline-end:auto; font-size:14px; }
+			.at-side-head svg { color:var(--at-ink); }
+			.at-side-chat .at-side-close,.at-side-chat .at-side-unquote { padding:4px; flex:none; }
+			.at-side-hint { margin:0; padding:0 14px 10px; font-size:12px; line-height:1.55; color:var(--dsw-alias-label-secondary); }
+			.at-side-log { flex:1; min-height:5rem; overflow:auto; overscroll-behavior:contain; padding:14px; scrollbar-width:thin; border-top:1px solid var(--dsw-alias-border-l1); overflow-wrap:anywhere; }
+			.at-side-log > p,.at-side-log [role=status],.at-side-log summary { color:var(--dsw-alias-label-secondary); font-size:12px; }
+			.at-side-log summary { cursor:pointer; text-align:end; }
+			.at-side-turn + .at-side-turn { margin-top:20px; }
+			.at-side-question { margin:4px 0 12px auto; padding:8px 12px; width:fit-content; max-width:92%; background:var(--at-wash); border-radius:var(--dsw-radius-md); white-space:pre-wrap; }
+			.at-side-turn details > blockquote,.at-side-context blockquote {
+				margin:0; padding-inline-start:8px; border-inline-start:2px solid var(--at-ink);
+				color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.55; white-space:pre-wrap;
+				max-height:7rem; overflow:auto; overflow-wrap:anywhere; scrollbar-width:thin;
+			}
+			.at-side-context blockquote { flex:1; max-height:4.75rem; }
+			.at-side-compose { display:grid; gap:8px; padding:12px 14px; border-top:1px solid var(--dsw-alias-border-l1); }
+			.at-side-compose [role=alert] { color:var(--dsw-alias-state-danger-primary); }
+			.at-side-compose .at-side-input { width:100%; resize:vertical; max-height:10rem; min-height:3rem; }
+			.at-side-compose .at-barrow { margin:0; justify-content:space-between; }
+			@container at-center (max-width: 50rem) {
+				.at-with-side { padding-inline-end:0; }
+				.at-with-side > :not(.at-side-chat) { visibility:hidden; }
+				.at-with-side > .at-side-chat { width:100%; border:0; }
+			}
 			/* 把固定浮层的包含块限定在标签下的内容区，保留侧栏、项目标题及清单的滚动位置。 */
 			.at-detail-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; contain: layout; container: at-detail / size; }
 			.at-right { position: fixed; inset: 0 0 0 auto; box-sizing: border-box; width: min(54%, 38rem); min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; overflow: hidden; border-inline-start: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); box-shadow: var(--dsw-elevation-panel, 0 8px 24px var(--dsw-alias-bg-mask-2)); }
@@ -2106,9 +2180,12 @@ window.__ModuleLoader__.load({
 			.at-navrow.at-on svg { color:var(--at-ink); }
 			.at-navrow[data-nav=inbox] .at-count { min-width:20px; line-height:20px; padding-inline:5px; background:var(--at-ink); color:var(--dsw-alias-label-primary-inverted); text-align:center; border-radius:999px; font-weight:600; }
 			.at-count { margin-left: auto; color: var(--dsw-alias-label-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+			.at-roster-tools h2 > span { min-width:0; }
+			.at-team-scope { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--dsw-alias-label-secondary); font-size:11px; font-weight:400; line-height:16px; }
 			.at-h { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 16px 8px 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 			.at-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-			.at-members-head { gap: 4px; justify-content: space-between; }
+			.at-members-head { gap:4px; justify-content:space-between; flex-wrap:wrap; }
+			.at-members-head .at-members-all { flex:none; min-height:24px; padding-inline:5px; font-size:11px; letter-spacing:normal; text-transform:none; color:var(--at-ink); }
 			.at-memberfilter { display:inline-flex; align-items:center; gap:2px; flex:none; padding:2px; border-radius:var(--dsw-radius-sm); background:var(--dsw-alias-bg-layer-2); letter-spacing:normal; text-transform:none; }
 			.at-memberfilter button { border:0; border-radius:calc(var(--dsw-radius-sm) - 1px); padding:1px 6px; background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:10px; font-weight:500; line-height:16px; white-space:nowrap; cursor:pointer; }
 			.at-memberfilter button:hover { color:var(--dsw-alias-label-primary); }
@@ -2156,6 +2233,7 @@ window.__ModuleLoader__.load({
 			.at-member-shortcuts .at-agentconfig > span:first-child { display:none; }
 			.at-roster-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 			.at-roster-tools h2 { margin:0 auto 0 0; }
+			.at-roster-tools .at-team-scope { max-width:24em; }
 			.at-roster-tools .at-roster-search { flex:1 1 12rem; max-width:21rem; min-width:0; }
 			@container at-center (max-width:34rem) {
 				.at-roster-tools .at-roster-search { order:1; flex-basis:100%; max-width:none; }
@@ -2498,6 +2576,7 @@ window.__ModuleLoader__.load({
 			.at-workspacebtn { flex: 0 0 auto; padding: 2px 7px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
 			.at-workspacebtn:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-label-tertiary); }
 			.at-tabbar { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:8px; border-bottom:1px solid var(--dsw-alias-border-l1); }
+			.at-tabbar .at-team-prompts { margin-inline-start:auto; margin-bottom:4px; }
 			.at-tabs { display:flex; flex-wrap:wrap; min-width:0; gap:4px; }
 			.at-tab { min-height:36px; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:0 11px; border:0; border-bottom:2px solid transparent; border-radius:var(--dsw-radius-md) var(--dsw-radius-md) 0 0; background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:13px; font-weight:500; cursor:pointer; }
 			.at-tab:hover { color: var(--dsw-alias-label-primary); background:var(--dsw-alias-interactive-bg-hover); }
@@ -3742,7 +3821,7 @@ window.__ModuleLoader__.load({
 				MarkdownText ? h(MarkdownText, { text, labels, variant: 'compact' }) : text);
 		}
 
-		function StreamMessage({ t, item, data, tasks, selected, follows, highlight, onOpenProfile, onChat, onOpen, onToggleFollow, onWorkspace }) {
+		function StreamMessage({ t, item, data, tasks, selected, follows, highlight, onOpenProfile, onChat, onExplain, onOpen, onToggleFollow, onWorkspace }) {
 			const author = item.author ?? {};
 			// 结构化判定：kind 是权威字段；显示名回退只兼容旧账本流。
 			const human = author.kind === 'human' || (author.kind === undefined && agentFor(data, author.name) === null && author.name === t('you'));
@@ -3761,6 +3840,15 @@ window.__ModuleLoader__.load({
 						human && item.delivery === 'workspace' ? h('button', { className: 'at-workspacebtn', type: 'button', onClick: onWorkspace }, t('workspaceChoose')) : null,
 						// 成员对话在工作区内打开，保留主对话的阅读位置。
 						agent && onChat ? h('button', { className: 'at-workspacebtn', type: 'button', title: t('routingHint'), onClick: () => onChat(agent) }, t('agentChat')) : null,
+						onExplain && item.body?.trim() ? h('button', { type:'button', className:'at-workspacebtn at-side-explain',
+							title:t('sideExplainHint'), onMouseDown:event=>event.preventDefault(),
+							onClick:event=>{
+								const button=event?.currentTarget;
+								const body=button?.closest('.at-msgb')?.querySelector('.at-msgt');
+								const selection=button?.ownerDocument?.getSelection?.();
+								const within=body && selection && body.contains(selection.anchorNode) && body.contains(selection.focusNode);
+								onExplain(button, (within && selection.toString().trim()) || item.body);
+							} }, t('sideExplain')) : null,
 					),
 					h(MessageBody, { t, className: 'at-msgt', text: item.body }),
 					Array.isArray(item.attachments) && item.attachments.length > 0 ? h(MessageAttachments, { item }) : null,
@@ -6293,7 +6381,7 @@ window.__ModuleLoader__.load({
 		}
 
 		// 只索引当前已载入的快照。项目切换期间不允许把上一项目的任务或成员当成当前项目的结果。
-		function QuickFind({ t, data, projectId, onClose, onProject, onInbox, onFindTab, onFindTask, onFindMember, onFindTeam, onFindDispatch }) {
+		function QuickFind({ t, data, projectId, onClose, onProject, onInbox, onFindTab, onFindTask, onFindMember, onFindTeam, onFindDispatch, onMembers, onPrompts }) {
 			const [query, setQuery] = React.useState('');
 			const [kind, setKind] = React.useState('all');
 			const [cursor, setCursor] = React.useState(null);
@@ -6315,10 +6403,12 @@ window.__ModuleLoader__.load({
 			};
 			if (local) {
 				add('place','action:dispatch',t('quickTask'),'plus',data.project.name,onFindDispatch);
+				add('place','action:members',t('projectMembers'),'users',data.project.name,onMembers,t('manageMembers'));
 				for (const [key,label,icon] of projectTabs(data.collaboration,data.participant)) add('place','tab:'+key,t(label),icon,data.project.name,()=>onFindTab(key));
 			}
 			add('place','tab:inbox',t('inbox'),'inbox',t('findPlace'),onInbox);
 			for (const [key,label,icon] of TEAM_TABS) add('place','team:'+key,t(label),icon,t('teamManagement'),()=>onFindTeam(key),t('teamManagement'));
+			add('place','team:prompts',t('teamPrompts'),'pen',t('teamManagement'),onPrompts,t('teamManagement'));
 			for (const project of data.projects) if (project.id && project.name && !project.archived) {
 				add('project','project:'+project.id,project.name,'folder',t(project.id===projectId?'findHere':'projects'),()=>onProject(project));
 			}
@@ -6497,7 +6587,7 @@ window.__ModuleLoader__.load({
 					taskCount:onMember ? open.filter(task=>memberOfTask(task,agent.id)).length : undefined})));
 		}
 
-		function ConversationTools({ t, active, running, stream, highlight, onMatch, onLatest,unseen, onCancelAllPending, cancelBusy, onStatus }) {
+		function ConversationTools({ t, active, running, stream, highlight, onMatch, onLatest,unseen, onCancelAllPending, cancelBusy, onStatus, sideOpen, onSide }) {
 			const [query,setQuery]=React.useState('');
 			const needle=query.trim().toLowerCase();
 			const hits=needle?stream.filter(item=>(item.author?.name+' '+item.body).toLowerCase().includes(needle)):[];
@@ -6517,6 +6607,8 @@ window.__ModuleLoader__.load({
 					pendingTasks.length > 0 && onCancelAllPending
 						? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => onCancelAllPending(pendingTasks), disabled: cancelBusy === true, title: t('cancelAllHint') }, cancelBusy ? t('working') : tf(t, 'cancelAllPending', { n: pendingTasks.length }))
 						: null,
+					onSide && h('button',{type:'button',className:'at-btn at-side-toggle','aria-expanded':sideOpen,
+						onClick:event=>onSide(event?.currentTarget)},withIco('chat',t('direct_side_chat'))),
 					h('div',{className:'at-message-find'},
 						h('label',{className:'at-workbar-query'},h(Ico,{name:'search'}),
 							inputControl({type:'search',value:query,'aria-label':t('findMessages'),placeholder:t('findMessages'),
@@ -6666,7 +6758,7 @@ window.__ModuleLoader__.load({
 				h('div', { className: 'at-streaminner' }, h(EmptyState, { t, icon: 'layers', title: t('peopleTitle'), body: t('peopleEmpty') })));
 			return h('div', panel,
 				h('div', { className: 'at-streaminner at-streamwide' },
-					workbar({className:'at-peoplehead',icon:'layers',label:t('peopleTitle')},
+					workbar({className:'at-peoplehead',icon:'layers',label:t('peopleTitle'),meta:t('teamAllProjects')},
 						h('span', { className: 'at-peoplecount' }, loading ? t('loading') : tf(t, 'personCount', { n: people.length })),
 						onConfigModel ? h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: () => onConfigModel(people.map((person) => person.name)) }, withIco('layers', t('peopleModelBatch'), 12)) : null,
 						h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: onRefresh, disabled: loading }, withIco('sync', t('refresh'), 12))),
@@ -6725,7 +6817,7 @@ window.__ModuleLoader__.load({
 		 * R-01 onboarding 三步（空项目主对话内嵌）：设目录 → 认识成员 → 第一
 		 * 句话。完成态存会话内，不做持久化（避免新增存储）。
 		 */
-		function Onboarding({ t, project, agents, onSetWorkspace, onTeam, onAddAgent, onExample }) {
+		function Onboarding({ t, project, agents, onSetWorkspace, onMembers, onAddAgent, onExample }) {
 			const workspace = project?.workspacePath?.trim();
 			const count = agents.filter(agent => agent.kind !== 'human' && agent.status !== 'retired').length;
 			const step = (mark, done, label, action) => h('div', { className: cx('at-obstep', done && 'at-obdone') },
@@ -6737,8 +6829,8 @@ window.__ModuleLoader__.load({
 				step('1', Boolean(workspace), t(workspace ? 'obStep1Done' : 'obStep1'),
 					!workspace ? h('button', { className:'at-btn at-btn-small at-btn-primary', type:'button', onClick:onSetWorkspace }, withIco('folder', t('workspaceChoose'))) : null),
 				step('2', count > 0, count ? tf(t,'obTeamReady',{ n:count }) : t('obStep2'),
-					h('button', { className:cx('at-btn at-btn-small',workspace && !count && 'at-btn-primary'), type:'button', onClick:count ? onTeam : onAddAgent },
-						withIco(count ? 'users' : 'userPlus', t(count ? 'teamManagement' : 'addAgent')))),
+					h('button', { className:cx('at-btn at-btn-small',workspace && !count && 'at-btn-primary'), type:'button', onClick:count ? onMembers : onAddAgent },
+						withIco(count ? 'users' : 'userPlus', t(count ? 'manageMembers' : 'addAgent')))),
 				step('3', false, t('obStep3'),
 					h('button', { className:cx('at-btn at-btn-small',workspace && count > 0 && 'at-btn-primary'), type:'button', onClick:onExample }, withIco('pen', t('obFill')))));
 		}
@@ -6926,10 +7018,10 @@ window.__ModuleLoader__.load({
 						: h(EmptyState, { t, title: t('memberNoTasks'), body: t('memberNoTasksBody'), compact: true })));
 		}
 
-		function LeftPanel({ t, data, projectId, activeId, scope, inboxUnread, onInbox, teamActive, onTeam, onProject, onNewProject, onFindOpen, onAgentMore, onAgentChat, onAgentRecover, memberListMode, onMemberListMode, collaborationActive, onCollaboration }) {
+		function LeftPanel({ t, data, projectId, activeId, scope, inboxUnread, onInbox, teamActive, onTeam, onMembers, onProject, onNewProject, onFindOpen, onAgentMore, onAgentChat, onAgentRecover, memberListMode, onMemberListMode, collaborationActive, onCollaboration }) {
 			const projects = data.projects.filter((project) => !project.archived);
-			// 完整名册和人才池只在团队管理。项目内保留正在协作的成员直达会话。
-			const local = scope==='project' && projectId && data.project?.id===projectId && !data.project.archived && !data.participant;
+			// 项目名册及在职成员快捷入口只跟随当前项目，空名册也能进入管理页。
+			const local = scope==='project' && !!onMembers;
 			const activeAgents = local ? data.agents.filter(agent=>agent.status!=='retired') : [];
 			const workingAgents = activeAgents.filter(agent=>agentStatusKey(agent)==='running');
 			const mode = memberListMode === 'working' ? 'working' : 'all';
@@ -6947,12 +7039,11 @@ window.__ModuleLoader__.load({
 						onClick: onInbox,
 					}, h(Ico, { name: 'inbox' }), h('span', null, t('inbox')), inboxUnread > 0 ? h('span', { className: 'at-count' }, inboxUnread > 99 ? '99+' : inboxUnread) : null),
 					h('button', {
-						className: cx('at-navrow at-members-all', teamActive && 'at-on'),
+						className: cx('at-navrow at-team-nav', teamActive && 'at-on'),
 						type: 'button','data-nav':'team',
 						'aria-current': teamActive ? 'page' : undefined,
 						onClick: onTeam,
-					}, h(Ico, { name: 'users' }), h('span', null, t('teamManagement')),
-						local ? h('span',{className:'at-count'},tf(t,'memberAll',{n:activeAgents.length})) : null),
+					}, h(Ico, { name: 'users' }), h('span',null,t('teamManagement')),h('span',{className:'at-count'},t('teamGlobal'))),
 					onCollaboration ? h('button',{className:cx('at-navrow',collaborationActive && 'at-on'),
 						type:'button','data-nav':'collaboration','aria-current':collaborationActive?'page':undefined,onClick:onCollaboration},
 						h(Ico,{name:'skynet'}), h('span',null,t('collaborationBoard'))) : null,
@@ -6960,13 +7051,15 @@ window.__ModuleLoader__.load({
 						h(Ico, { name:'external' }), h('span', null, t('websiteGuide'))),
 				),
 				h(ProjectList, { t, projects, archived, activeId:projectId, onProject, onNewProject, onFindOpen }),
-				local && activeAgents.length ? h('div', { className:'at-h at-members-head' },
+				local ? h('div', { className:'at-h at-members-head' },
 					h('span', null, t('memberShortcuts')),
-					h('div', { className:'at-memberfilter', role:'group', 'aria-label':t('memberFilterLabel') },
+					h('button',{className:'at-btn at-btn-small at-members-all',type:'button',onClick:onMembers,
+						title:t('manageMembers')+' · '+data.project.name},h('span',null,t('manageMembers'))),
+					activeAgents.length ? h('div', { className:'at-memberfilter', role:'group', 'aria-label':t('memberFilterLabel') },
 						[['all','memberFilterAll'],['working','memberFilterWorking']].map(([value,label]) => h('button', {
 							key:value, type:'button', 'data-member-filter':value, 'aria-pressed':mode===value,
 							onClick:() => onMemberListMode?.(value),
-						}, t(label))))) : null,
+						}, t(label)))) : null) : null,
 				local && activeAgents.length && !shortcuts.length ? h('div', { className:'at-memberempty', role:'status' }, t('memberNoWorking')) : null,
 				shortcuts.length ? h(AgentList,{t,agents:shortcuts,activeId,onAgentMore,onAgentChat,onAgentRecover}) : null);
 		}
@@ -7010,7 +7103,7 @@ window.__ModuleLoader__.load({
 				title:t('teamPrompts'), description:t('promptScope'), className:'at-workbench-dialog at-prompt-dialog', contentClassName:'at-dialog-content',
 				footer:h(React.Fragment,null,
 					h(Button,{disabled:saving, onClick:onClose},t('cancel')),
-					h(Button,{variant:'primary', disabled:saving || !changed.length || !!invalid.length, onClick:save},t('save')))},
+					h(Button,{variant:'primary', disabled:saving || !changed.length || !!invalid.length, onClick:save},t('promptSaveAll')))},
 				settings ? h('div',{className:'at-prompt-editor'},
 					h('div',{className:'at-field at-prompt-select'},
 						selectControl({'aria-label':t('teamPrompts'),value:current,onChange:event=>select(event.target.value)},
@@ -7031,23 +7124,21 @@ window.__ModuleLoader__.load({
 				error ? h('div',{role:'alert',className:'at-modalerror'},error) : null);
 		}
 
-		function TeamManagementPage({ t, section, project, agents, tasks, onMember, switching, onAdd, onAgent, onChat, onRecruit, teams, selectedTeam, onSelectTeam, error, onLoad, onCompose, onDelete }) {
-			const [editingPrompts,setEditingPrompts] = React.useState(false);
-			const [search,setSearch] = useProjectValue(project?.id,'');
+		function ProjectMembersPage({ t, project, agents, tasks, search, onSearch, onMember, switching, onAdd, onAgent, onChat, onRecruit }) {
 			const active = agents.filter((agent) => agent.status !== 'retired');
 			const query = search.trim().toLowerCase();
 			const shown = query ? active.filter(agent=>[agent.name,agent.role,agent.qa?'QA':''].join(' ').toLowerCase().includes(query)) : active;
 			const retired = agents.filter((agent) => agent.status === 'retired');
-			return h('div', { key:section,className:'at-stream',role:'tabpanel',id:'at-panel-'+section,'aria-labelledby':'at-tab-'+section },
+			return h('div', { className:'at-stream' },
 				h('div', { className: 'at-streaminner at-streamwide' },
-					section==='members' ? h('section', { className: 'at-pane', 'aria-labelledby': 'at-team-members' },
+					h('section', { className: 'at-pane', 'aria-labelledby': 'at-team-members' },
 						workbar({className:'at-roster-tools',label:t('teamActiveProject')},
-							h('h2', { id: 'at-team-members', className: 'at-panetitle' }, withIco('users',t('teamActiveProject'),17),project && !switching ? ' · '+active.length : null),
+							h('h2', { id:'at-team-members', className:'at-panetitle at-workbar-id' }, h(Ico,{name:'users',size:17}),
+								h('span',null,t('teamActiveProject'),project && !switching ? ' · '+tf(t,'memberAll',{n:active.length}) : null,
+									project && !switching ? h('small',{className:'at-team-scope',title:project.name},project.name) : null)),
 							project && !switching ? inputControl({className:'at-marketsearch at-roster-search',type:'search',
-								value:search,placeholder:t('memberSearch'),'aria-label':t('memberSearch'),onChange:e=>setSearch(e.target.value)}) : null,
-							h(Button, { size:'sm', variant:'outline', 'aria-haspopup':'dialog', onClick:()=>setEditingPrompts(true) },t('teamPrompts')),
+								value:search,placeholder:t('memberSearch'),'aria-label':t('memberSearch'),onChange:e=>onSearch(e.target.value)}) : null,
 							project && !switching ? h(Button, { size:'sm',onClick:onAdd }, withIco('plus',t('addAgent'),12)) : null),
-						editingPrompts ? h(PromptEditor,{t,onClose:()=>setEditingPrompts(false)}) : null,
 						switching || !project ? h('div', { className:'at-modalmeta', role:'status' },t(switching?'loading':'teamNoActiveProject')) : h(React.Fragment, null,
 							shown.length ? h(AgentList,{t,agents:shown,tasks,onAgentMore:onAgent,onAgentChat:onChat,onMember})
 								: h('div', { className: 'at-modalmeta', role:'status' }, t(query?'memberEmpty':'emptyColumn')),
@@ -7056,7 +7147,12 @@ window.__ModuleLoader__.load({
 								retired.map((agent) => h('div', { key: agent.id, className: 'at-agent at-talented' },
 									h(Avatar,{name:agent.name,avatar:agent.avatar}),
 									h('div', { className:'at-agentmeta' },h('strong',null,agent.name),h('span',{className:'at-agentrole'},agent.role,agent.qa?' · QA':null)),
-									h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => onRecruit(agent) }, t('recruit'))))) : null)) :
+									h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => onRecruit(agent) }, t('recruit'))))) : null))));
+		}
+
+		function TeamPresetsPage({ t, teams, selectedTeam, onSelectTeam, error, onLoad, onCompose, onDelete }) {
+			return h('div', { className:'at-stream',role:'tabpanel',id:'at-panel-presets','aria-labelledby':'at-tab-presets' },
+				h('div', { className: 'at-streaminner at-streamwide' },
 					h('section', { className: 'at-pane at-roster-presets', 'aria-label':t('teamPresets') },
 						workbar({className:'at-tcpick',icon:'users',label:t('teamPresets')},
 							h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: onCompose }, withIco('users', t('teamCompose'), 12)),
@@ -7768,7 +7864,7 @@ window.__ModuleLoader__.load({
 					h('p', { className: 'at-overview-caption' }, tf(t, 'qualityRange', { date: new Date(stats.end).toLocaleString() }), ' · ',
 						data.sessions.available ? tf(t, 'qualitySources', { ...data.sessions, missingSteps: numeric(stats.missingUsageSteps) }) : t('qualityOffline')),
 					stats.missingTimeouts > 0 ? h('p', { className: 'at-overview-caption' }, tf(t,'usageTimeouts',{n:numeric(stats.missingTimeouts)})) : null,
-					data.sessions.available && stats.usage !== undefined ? h(ProjectUsage, { key:period, t, usage:stats.usage, numeric, taskLink, onSession }) : null,
+					data.sessions.available && stats.usage !== undefined ? h(ProjectUsage, { key:'usage-'+period, t, usage:stats.usage, numeric, taskLink, onSession }) : null,
 					h(DirectUsage, { t, usage:data.directUsage, numeric, projectId, taskLink, onSession }),
 					stats.notices?.total ? h('details', { className: 'at-quality-details' },
 						h('summary', null, t('noticesTitle')),
@@ -8855,6 +8951,122 @@ window.__ModuleLoader__.load({
 			return [snapshot?.text ?? '', text => set({ text }), () => set(current => current === snapshot ? null : current)];
 		}
 
+		// 只在本次打开工作台期间保留。主对话、附件、成员会话都不自动作为上下文。
+		function sideHistory(turns) {
+			const history = [];
+			let remaining = 24000;
+			for (const turn of turns.slice(-6).reverse()) {
+				const answer = turn.answer.slice(0,8000);
+				remaining -= turn.question.length + (turn.quote?.length ?? 0) + answer.length;
+				if (remaining < 0) break;
+				history.unshift({...turn,answer});
+			}
+			return history;
+		}
+
+		function useSideChat(projectId, t) {
+			const empty = {turns:[],draft:'',quote:'',open:false};
+			const [chat,setChat] = useProjectValue(projectId,empty);
+			const requests = React.useRef(new Map());
+			const trigger = React.useRef(null);
+			React.useEffect(()=>()=>{
+				for (const controller of requests.current.values()) controller.abort();
+				requests.current.clear();
+			},[]);
+			const edit = patch => setChat(prev=>({...prev,...patch}));
+			function open(button, text) {
+				trigger.current = button;
+				if (!text || chat.busy) return edit({open:true});
+				edit({open:true,quote:text.slice(0,8000),truncated:text.length>8000,
+					draft:chat.draft.trim() ? chat.draft : t('sideQuestion'),error:''});
+			}
+			function close() {
+				edit({open:false});
+				if (trigger.current?.isConnected) trigger.current.focus({preventScroll:true});
+			}
+			function clear() {
+				requests.current.get(projectId)?.abort();
+				requests.current.delete(projectId);
+				setChat({...empty,open:true});
+			}
+			async function send() {
+				const question = chat.draft.trim();
+				if (!question || !projectId || requests.current.has(projectId)) return;
+				const controller = new AbortController();
+				requests.current.set(projectId,controller);
+				const turn = {question,quote:chat.quote || undefined};
+				edit({busy:true,error:''});
+				let error = 'sideFailed';
+				try {
+					const response = await fetch('/ai-team/api/projects/'+encodeURIComponent(projectId)+'/side-chat',{
+						method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,
+						body:JSON.stringify({...turn,history:sideHistory(chat.turns)}),
+					});
+					const result = await response.json();
+					if (controller.signal.aborted) return;
+					if (!response.ok || typeof result?.answer !== 'string' || !result.answer.trim()) {
+						error = ({ E_RUNTIME_UNAVAILABLE:'sideUnavailable', E_SIDE_CHAT_TIMEOUT:'sideTimeout',
+							E_SIDE_CHAT_BUSY:'sideBusy', E_INVALID_ARGUMENT:'sideInvalid', NOT_FOUND:'sideMissing' })[result?.error?.code] || error;
+						return edit({busy:false,error});
+					}
+					edit({busy:false,draft:'',quote:'',truncated:false,
+						turns:[...chat.turns,{...turn,answer:result.answer}].slice(-50)});
+				} catch {
+					if (!controller.signal.aborted) edit({busy:false,error});
+				} finally {
+					if (requests.current.get(projectId)===controller) requests.current.delete(projectId);
+				}
+			}
+			return {chat,open,close,clear,edit,send};
+		}
+
+		function SideChat({t,projectId,side}) {
+			const {chat,close,clear,edit,send} = side;
+			const input = React.useRef(null);
+			const follow = useFollowLatest({key:projectId,shown:true,count:chat.turns.length,tail:chat.turns.at(-1)});
+			React.useLayoutEffect(()=>{input.current?.focus({preventScroll:true});},[projectId,chat.quote]);
+			return h('aside',{className:'at-side-chat','aria-label':t('direct_side_chat'),
+				onKeyDown:event=>{
+					if (event.key==='Escape' && !event.defaultPrevented && !composingKey(event)) {
+						event.preventDefault();
+						event.stopPropagation();
+						close();
+					}
+				}},
+				h('div',{className:'at-side-head'},
+					h('strong',null,withIco('chat',t('direct_side_chat'))),
+					h('button',{type:'button',className:'at-btn at-btn-small at-side-clear',onClick:clear,
+						disabled:!chat.turns.length && !chat.draft && !chat.quote},t('sideClear')),
+					h('button',{type:'button',className:'at-btn at-side-close',onClick:close,title:t('sideClose'),'aria-label':t('sideClose')},h(Ico,{name:'close'}))),
+				h('p',{className:'at-side-hint'},t('sideHint')),
+				h('div',{className:'at-side-log',role:'log',ref:follow.ref,onScroll:follow.onScroll},
+					!chat.turns.length && !chat.quote && !chat.busy && h('p',null,t('sideEmpty')),
+					chat.turns.map((turn,i)=>h('div',{key:i,className:'at-side-turn'},
+						turn.quote && h('details',null,h('summary',null,t('sideQuote')),h('blockquote',null,turn.quote)),
+						h('div',{className:'at-side-question'},turn.question),
+						h(MessageBody,{t,text:turn.answer}))),
+					chat.busy && h('div',{role:'status'},t('sideWaiting'))),
+				h(JumpToLatest,{t,unseen:follow.unseen,onJump:follow.jump}),
+				h('div',{className:'at-side-compose'},
+					chat.quote && h('div',{className:'at-side-context'},
+						h('blockquote',null,chat.truncated && h('strong',null,t('sideTruncated'),'\n'),chat.quote),
+						h('button',{type:'button',className:'at-btn at-side-unquote','aria-label':t('sideUnquote'),title:t('sideUnquote'),
+							disabled:chat.busy,onClick:()=>edit({quote:'',truncated:false,error:''})},h(Ico,{name:'close',size:12}))),
+					chat.error && h('div',{role:'alert'},t(chat.error)),
+					areaControl({ref:input,className:'at-side-input',rows:3,maxLength:4000,value:chat.draft,readOnly:!!chat.busy,
+						placeholder:t('sidePlaceholder'),'aria-label':t('sidePlaceholder'),onChange:e=>edit({draft:e.target.value,error:''}),
+						onKeyDown:event=>{
+							if (event.key==='Enter' && !event.shiftKey && !composingKey(event)) {
+								event.preventDefault();
+								void send();
+							}
+						}}),
+					h('div',{className:'at-barrow'},
+						h('span',{className:'at-hint'},t('sideTemporary')),
+						h('button',{type:'button',className:'at-send at-side-send',onClick:send,
+							disabled:!!chat.busy || !chat.draft.trim()},t(chat.error?'retry':'send')))));
+		}
+
 		function Workbench({ t, ctx, initialBoardProject = '' }) {
 			const [phase, setPhase] = React.useState('loading');
 			const [data, setData] = React.useState(null);
@@ -8961,7 +9173,8 @@ window.__ModuleLoader__.load({
 			const defaultTeam = React.useRef('');
 			const [teamLoadError, setTeamLoadError] = React.useState('');
 			const [teamComposeOpen, setTeamComposeOpen] = React.useState(false);
-			const [teamSwitching, setTeamSwitching] = React.useState(false);
+			const [membersSwitching, setMembersSwitching] = React.useState(false);
+			const [editingPrompts, setEditingPrompts] = React.useState(false);
 			const projectSwitchRef = React.useRef(false);
 			const updatingGit = React.useRef(new Set());
 			const teamLoadSeqRef = React.useRef(0);
@@ -8978,6 +9191,7 @@ window.__ModuleLoader__.load({
 			}, [newOpen, workspaceOpen]);
 			const [memberView, setMemberView] = React.useState(null);
 			const [memberListMode, setMemberListMode] = React.useState('all');
+			const [memberSearch, setMemberSearch] = useProjectValue(projectId, '');
 			// 人员池（全局层）：进入该 scope 时拉取一次聚合视图。
 			const [peopleData, setPeopleData] = React.useState(null);
 			const [peopleError, setPeopleError] = React.useState('');
@@ -9409,7 +9623,7 @@ window.__ModuleLoader__.load({
 					if (key === 'i') { event.preventDefault(); switchInbox(); }
 					else if (key === 'f') { event.preventDefault(); closeMobile(); setFindOpen(true); }
 					else if (key === 'b') { event.preventDefault(); switchBoard(); }
-					else if (key === 'p') { event.preventDefault(); selectTeamTab('people'); }
+					else if (key === 'p') { event.preventDefault(); openManagementPage('people'); }
 					else if (key === 'c') { event.preventDefault(); goConversation(); }
 				};
 				window.addEventListener('keydown', onKey);
@@ -9430,6 +9644,7 @@ window.__ModuleLoader__.load({
 			const [centerFilter,setCenterFilter] = React.useState(null);
 			const [decisionFilter, setDecisionFilter] = React.useState(null);
 			const activeReply = React.useRef(null);
+			const side = useSideChat(projectId,t);
 			// 关闭面板仍保留选中的卡。等待期间收起再展开，也要接续自己的最新回复。
 			activeReply.current = replyKey;
 			if (phase === 'error' && !data) {
@@ -9730,17 +9945,21 @@ window.__ModuleLoader__.load({
 				loadPending();
 				loadRisks(dataRef.current?.project?.id);
 			}
-			function selectTeamTab(section) {
+			function openManagementPage(section) {
 				closeMobile();
 				setMemberView(null);
-				setScope(section==='members'?'team':section);
+				setScope(section);
 				setThreadOpen(false);
 				setNote('');
 				if (section==='presets') void loadTeams(nTeam);
 				if (section==='people') loadPeople();
 			}
-			function openTeam() {
-				selectTeamTab('members');
+			function openMembers() {
+				openManagementPage('members');
+			}
+			function openPrompts() {
+				closeMobile();
+				setEditingPrompts(true);
 			}
 			function returnToProject() {
 				closeMobile();
@@ -9785,7 +10004,7 @@ window.__ModuleLoader__.load({
 				if (next.id === projectId && scope === nextScope) return true;
 				if (projectSwitchRef.current) return false;
 				projectSwitchRef.current = true;
-				if (nextScope === 'team') setTeamSwitching(true);
+				if (nextScope === 'members') setMembersSwitching(true);
 				try {
 					if (!alreadyActive) await runCommand('project.activate', { projectId: next.id }, projectId || next.id);
 					if (nextScope === 'project' || scopeRef.current === nextScope) setScope(nextScope);
@@ -9796,7 +10015,7 @@ window.__ModuleLoader__.load({
 					setDecisionFilter(null);
 					setThreadOpen(false);
 					await reloadData(next.id,true);
-					if (nextScope==='team' && dataRef.current?.participant) setScope('project');
+					if (nextScope==='members' && dataRef.current?.participant) setScope('project');
 					if (nextScope === 'inbox' && scopeRef.current === 'inbox') loadRisks(next.id);
 					say(next.archived ? t('archivedNote') : t('projectSwitched'));
 					return true;
@@ -9805,7 +10024,7 @@ window.__ModuleLoader__.load({
 					return false;
 				} finally {
 					projectSwitchRef.current = false;
-					if (nextScope === 'team') setTeamSwitching(false);
+					if (nextScope === 'members') setMembersSwitching(false);
 				}
 			}
 			function openNewProject() {
@@ -11003,9 +11222,9 @@ window.__ModuleLoader__.load({
 
 			const inInbox = scope === 'inbox';
 			const inPeople = scope === 'people';
-			const inTeam = scope === 'team' || scope==='presets';
-			const teamSection = scope==='team' ? 'members' : scope;
-			const teamProject = project && project.id === projectId && data.project?.id === projectId && !project.archived && !data.participant ? project : null;
+			const inTeam = inPeople || scope==='presets';
+			const inMembers = scope==='members';
+			const teamProject = project && project.id === projectId && data.project?.id === projectId && !project.archived && !data.project?.archived && !data.participant ? project : null;
 			const quickOwner=projectLead(data.agents,project);
 			const quickBlock=blueprintProgress ? {reason:'quickPilot',label:'blueprintViewRecord',action:()=>setBlueprintOpen(projectId)}
 				: runStopped ? {reason:'quickPaused',label:'quickResume',action:toggleRunState}
@@ -11016,10 +11235,10 @@ window.__ModuleLoader__.load({
 				: null;
 			const memberViewAgent = memberView?.projectId===projectId && data.project?.id===projectId ? data.agents.find((agent) => agent.id === memberView.id) : null;
 			const memberViewTasks = memberViewAgent ? tasks.filter(task=>memberOfTask(task,memberViewAgent.id)) : [];
-			const headerTitle = inTeam || inPeople ? t('teamManagement') : inInbox ? t('inboxTitle') : project?.name ?? t('noProject');
+			const headerTitle = inTeam ? t('teamManagement')+' · '+t('teamGlobal') : inMembers ? t('projectMembers') : inInbox ? t('inboxTitle') : project?.name ?? t('noProject');
 			// 只拿到名字的地方（消息、人员池、批量配置）按这张表找成员的头像参数。
 			rememberAvatars(data?.agents, talents);
-			const headerGoal = inTeam ? '' : inPeople ? t('peopleGoal') : inInbox ? t('inboxGoal') : (project?.goal ?? '');
+			const headerGoal = inPeople ? t('peopleGoal') : inTeam || inMembers ? '' : inInbox ? t('inboxGoal') : (project?.goal ?? '');
 			const unread = inboxUnread > 99 ? '99+' : inboxUnread;
 			const openCollaborationBoard = () => {
 				closeMobile();
@@ -11035,18 +11254,20 @@ window.__ModuleLoader__.load({
 				scope,
 				inboxUnread,
 				onInbox: switchInbox,
-				onTeam: openTeam,
+				onTeam: ()=>openManagementPage('people'),
+				onMembers: teamProject && !membersSwitching ? openMembers : null,
+				onPrompts: openPrompts,
 				collaborationActive:scope==='project' && tab===(data.collaboration?'center':'sky'),
 				onCollaboration:project ? openCollaborationBoard : null,
 				onFindOpen:()=>{ closeMobile(); setFindOpen(true); },
 				onFindTab:id=>{ closeMobile(); setScope('project'); selectTab(id); setThreadOpen(false); },
 				onFindTask:card=>{ closeMobile(); setScope('project'); setMemberView(null); openTask(card); openTaskEvents(card.id); },
 				onFindMember:agent=>{ setScope('project'); openMemberView(agent); },
-				onFindTeam:selectTeamTab,
+				onFindTeam:openManagementPage,
 				onFindDispatch:teamProject ? ()=>{ returnToProject(); setQuickFor(projectId); } : null,
-				teamActive: inTeam || inPeople,
+				teamActive: inTeam,
 				onProject: next=>next.id===projectId ? returnToProject() :
-					switchProject(next, scope==='team' && !next.archived ? 'team' : 'project'),
+					switchProject(next, inMembers && !next.archived ? 'members' : 'project'),
 				onNewProject: projectId ? () => { closeMobile(); openNewProject(); } : null,
 				onAgentMore: (agent) => { closeMobile(); openProfile(agent, agentStatusKey(agent)==='failed' ? 'model' : 'basic'); },
 				onAgentChat: openAgentChat,
@@ -11180,11 +11401,16 @@ window.__ModuleLoader__.load({
 			const workspacePanel = scope === 'project' && !project
 				? h(EmptyState, { t, icon:'folder', title:t('projectEmptyTitle'), body:t('projectReloadHint'),
 					action:{ label:withIco('sync', t('refresh')), onClick:()=>void reloadData('').catch(error=>say(error.message)) } })
-				: inTeam
-				? h(TeamManagementPage, {
-					t, section:teamSection,project:teamProject,agents:teamProject ? data.agents : [],
-					tasks, onMember:openMemberView,switching:teamSwitching,
+				: inMembers
+				? h(ProjectMembersPage, {
+					t, project:teamProject,agents:teamProject ? data.agents : [],
+					search:memberSearch,onSearch:setMemberSearch,
+					tasks, onMember:openMemberView,switching:membersSwitching,
 					onAdd: openAddAgent, onAgent: openProfile, onChat: openAgentChat, onRecruit: recruit,
+				})
+				: scope==='presets'
+				? h(TeamPresetsPage, {
+					t,
 					teams: teamList?.filter((entry) => !entry.broken) ?? null, selectedTeam, error: teamLoadError, onSelectTeam: setNTeam,
 					onLoad: () => void loadTeams(nTeam), onCompose: openTeamComposer, onDelete: (team) => removeTeam(team, setTeamLoadError),
 				})
@@ -11230,6 +11456,8 @@ window.__ModuleLoader__.load({
 			const onMain=scope==='project' && tab==='main';
 			const activeCards=onMain ? tasks.filter(openWork).sort((a,b)=>workOrder.indexOf(a.status)-workOrder.indexOf(b.status) || recentFirst(a,b)) : [];
 			const running=onMain && data.agents.some(a=>agentStatusKey(a)==='running');
+			const canAsk = project && project.id===projectId && data.project?.id===projectId && scope==='project' && tab==='main' && !memberViewAgent;
+			const sideOpen = canAsk && side.chat.open && !(threadOpen && selectedTask);
 			const body = project && (data.collaboration ? tab==='center' : tab==='sky') && scope==='project'
 				? projectId && data.project?.id===projectId && h(CollaborationPane,{key:projectId,t,projectId,hosted:data.collaboration,participant:data.participant,askConfirm,onProject:openCollaboratingProject,onTask:openTaskById})
 				: project && tab === 'center' ? h(TaskCenter, { key:projectId, hidden:scope!=='project', t, tasks, agents:data.agents, stream:data.stream, project:teamProject, flowOptions:data.planOptions, selectedId:scope==='project' && threadOpen ? selected : null, onOpen:(task,event,focus)=>{ openTask(task,event); openTaskEvents(task.id,focus); },
@@ -11289,6 +11517,7 @@ window.__ModuleLoader__.load({
 							onItem: openQuadrantItem, onViewAll: viewQuadrant, onTask: openEvidence, onAgent: openMemberView, onDrill:drill, onSession:openRecordedSession })
 						: h(React.Fragment, null,
 							h(ConversationTools, { key:projectId,t,active:activeCards,running,stream:data.stream,highlight:streamHighlight,
+								sideOpen,onSide:canAsk ? (sideOpen ? side.close : side.open) : null,
 								unseen:streamUnseen,onLatest:()=>{setStreamHighlight(null);jumpToLatest();},onMatch:id=>{
 									setStreamHighlight(id);
 									if(id) requestAnimationFrame(()=>streamRef.current?.querySelector('.at-msg-highlight')?.scrollIntoView({block:'center'}));
@@ -11300,6 +11529,7 @@ window.__ModuleLoader__.load({
 									? data.stream.map((item) => h(StreamMessage, {
 										key: item.id,
 										onWorkspace: openWorkspaceEditor,
+										onExplain: canAsk && !side.chat.busy ? side.open : null,
 										t,
 										item,
 										data,
@@ -11317,7 +11547,7 @@ window.__ModuleLoader__.load({
 										project,
 										agents: data.agents,
 										onSetWorkspace: openWorkspaceEditor,
-										onTeam: openTeam,
+										onMembers: openMembers,
 										onAddAgent: openAddAgent,
 										onExample: () => {
 											const example = t('emptyStreamExample');
@@ -11349,6 +11579,7 @@ window.__ModuleLoader__.load({
 					inboxUnread > 0 ? h('button', { className: 'at-pending', type: 'button', onClick: switchInbox,
 						'aria-label': tf(t, 'inboxUnread', { n: inboxUnread }) }, t('inboxNew') + ' · ' + unread) : null),
 				h(ToastStack, { t, toasts, onClose: (id) => setToasts((prev) => prev.filter((toast) => toast.id !== id)) }),
+				editingPrompts ? h(PromptEditor,{t,onClose:()=>setEditingPrompts(false)}) : null,
 				findOpen ? h(QuickFind,{...leftProps,key:projectId,onClose:()=>setFindOpen(false)}) : null,
 				teamProject && quickFor===projectId && scope==='project' ? h(QuickDispatch,{
 					key:projectId,t,project:teamProject,owner:quickOwner,onOwner:()=>openProfile(quickOwner),tasks,stream:data.stream,blocked:quickBlock,activePlan:!!data.planOptions?.active,
@@ -11382,8 +11613,11 @@ window.__ModuleLoader__.load({
 						memberViewAgent ? null : h('header', { className: 'at-chead' },
 							h(ProjectHeader, {
 								key:project?.id, t, title:headerTitle, project:scope==='project' ? project : null, participant:data.participant,
-								back:scope!=='project' && project ? {name:project.name,title:tf(t,'projectBack',{name:project.name}),onClick:returnToProject} : null,
-								tabs:inTeam || inPeople ? h(WorkspaceTabs,{t,team:true,active:teamSection,onSelect:selectTeamTab})
+								back:scope!=='project' && project && !membersSwitching ? {name:project.name,title:tf(t,'projectBack',{name:project.name}),onClick:returnToProject} : null,
+								tabs:inTeam ? h(React.Fragment,null,
+									h(WorkspaceTabs,{t,team:true,active:scope,onSelect:openManagementPage}),
+									h('button',{type:'button',className:'at-btn at-btn-small at-team-prompts','aria-haspopup':'dialog',
+										title:t('promptScope'),onClick:openPrompts},h(Ico,{name:'pen',size:13}),t('teamPrompts')))
 								: scope==='project' && project ? h(WorkspaceTabs,{t,active:tab,count:boardTaskCount,collaboration:data.collaboration,participant:data.participant,onSelect:next=>{
 										if (next==='center') setCenterFilter(null);
 										selectTab(next);
@@ -11391,7 +11625,7 @@ window.__ModuleLoader__.load({
 								concurrency:showSlots ? slots : null,
 								onDispatch:teamProject&&!data.collaboration?()=>setQuickFor(projectId):null,
 								hasDraft:!!(quickDraft?.text || quickDraft?.files?.length),
-								goal:data.collaboration || data.participant ? null : teamProject && data.goalProgress && !inInbox && !inPeople && !inTeam
+								goal:data.collaboration || data.participant ? null : teamProject && data.goalProgress && scope==='project'
 									? h(GoalList, { key: teamProject.id, t, progress: data.goalProgress, tasks, project: teamProject, agents:data.agents, planOptions:data.planOptions, onTask: openTaskById,
 										onPlan:async payload=>{
 											await runCommand('project.plan', payload, teamProject.id);
@@ -11430,7 +11664,8 @@ window.__ModuleLoader__.load({
 							h('div', { className: 'at-note', role: 'status' },
 								h('span', { className: 'at-notetext' }, note),
 								h('button', { className: 'at-noteclose', type: 'button', 'aria-label': t('dismiss'), title: t('dismiss'), onClick: () => setNote('') }, h(Ico, { name: 'close', size: 12 })))) : null,
-						h('div', {className:'at-taskstage'}, body, workspacePanel,
+						h('div', {className:cx('at-taskstage',sideOpen && 'at-with-side')}, body, workspacePanel,
+						sideOpen ? h(SideChat,{key:'side-'+projectId,t,projectId,side}) : null,
 						memberViewAgent ? h(MemberView, {
 							key:projectId+':'+memberViewAgent.id, t, agent: memberViewAgent, tasks: memberViewTasks, onBack: closeMemberView,
 							project, page:memberView.page, onPage:page=>setMemberView(view=>view && {...view,page}),

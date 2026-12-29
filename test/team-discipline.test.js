@@ -52,11 +52,11 @@ test('the correction quotes the phrase and leaves an exit for a real clock depen
 	assert.match(text, /真实时钟/);
 });
 
-function harness({ stopped = false } = {}) {
+function harness({ stopped = false, owner, heapPressure = false } = {}) {
 	const sections = [];
 	const listeners = new Map();
 	const diag = [];
-	const team = new Map([['s-host', { projectId: 'prj', stopped }], ['s-member', { projectId: 'prj', stopped }]]);
+	const team = new Map([['s-host', { projectId: 'prj', stopped }], ['s-member', { projectId: 'prj', stopped, owner, heapPressure }]]);
 	const guard = registerTeamDiscipline({
 		systemPrompt: {
 			section: (section) => { sections.push(section); return () => sections.splice(sections.indexOf(section), 1); },
@@ -104,6 +104,29 @@ test('completed work and explicit refusals to wait do not hide another clock def
 	]) assert.equal(detectDeferral(report), null, report);
 	for (const plan of ['不候明晨，但下一张等明天再验。', '今夜再无增量，明早看结果。', '不得不等到明早。']) {
 		assert.ok(detectDeferral(plan), plan);
+	}
+});
+
+test('主理人口头转派建卡时只在本人本轮提醒一次，暂停、中断和内存压力下不续跑', async () => {
+	const owner = { id: 'lead', name: '星河', sessionId: 's-member' };
+	const instruction = '请立即调用 team action=plan，提交已批准的计划。';
+	for (const options of [{}, { stopped: true }, { heapPressure: true }, { aborted: true }]) {
+		const { guard, agent, say } = harness({ owner, ...options });
+		const lead = agent('s-member');
+		const payload = { agent: lead, turn: 12, signal: { aborted: options.aborted } };
+		say(lead.id, instruction);
+		await guard.stopping(payload);
+		await guard.stopping(payload);
+		if (options.stopped || options.heapPressure || options.aborted) {
+			assert.equal(lead.steers.length, 0);
+			continue;
+		}
+		assert.equal(lead.steers.length, 1);
+		assert.match(lead.steers[0].content[0].text, /星河.*action=plan/);
+		const child = agent('temporary', lead.id);
+		say(child.id, instruction, lead.id);
+		await guard.stopping({ agent: child, turn: 12 });
+		assert.equal(child.steers.length, 0);
 	}
 });
 

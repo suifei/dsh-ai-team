@@ -57,6 +57,90 @@ test('only the PMO speaks in the Main stream, as a milestone that never reads as
 	});
 });
 
+test('主理人不能把建卡交给另一个自己，纠偏后由同一会话提交计划并回报真实卡号', async () => {
+	await withTeam(async ({ service, tool, as }) => {
+		const owner = as('s-lead');
+		const { event } = await service.dispatch({ type: 'stream.post', projectId: 'prj_v', actor: human,
+			payload: { body: '@墨渊，直接执行建卡动作' } });
+		const [wake, ...others] = planWakes(service.state, { event });
+		assert.equal(wake.memberId, 'lead');
+		assert.deepEqual(others, []);
+		assert.match(wake.prompt, /你就是.*墨渊.*lead/);
+		assert.match(wake.prompt, /点名了 墨渊（你本人）/);
+		assert.doesNotMatch(wake.prompt, /也直接收到了/);
+		assert.match(wake.prompt, /明确.*建卡.*本回合/);
+		const roster = await tool.execute({ action: 'members' }, owner);
+		assert.equal(roster.selfId, 'lead');
+		assert.equal(roster.ownerMemberId, roster.selfId);
+		assert.equal((await tool.execute({ action: 'members' }, as('s-coder'))).selfId, 'coder');
+
+		for (const body of [
+			'再次复核仍是 active tasks=0；Human 已授权建卡，当前无需求或成员阻塞，只有建卡动作未执行。请现在提交 team plan，不要再发口头承诺。',
+			'请立即在主理人会话调用 team plan，自建并提交 1–7 任务链。',
+			'墨渊，请直接建卡并回报结果。',
+			'请主理人亲自调用 team action=plan。',
+			'当前不是权限、需求或成员问题，而是 team plan 尚未调用。请立即执行并在主对话回报实际 taskIds。',
+			'请直接说明：是让你（墨渊，项目主理人/PMO）立即执行建卡动作——调用 team plan。不是让我（agent-2）代建。',
+			'Human 已明确“墨渊，直接执行建卡动作”，无需再说明或询问；请你本人现在调用 team plan，提交已批准的步骤。',
+			'当前唯一未完成动作是你尚未调用 team plan。请立即实际提交，避免继续口头回复。',
+		]) {
+			const said = await tool.execute({ action: 'say', body, parentEventId: event.id }, owner);
+			assert.equal(said.ok, false, body);
+			assert.equal(said.error.code, 'E_INVALID_STATE');
+			assert.match(said.error.message, /墨渊.*action=plan.*taskIds/);
+		}
+		assert.equal(service.state.stream.length, 1);
+		assert.deepEqual(Object.keys(service.state.tasks), []);
+		const plan = await tool.execute({ action: 'plan', originRefs: [event.id],
+			goals: [{ title: '完成调研', steps: [{ title: '收集资料', assigneeId: 'coder', resultDefinition: '附上出处' }] }] }, owner);
+		assert.equal(plan.ok, true, JSON.stringify(plan));
+		const taskIds = plan.tasks.map(task => task.id);
+		assert.deepEqual(Object.keys(service.state.tasks), taskIds);
+		assert.deepEqual(service.state.tasks[taskIds[0]].originRefs, [event.id]);
+		const reply = await tool.execute({ action: 'say', body: '我已建卡，由玄策收集资料。', taskIds, parentEventId: event.id }, owner);
+		assert.equal(reply.ok, true);
+		assert.deepEqual(service.state.stream.at(-1).taskIds, taskIds);
+		assert.equal(service.state.stream.at(-1).parentEventId, event.id);
+	});
+});
+
+test('排队期间更换主理人后，旧的主理人指令和普通成员提示都不能按原身份投递', async () => {
+	await withTeam(async ({ service, tool, as }) => {
+		const command = (type, payload) => service.dispatch({ type, payload, projectId: 'prj_v', actor: human });
+		const first = await command('stream.post', { body: '@玄策 请调研' });
+		const wakes = planWakes(service.state, first);
+		assert.equal(wakes.length, 2);
+		await command('project.owner.update', { ownerMemberId: 'coder' });
+		for (const wake of wakes) assert.equal(canDeliverWake(service.state, wake), false);
+		const second = await command('stream.post', { body: '直接建卡' });
+		assert.match(planWakes(service.state, second)[0].prompt, /你就是.*玄策.*coder/);
+		const roster = await tool.execute({ action: 'members' }, as('s-coder'));
+		assert.equal(roster.ownerMemberId, 'coder');
+	});
+});
+
+test('催办只拦主理人向自己派单，保留人工原话、点名回复、引用、进度说明和提问', async () => {
+	await withTeam(async ({ service, tool, as }) => {
+		const body = '请你本人现在调用 team plan，提交已批准的步骤。';
+		const post = (actor, body) => service.dispatch({ type: 'stream.post', projectId: 'prj_v', actor, payload: { body } });
+		await post(human, '@玄策 ' + body);
+		assert.equal((await tool.execute({ action: 'say', body }, as('s-coder'))).ok, true);
+		// 原生 send_message 经宿主转发时没有 team 工具的 sessionId。
+		await assert.rejects(post({ kind: 'agent', memberId: 'lead' }, body), { code: 'E_INVALID_STATE' });
+		const notify = await tool.execute({ action: 'notify', id: 'owner-post', body }, as('s-lead'));
+		assert.equal(notify.error.code, 'E_INVALID_STATE');
+		assert.equal(service.state.outbox?.['owner-post'], undefined);
+		for (const text of [
+			'建卡由我负责，您不用操作。', '你问的是谁调用 team plan？是我。', '你不用建卡，我已调用 team plan。',
+			'由我（墨渊，项目主理人/PMO）执行建卡，用户不用操作。',
+			'刚才说的“请你本人现在调用 team plan”有误。', '请确认是否允许我调用 team action=plan。',
+			'team plan 尚未调用。请立即提交附件，我再整理计划。', '引用原话\n  > 请立即调用 team plan',
+			'请立即执行验收并回报结果。', '未获授权，我暂不建卡。', '收到，我会沿用原卡。',
+		]) assert.equal((await tool.execute({ action: 'say', body: text }, as('s-lead'))).ok, true, text);
+		assert.deepEqual(Object.keys(service.state.tasks), []);
+	});
+});
+
 test('执行清单期间允许重取原交办回执，追加指令不清空清单，收尾后再发送可开新清单', async () => {
 	await withTeam(async ({service}) => {
 		const command = (type, payload, correlationId) => service.dispatch({type, projectId:'prj_v', actor:human, payload, correlationId});

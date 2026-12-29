@@ -7,6 +7,8 @@ import { CORE_SKILL_TEXT, EXECUTOR_SKILL_TEXT, QA_SKILL_TEXT, skillKindForMember
 test('the three built-in skills keep their own contract', () => {
 	// 主理人/PMO：交付调度，不看产出
 	assert.match(CORE_SKILL_TEXT, /交付调度/);
+	assert.match(CORE_SKILL_TEXT, /项目负责人亲自建卡/);
+	assert.doesNotMatch(CORE_SKILL_TEXT, /会原样发给负责人/);
 	assert.match(CORE_SKILL_TEXT, /不看产出内容/);
 	assert.match(CORE_SKILL_TEXT, /\{\{GOAL\}\}/);
 	assert.match(CORE_SKILL_TEXT, /STATUS: CONTINUE \| DONE \| NEED_HUMAN/);

@@ -60,7 +60,11 @@ dsh --profile web --no-open --port 33271
 
 点 **＋ 派任务** 发出这句话。主理人分工，执行人提交改动，验收人核对两笔订单。点总览里的数字，就能回到任务卡查看文件、讨论和验收记录。
 
-[![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
+只想问问「为什么要测 79 元和 80 元？」可以在主对话里选中这句话，点 **旁聊解释**。回答只出现在[旁聊](https://suifei.github.io/dsh-ai-team/workspace.html)里，不会打断团队或新建任务。
+
+调整本项目的人员，点 **当前协作 → 管理成员**。查看跨项目人员、准备新项目预设或更改全局提示词，打开侧栏的 **[团队管理](https://suifei.github.io/dsh-ai-team/teams.html)**。
+
+[![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
 
 [快速派任务](https://suifei.github.io/dsh-ai-team/dispatch.html) · [工作流画布](https://suifei.github.io/dsh-ai-team/workflow.html) · [并行验收](https://suifei.github.io/dsh-ai-team/reviews.html) · [成员对话](https://suifei.github.io/dsh-ai-team/teams.html) · [下一步建议](https://suifei.github.io/dsh-ai-team/next-step.html) · [用量与耗时](https://suifei.github.io/dsh-ai-team/cost.html)
 
@@ -69,7 +73,7 @@ dsh --profile web --no-open --port 33271
 <details>
 <summary>查看自动补位复验的任务详情</summary>
 
-[![任务详情显示后备评审自动接手，原交单和验收清单仍在同一张卡上](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/qa-standby.png)](https://suifei.github.io/dsh-ai-team/gallery.html#52)
+[![任务详情显示后备评审自动接手，原交单和验收清单仍在同一张卡上](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/qa-standby.png)](https://suifei.github.io/dsh-ai-team/gallery.html#52)
 
 <sub>隔离的 DSH 0.4.0-rc.1 实测，使用演示数据和受控模型。</sub>
 
@@ -81,7 +85,7 @@ dsh --profile web --no-open --port 33271
 
 | [执行中追加要求](https://suifei.github.io/dsh-ai-team/dispatch.html) | [项目操作 → Git 自动验收](https://suifei.github.io/dsh-ai-team/reviews.html) |
 | --- | --- |
-| [![清单执行中追加任务](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/dispatch-active.png)](https://suifei.github.io/dsh-ai-team/gallery.html#59) | [![Git 自动验收](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/git-auto-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#55) |
+| [![清单执行中追加任务](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/dispatch-active.png)](https://suifei.github.io/dsh-ai-team/gallery.html#59) | [![Git 自动验收](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/git-auto-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#55) |
 
 **Git 自动验收** 适用于本机普通项目的新工作树任务。独立成员复验、合入检查都通过，才合入本地团队集成分支。默认补上的 `git diff --cached --check` 只检查空白错误，请按项目设置测试或构建命令。
 
@@ -93,33 +97,33 @@ dsh --profile web --no-open --port 33271
 
 | 中心枢纽 · 管理主仓库，邀请同事 | 参与者 · 发布问题，领取任务 |
 | --- | --- |
-| [![本机枢纽的邀请、网络和问题发布入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-hub.png)](https://suifei.github.io/dsh-ai-team/gallery.html#49) | [![切到参与者，给订单配送提出需求](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-participant.png)](https://suifei.github.io/dsh-ai-team/gallery.html#50) |
+| [![本机枢纽的邀请、网络和问题发布入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-hub.png)](https://suifei.github.io/dsh-ai-team/gallery.html#49) | [![切到参与者，给订单配送提出需求](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-participant.png)](https://suifei.github.io/dsh-ai-team/gallery.html#50) |
 
 | 领取后直接访问中枢分支 | 查找、编辑文件并核对变更 |
 | --- | --- |
-| [![天网远程工作区，领取后无需下载仓库](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-workspace.png)](https://suifei.github.io/dsh-ai-team/gallery.html#53) | [![在中枢的任务分支核对修改并提交 PR](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-files.png)](https://suifei.github.io/dsh-ai-team/gallery.html#63) |
+| [![天网远程工作区，领取后无需下载仓库](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-workspace.png)](https://suifei.github.io/dsh-ai-team/gallery.html#53) | [![在中枢的任务分支核对修改并提交 PR](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-files.png)](https://suifei.github.io/dsh-ai-team/gallery.html#63) |
 
 **保存和合入分两步。** 保存只更新本次草稿。核对变更、填写验证记录并提交 PR 后，由其他人评审。上游变化时先核对冲突，新交付需要重新批准。发起人合入团队集成分支，原工作分支不变。
 
 | 远程提交示例 · 99 元包邮 | 独立评审示例 · 80 元包邮 |
 | --- | --- |
-| [![对照任务分支的文件差异，填写交付说明和验证记录](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-submit.png)](https://suifei.github.io/dsh-ai-team/gallery.html#66) | [![核对 79 元和 80 元订单，批准或退回修改](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#44) |
+| [![对照任务分支的文件差异，填写交付说明和验证记录](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-submit.png)](https://suifei.github.io/dsh-ai-team/gallery.html#66) | [![核对 79 元和 80 元订单，批准或退回修改](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#44) |
 
 | 评审期间上游有新版本 | 逐个核对冲突文件 |
 | --- | --- |
-| [![核对当前上游与原交付版本](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-upstream.png)](https://suifei.github.io/dsh-ai-team/gallery.html#54) | [![对照上游版本，确认采用当前文件](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-conflict.png)](https://suifei.github.io/dsh-ai-team/gallery.html#64) |
+| [![核对当前上游与原交付版本](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-upstream.png)](https://suifei.github.io/dsh-ai-team/gallery.html#54) | [![对照上游版本，确认采用当前文件](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-conflict.png)](https://suifei.github.io/dsh-ai-team/gallery.html#64) |
 
 **已有中枢** 继续使用原模式。双方更新插件、完成在途交付后，发起人关闭局域网和公网入口，点 **切换至远程工作区**，确认后再打开所需入口。原授权和协作记录保留。绑定 GitHub 或 GitLab 的项目仍在原平台提交和合入 PR 或 MR。
 
 **加入同事的项目**　从普通项目加入，左侧会出现独立的「天网 · 项目名」。原项目的任务、会话和代码留在原处。
 
-[![在独立工作区查看同事发布的问题](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-isolated.png)](https://suifei.github.io/dsh-ai-team/gallery.html#60)
+[![在独立工作区查看同事发布的问题](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-isolated.png)](https://suifei.github.io/dsh-ai-team/gallery.html#60)
 
 **退出与重新加入**　点顶部枢纽名称，选择 **退出协作**。即使中枢离线，也能先在本机退出。中枢收到通知后自动归还未交单任务。本地代码、已提交的 PR 和讨论记录保留。想再参与，填入地址和新邀请码，等发起人批准。
 
 | 主动退出 · 保留本地改动 | 重新加入 · 申请新的设备授权 |
 | --- | --- |
-| [![点枢纽名称，展开退出协作入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-leave.png)](https://suifei.github.io/dsh-ai-team/gallery.html#61) | [![在原天网工作区重新加入](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-rejoin.png)](https://suifei.github.io/dsh-ai-team/gallery.html#62) |
+| [![点枢纽名称，展开退出协作入口](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-leave.png)](https://suifei.github.io/dsh-ai-team/gallery.html#61) | [![在原天网工作区重新加入](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-rejoin.png)](https://suifei.github.io/dsh-ai-team/gallery.html#62) |
 
 ### 用 Cloudflare 临时连接异地同事
 
@@ -127,7 +131,7 @@ dsh --profile web --no-open --port 33271
 
 | 确认工具和开启入口 | 验证通过后复制公网地址 |
 | --- | --- |
-| [![在中枢开启 Cloudflare 临时公网](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-access.png)](https://suifei.github.io/dsh-ai-team/gallery.html#38) | [![公网验证通过，复制临时地址](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/collaboration-public.png)](https://suifei.github.io/dsh-ai-team/gallery.html#39) |
+| [![在中枢开启 Cloudflare 临时公网](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-access.png)](https://suifei.github.io/dsh-ai-team/gallery.html#38) | [![公网验证通过，复制临时地址](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/collaboration-public.png)](https://suifei.github.io/dsh-ai-team/gallery.html#39) |
 
 **地址变了，只换地址。** 参与者点枢纽名称，填入新地址，点 **使用新地址继续**。核对为同一中枢且授权有效，就能接着编辑原草稿。
 
@@ -160,11 +164,11 @@ dsh --profile web --no-open --port 33271
 
 额度耗尽、上游报错或模型请求等了 60 秒，点 **换模型** 就能看到受影响的成员。正在执行的工具操作会继续。DSH 的 V8 堆占用较高时，工作台显示采样值和恢复线。点 **并发 → 内存保护** 可选择自动、仅紧急时或关闭。[查看处理方法](https://suifei.github.io/dsh-ai-team/trouble.html)
 
-[![模型故障提醒](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/model-alert.png)](https://suifei.github.io/dsh-ai-team/gallery.html#56)
+[![模型故障提醒](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/model-alert.png)](https://suifei.github.io/dsh-ai-team/gallery.html#56)
 
 | 确认成员和备用模型 | 调整同一 DSH 下的保护策略 |
 | --- | --- |
-| [![给受影响的成员换模型](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/model-switch.png)](https://suifei.github.io/dsh-ai-team/gallery.html#57) | [![选择内存保护策略](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.5/site/screens/memory-strategy.png)](https://suifei.github.io/dsh-ai-team/gallery.html#58) |
+| [![给受影响的成员换模型](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/model-switch.png)](https://suifei.github.io/dsh-ai-team/gallery.html#57) | [![选择内存保护策略](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.6/site/screens/memory-strategy.png)](https://suifei.github.io/dsh-ai-team/gallery.html#58) |
 
 <sub>截图取自隔离的 DSH Web 工作台，使用虚构项目和演示数据。原有双端协作实测图使用受控模型，地址与邀请码已脱敏。点图可看大图和操作说明。</sub>
 
@@ -222,19 +226,19 @@ suifei 把 GitHub 的问题、提交和评审放进同一张任务卡，也提�
 <a href="https://github.com/reY2ox"><img src="https://cdn.jsdelivr.net/npm/@suifei/dsh-ai-team@0.4.195/media/contributors/reY2ox.svg" width="28" height="28" alt="" /> reY2ox</a>
 <a href="https://github.com/SongheGitHub"><img src="https://cdn.jsdelivr.net/npm/@suifei/dsh-ai-team@0.4.198/media/contributors/SongheGitHub.svg" width="28" height="28" alt="" /> SongheGitHub</a>
 <a href="https://github.com/fanyijiyi"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.0/media/contributors/fanyijiyi.svg" width="28" height="28" alt="" /> fanyijiyi</a>
-<a href="https://github.com/Jerryyyyy1"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/media/contributors/Jerryyyyy1.svg" width="28" height="28" alt="" /> Jerryyyyy1</a>
-<a href="https://github.com/Oxalicc"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.7.0/media/contributors/Oxalicc.svg" width="28" height="28" alt="" /> Oxalicc</a>
+<a href="https://github.com/Jerryyyyy1"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.3/media/contributors/Jerryyyyy1.svg" width="28" height="28" alt="" /> Jerryyyyy1</a>
+<a href="https://github.com/Oxalicc"><img src="https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.3/media/contributors/Oxalicc.svg" width="28" height="28" alt="" /> Oxalicc</a>
 <!-- readme: contributors -end -->
 
 ## 最近更新
+
+**0.6.6**　新增独立旁聊，可引用消息追问。项目成员与全局设置分开管理。修复主理人给自己派单、成员重复唤醒和刷新后用量表重复显示的问题。
 
 **0.6.5**　天网远程工作区按需读写中枢文件，参与端无需克隆仓库。重建 Cloudflare 隧道后可换址续接。同机百台模拟从同步看板到全部交 PR 的耗时缩短 60.2%。
 
 **0.6.4**　从普通项目加入天网会打开独立工作区。参与者可主动退出，离线也能退。未交单任务自动归还，本地代码和已提交的 PR 保留。
 
-**0.6.3**　正式版沿用 0.6 系列。天网协同、Git 自动验收、故障换模和内存保护与先前发布的 0.7.0 一致，后续常规更新继续递增第三段。
-
-**0.7.0**　天网按版本协作，运行中可追加任务和调整并行。Git 自动验收、故障换模和内存保护都能在工作台处理。
+**0.6.3**　天网支持按版本同步工作区，交付时只传差量。任务执行中可追加需求、调整并行步骤。工作台支持 Git 自动验收、故障换模和内存保护设置。
 
 **0.6.2**　QA 自己交单时可由已有评审员自动补位复验。沿用原交单、证据和清单，验收通过后解锁依赖任务。
 

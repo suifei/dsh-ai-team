@@ -46,6 +46,7 @@ import { activationSpec } from './lib/runtime/activation-spec.js';
 import { repairArchivedHosts as repairHostSessions, repairOnce } from './lib/runtime/host-repair.js';
 import { classifyLlmFailure, memberAttemptLimit, nextRequestAttempt, retryDecision } from './lib/runtime/failure-policy.js';
 import { memberIdentity, unfinishedTasksFor } from './lib/domain/member-profile.js';
+import { ownerIdentity } from './lib/domain/owner-voice.js';
 import { sameModelRoute, modelAlert, MODEL_ALERT_DELAY_MS } from './lib/domain/member-config.js';
 import { blocksBlueprintTask, blueprintFingerprint, blueprintUseCases, buildTeamBlueprint, renderTeamBlueprint } from './lib/domain/team-blueprint.js';
 import { findSkill, findSkillText, loadSkillContext } from './lib/runtime/skill-loader.js';
@@ -70,6 +71,7 @@ import { reconcileJobs } from './lib/skillopt/job-runner.js';
 import { awaitActivationText } from './lib/skillopt/subagent-text.js';
 import { taskHistory } from './lib/host/task-history.js';
 import { pmoNextStep, predictInput, predictionAnchor } from './lib/host/next-input.js';
+import { sideChat } from './lib/host/side-chat.js';
 import { createSessionSuggester, isPublicSessionReport } from './lib/host/session-next-input.js';
 import { capabilityEvent, sessionEnvironment } from './lib/host/session-capabilities.js';
 import { createSessionReader } from './lib/host/session-reader.js';
@@ -526,7 +528,9 @@ export function apply(ctx, config = {}) {
 					|| Object.values(state.members ?? {}).some((member) => member?.sessionId === sessionId);
 				if (!inTeam) continue;
 				const project = state.projects?.[runtime.id];
-				return { projectId: runtime.id, projectName: project?.name ?? '', stopped: project?.runState === 'stopped', heapPressure: heap.active, blueprint: Boolean(project?.blueprint) };
+				const owner = state.members?.[project?.ownerMemberId];
+				return { projectId: runtime.id, projectName: project?.name ?? '', stopped: project?.runState === 'stopped', heapPressure: heap.active, blueprint: Boolean(project?.blueprint),
+					...(owner?.sessionId === sessionId && !project?.blueprint ? { owner, hostSessionId: state.hostSessionId } : {}) };
 			}
 			return null;
 		};
@@ -758,6 +762,14 @@ export function apply(ctx, config = {}) {
 		const startSkillChild = spec => withMemberStart(memberStarts, 'skill', () =>
 			treeCapacity.guard(serviceOf(ctx, 'subagents')).startActivation(activationSpec(spec)));
 		const activations = new Map();
+		// 自动唤醒、模型恢复和工作台共用同一个创建窗口。先占位再准备提示，
+		// 否则两个入口可能同时看到未绑定的成员，各自往宿主目录追加一个子会话。
+		const activationTasks = new Map();
+		const beginActivation = (key, start) => {
+			const activation = Promise.resolve().then(start).finally(() => activationTasks.delete(key));
+			activationTasks.set(key, activation);
+			return activation;
+		};
 		const closingSessions = new Map();
 		const canUseSession = (runtime, parent, member) => {
 			const current = runtime.service.state.members?.[member.id];
@@ -978,10 +990,16 @@ export function apply(ctx, config = {}) {
 					let member = members.find(m => m.sessionId === agent.id);
 					if (!member && label && agent.session?.header?.parentSession === state.hostSessionId) {
 						const matches = members.filter(m => m.name === label && m.status !== 'retired');
-						if (matches.length === 1) member = matches[0];
+						// 宿主目录保留所有同名历史会话。名称仅供首次激活、尚未拿到 childId 时使用。
+						if (matches.length === 1 && !matches[0].sessionId &&
+							activationTasks.has(`${projectId}:${matches[0].id}`)) member = matches[0];
 					}
 					const ownerId = state.projects[projectId]?.ownerMemberId;
-					return teamDisciplineText(prompts.values, member && skillKindForMember(member,{ownerId}));
+					const discipline = teamDisciplineText(prompts.values, member && skillKindForMember(member,{ownerId}));
+					if (!member || member.id !== ownerId || state.projects[projectId]?.blueprint) return discipline;
+					let alias;
+					try { alias = serviceOf(ctx, 'subagents')?.namesOf?.(agent)?.self; } catch { /* 首次激活时宿主可能还没有登记代号。 */ }
+					return discipline + '\n' + ownerIdentity(member, alias);
 				},
 				// 受限宿主（boot.refused：无会话/子代理服务、非 full-access）本就不跑团队，
 				// 缺 systemPrompt 段是同一原因的派生，不再各记一行 .fail（il2c 11-16：42 次）。
@@ -1260,7 +1278,7 @@ export function apply(ctx, config = {}) {
 				}
 				const activationKey = `${runtime.id}:${member.id}`;
 				if (activationTasks.has(activationKey)) continue;
-				const activation = activateMember({
+				const activation = beginActivation(activationKey, () => activateMember({
 					payload: {
 						memberId: member.id,
 						...(member.routeStale === true ? { force: true } : {}),
@@ -1268,8 +1286,7 @@ export function apply(ctx, config = {}) {
 							? '运行时已恢复（此前因 subagent provider 不可用而中断）。先读 tasks 与 thread 的当前状态，继续未完成的工作，不要重复已完成的事。'
 							: '模型/提供方已切换，会话按新路由重建。先读 tasks 与 thread 的当前状态，继续未完成的工作，不要重复已完成的事。',
 					},
-				}, runtime, requireRunning);
-				activationTasks.set(activationKey, activation);
+				}, runtime, requireRunning));
 				void activation.then((result) => {
 					if (result?.error?.code === 'E_PROJECT_PAUSED') { needsRouteRepair.add(runtime.id); return; }
 					diag.append({
@@ -1281,7 +1298,7 @@ export function apply(ctx, config = {}) {
 					});
 				}).catch((error) => {
 					diag.append({ ev: 'member.route-reconcile.fail', projectId: runtime.id, memberId: member.id, message: error?.message ?? String(error) });
-				}).finally(() => activationTasks.delete(activationKey));
+				});
 			}
 		}
 		const wakeKeys = new Map();
@@ -1447,7 +1464,6 @@ export function apply(ctx, config = {}) {
 				if (key !== '') reconcileBusy.delete(key);
 			}
 		};
-		const activationTasks = new Map();
 		const pmoLastKick = new Map();
 		const pmoQuiet = new Set();
 		const pmoLastStall = new Map();
@@ -1803,15 +1819,12 @@ export function apply(ctx, config = {}) {
 					}
 					if (routeStale) diag?.append({ ev: 'wake.route-stale', projectId: projectRuntime.id, memberId: plan.memberId, reason: plan.reason });
 					let sendToSession = true;
-					if (member.sessionId === undefined || member.sessionId === null || routeStale || gitRelocate) {
-						const activationKey = `${projectRuntime.id}:${member.id}`;
+					const activationKey = `${projectRuntime.id}:${member.id}`;
+					if (member.sessionId == null || routeStale || gitRelocate || activationTasks.has(activationKey)) {
 						let activation = activationTasks.get(activationKey);
 						if (activation === undefined) {
 							sendToSession = false; // This activation already carries this plan's content.
-							// 占位必须在**同步**段完成：此前 `prompt: await wakePrompt(...)` 写在
-							// 调用里，await 先让出执行权、单飞表还没登记，并发的两个计划会各自
-							// 启动一次激活（两个子会话）。
-							activation = (async () => activateMember({
+							activation = beginActivation(activationKey, async () => activateMember({
 								payload: {
 									memberId: member.id,
 									...(routeStale || gitRelocate ? { force: true } : {}),
@@ -1820,9 +1833,7 @@ export function apply(ctx, config = {}) {
 								},
 							}, projectRuntime, beforeDelivery, inOrder, plan.taskId,
 								() => canDeliverWake(projectRuntime.service.state, plan) && (!plan.directSeq ||
-									!directSessionChanged(directRow(projectRuntime, plan), projectRuntime.service.state.members[plan.memberId])), reviewCheckout?.path ?? ''))();
-							activationTasks.set(activationKey, activation);
-							activation.finally(() => activationTasks.delete(activationKey)).catch(() => {});
+									!directSessionChanged(directRow(projectRuntime, plan), projectRuntime.service.state.members[plan.memberId])), reviewCheckout?.path ?? ''));
 						}
 						const activated = await activation;
 						if (activated.skipped) {
@@ -3072,6 +3083,50 @@ export function apply(ctx, config = {}) {
 			return pending;
 		};
 		const heapBusy = { code: 'E_PROJECT_PAUSED', message: 'DSH 内存紧张，已暂停创建成员会话。请等内存恢复后重试。' };
+		const activationBusy = { code: 'E_CONFLICT', message: '成员会话正在启动或恢复，请稍后刷新。' };
+		const memberChanged = { error: { code: 'E_CONFLICT', message: '成员或会话已变更，请刷新后核对。' }, status: 409 };
+		const sameRetry = (member, current) => current && current.sessionId === member.sessionId &&
+			current.routeSeq === member.routeSeq && current.lastRetryRequestedAt === member.lastRetryRequestedAt &&
+			current.lastFailure === member.lastFailure && current.failedAt === member.failedAt;
+		const activateFromWorkbench = (body, runtime) => {
+			const key = `${runtime.id}:${body.payload?.memberId}`;
+			// 不能把另一条指令的回执当成本次成功，尤其是显式重建时。
+			if (activationTasks.has(key)) return { error: activationBusy, status: 409 };
+			return beginActivation(key, () => activateMember(body, runtime));
+		};
+		// 只有启动新成员或明确重建才调用 startActivation。重试由宿主续接绑定的会话，
+		// 在线和离线共用同一投递路径。投递失败也不能暗中换一个 childId。
+		const retryBoundMember = async (runtime, parent, transport, member, payload, cwd) => {
+			const { service, id: projectId } = runtime;
+			const { id: memberId, sessionId } = member;
+			const current = () => service.state.members[memberId];
+			const stillCurrent = () => canUseSession(runtime, parent, member) && validMemberSession(service.state, member) &&
+				sameRetry(member, current()) && memberWorkspace(current(), runtime) === cwd && service.state.projects[projectId]?.status !== 'archived';
+			if (!stillCurrent()) return memberChanged;
+			const header = transport.sessions.get?.(sessionId)?.header ?? (await sessionReader.stat(sessionId))?.header;
+			if (header && (!matchesMemberHeader(header, sessionId, parent.agent.id) ||
+				(header.cwd && relative(header.cwd, cwd) !== ''))) {
+				fail('E_SESSION_CHANGED', '原会话所属项目或工作目录已变更，请在成员资料中选择「重置会话」。');
+			}
+			if (member.routeStale) {
+				if (turnsInFlight.has(sessionId)) return memberChanged;
+				await applyMemberRoute(runtime, parent, member);
+				if (!stillCurrent()) return memberChanged;
+				if (current().routeStale) fail('E_SESSION_CHANGED', '宿主未能在原会话切换模型，请在成员资料中选择「重置会话」。');
+			}
+			const prompt = typeof payload.prompt === 'string' && payload.prompt.trim() ? payload.prompt : '用户请求重试。先核对现有任务和讨论，再继续未完成的工作。';
+			const delivered = await transport.wake(member, {
+				queueMember: { projectId, memberId },
+				stillNeeded: () => stillCurrent() && !current().routeStale,
+				beforeDelivery: () => requireRunning(runtime, true),
+				prompt: messageContent(prompt, payload.attachments),
+			});
+			if (delivered.skipped || !stillCurrent()) return memberChanged;
+			// 回执只更新原会话的运行状态。重新绑定会误改 Git 工作树归属并清除新配置。
+			await service.recordWake(memberId, { ok: true, reason: 'member_retry', sessionId, messageId: delivered.messageId }, projectId);
+			diag.append({ ev: 'member.session.reused', projectId, memberId, sessionId, cold: delivered.cold });
+			return { ok: true, member: current(), sessionId, messageId: delivered.messageId };
+		};
 		const activateMember = async (body, projectRuntime, beforeDelivery, inOrder, taskId, stillNeeded, workspaceOverride = '') => {
 			if (!heap.checkBeforeStart()) return { error: heapBusy, status: 409 };
 			const project = projectRuntime.service.state.projects?.[projectRuntime.id];
@@ -3102,6 +3157,7 @@ export function apply(ctx, config = {}) {
 			const staleId = typeof member.sessionId === 'string' && member.sessionId !== '' && body.payload?.force === true
 				? member.sessionId
 				: null;
+			const reuse = !!member.sessionId && staleId === null;
 			const subagents = serviceOf(ctx, 'subagents');
 			const sessions = serviceOf(ctx, 'sessions');
 			const permissionPresets = serviceOf(ctx, 'permissionPresets');
@@ -3123,6 +3179,7 @@ export function apply(ctx, config = {}) {
 				const parentInfo = await ensureParent(projectRuntime);
 				capacityRoot = parentInfo.agent;
 				const runtime = new MemberRuntime({
+					memberStarts,
 					subagents: treeCapacity.guard(subagents),
 					sessions,
 					permissionPresets,
@@ -3133,6 +3190,7 @@ export function apply(ctx, config = {}) {
 					preset: 'standard',
 					cwd: effectiveDir,
 				});
+				if (reuse) return await retryBoundMember(projectRuntime, parentInfo, runtime, member, body.payload, effectiveDir);
 				const blueprintRole = project?.blueprint?.roles.find((role) => role.id === member.id);
 				let skillContext;
 				let promptMember = activationMember;
@@ -3201,6 +3259,8 @@ export function apply(ctx, config = {}) {
 				});
 				let bound;
 				try {
+					if (projectRuntime.service.state.members?.[member.id]?.sessionId !== member.sessionId ||
+						hosts.get(projectRuntime.id) !== parentInfo) fail(ERRORS.CONFLICT, memberChanged.error.message);
 					bound = await projectRuntime.service.bindMemberSession(
 						{ actor: { kind: 'human', memberId: HUMAN_ID }, projectId: projectRuntime.id },
 						{ memberId: member.id, sessionId: result.childId },
@@ -3217,8 +3277,19 @@ export function apply(ctx, config = {}) {
 					diag.append({ ev: 'member.activated.after-dispose', memberId: member.id, sessionId: result.childId });
 					return { error: { code: 'E_RUNTIME', message: 'plugin is shutting down' }, status: 503 };
 				}
-				activations.set(result.childId, result.activation);
-				await attachMemberWorkspace(projectRuntime, result.childId);
+				const { childId, activation } = result;
+				activations.set(childId, activation);
+				// 宿主清理回合后才结算回执。旧回执迟到时保留同一会话的新回执。
+				const settlement = activation.result;
+				if (typeof settlement?.then === 'function') {
+					const forgetActivation = () => {
+						if (activations.get(childId) !== activation) return;
+						activations.delete(childId);
+						diag.append({ ev: 'member.activation.settled', memberId: member.id, sessionId: childId, trackedActivations: activations.size });
+					};
+					void Promise.resolve(settlement).then(forgetActivation, forgetActivation);
+				}
+				await attachMemberWorkspace(projectRuntime, childId);
 				await titleMemberSession(projectRuntime, bound.member);
 				if (staleId !== null && staleId !== result.childId) await detachMemberWorkspace(projectRuntime, staleId);
 				persistModelSelection(result.childId, activationMember.config, member.name);
@@ -3233,7 +3304,9 @@ export function apply(ctx, config = {}) {
 				// failMember，会把 retired 覆写成 failed——退役是终态，之后 member.bind
 				// 还能把成员复活。所以只对仍在册的成员记失败。
 				if (error?.code === 'E_PROJECT_PAUSED') return { error: { code: error.code, message: error.message }, status: 409 };
-				const currentStatus = projectRuntime.service.state.members?.[member.id]?.status;
+				const current = projectRuntime.service.state.members?.[member.id];
+				const currentStatus = current?.status;
+				if (current?.sessionId !== member.sessionId || (reuse && !sameRetry(member, current))) return memberChanged;
 				// 超过宿主并发上限：不是成员失败——记 failed 会让 waker 再也不叫它（团队超过 8 人时第 9 位
 				// 首次激活就会被永久搁置）。保持原状态，唤醒路径会把它排进 deferredWakes 的 capacity 队列。
 				if (isCapacityError(error)) {
@@ -3249,7 +3322,10 @@ export function apply(ctx, config = {}) {
 				} else {
 					diag.append({ ev: 'member.activate.aborted', memberId: member.id, projectId: projectRuntime.id, reason: 'member retired during activation' });
 				}
-				return { error: { code: error.code ?? 'E_RUNTIME', message: error.message ?? String(error) }, status: 409 };
+				const message = reuse && ['NOT_RESUMABLE', 'E_SESSION_MISSING'].includes(error.code)
+					? '原会话无法续接，已保留历史。请检查宿主，或在成员资料中选择「重置会话」。'
+					: error.message ?? String(error);
+				return { error: { code: error.code ?? 'E_RUNTIME', message }, status: 409 };
 			} finally {
 				releaseStart?.(started);
 			}
@@ -4063,12 +4139,10 @@ export function apply(ctx, config = {}) {
 							const eligible = includeAll ? member.status === 'failed' : isRuntimeUnavailableFailure(member);
 							if (eligible !== true) continue;
 							if (member.status === 'running') { skipped.push({ memberId: member.id, reason: 'running' }); continue; }
-							// Human 点的批量恢复：显式意图，不受自动重建冷却限制。
-							const result = await activateMember({
+							const result = await activateFromWorkbench({
 								payload: {
 									memberId: member.id,
-									force: true,
-									prompt: '运行时已恢复，会话已重建。先读 tasks 与 thread 的当前状态，继续未完成的工作，不要重复已完成的事。',
+									prompt: '用户请求重试。先读 tasks 与 thread 的当前状态，继续未完成的工作，不要重复已完成的事。',
 								},
 							}, runtime);
 							if (result?.error === undefined) revived.push(member.id);
@@ -4143,6 +4217,29 @@ export function apply(ctx, config = {}) {
 						diag.append({ ev: 'member.history.read', projectId: runtime.id, memberId,
 							count: page.messages.length, more: page.nextBefore !== null });
 						return send(res, page);
+					}
+					const side = url.pathname.match(/^\/ai-team\/api\/projects\/([^/]+)\/side-chat$/);
+					if (req.method === 'POST' && side) {
+						const runtime = projectRuntime(decodeURIComponent(side[1]));
+						if (!runtime) return send(res, { error: { code: 'NOT_FOUND', message: 'project not found' } }, 404);
+						let input;
+						try {
+							input = await readJson(req, 256_000);
+						} catch (error) {
+							// JSON parse errors can quote the private question.
+							return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: 'Invalid side chat request.' } },
+								error.status === 413 ? 413 : 400);
+						}
+						const closed = new AbortController();
+						if (res.destroyed) return;
+						res.on('close', () => closed.abort());
+						const signals = [heap.signal, closed.signal];
+						if (peer?.signal instanceof AbortSignal) signals.push(peer.signal);
+						const result = await sideChat(input, () => ({
+							llm: adviceModel({ source: 'side_chat', projectId: runtime.id }),
+							selection: serviceOf(ctx, 'agentDefaultModel')?.currentSelection?.(),
+						}), AbortSignal.any(signals));
+						return send(res, result);
 					}
 					// 按需读取会话计量，常规 bootstrap 不加载历史。
 					const quality = url.pathname.match(/^\/ai-team\/api\/projects\/([^/]+)\/delivery-quality$/);
@@ -4596,8 +4693,11 @@ export function apply(ctx, config = {}) {
 						if (heap.active && ['project.team.renew','member.reseat'].includes(body.type)) {
 							return send(res, { error: heapBusy }, 409);
 						}
+						if (body.type === 'member.retry' && activationTasks.has(`${runtime.id}:${body.payload?.memberId}`)) {
+							return send(res, { error: activationBusy }, 409);
+						}
 						if (body.type === 'member.activate') {
-							const activated = await activateMember(body, runtime);
+							const activated = await activateFromWorkbench(body, runtime);
 							if (activated.error !== undefined) return send(res, { error: activated.error }, activated.status ?? 409);
 							broadcast(undefined);
 							return send(res, activated);
@@ -4628,7 +4728,7 @@ export function apply(ctx, config = {}) {
 									&& ['in_progress', 'pending_acceptance', 'pending'].includes(task.status)
 									&& (task.assigneeId === target.id || task.ownerId === target.id))?.id ?? null;
 								try {
-									const activated = await activateMember({
+									const activated = await activateFromWorkbench({
 										payload: {
 											memberId: member.id,
 											force: true,
@@ -4684,7 +4784,7 @@ export function apply(ctx, config = {}) {
 							for (const memberId of targets) {
 								const before = state.members?.[memberId]?.sessionId ?? null;
 								try {
-									const activated = await activateMember({
+									const activated = await activateFromWorkbench({
 										payload: {
 											memberId,
 											force: true,

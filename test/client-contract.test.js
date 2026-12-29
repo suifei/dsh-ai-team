@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 
 test('task details stay in the content region and opening a record focuses the reader', () => {
-	assert.match(source, /className:'at-taskstage'\}, body,[\s\S]*?className:'at-detail-layer'\}, h\(ThreadPanel/);
+	assert.match(source, /className:cx\('at-taskstage',sideOpen && 'at-with-side'\)\}, body,[\s\S]*?className:'at-detail-layer'\}, h\(ThreadPanel/);
 	assert.match(source, /\.at-right \{ position: fixed;/);
 	assert.match(source, /@container at-detail \(max-width: [^)]+\) \{\s*\.at-right \{ inset: auto 0 0;/);
 	assert.match(source, /const node = rightRef\.current;\s*if \(node .*?\) node\.focus\(\{ preventScroll: true \}\)/);

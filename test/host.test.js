@@ -72,11 +72,15 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 	// 激活计数：跨 ctx.get('subagents') 调用共享（每次激活 = 新 childId）。
 	let activationCounter = 0;
 	const activationSpecs = [];
+	const activationReceipts = new Map();
+	let nextChildId;
 	const workspaceAttachments = [];
 	const workspaceDetachments = [];
 	// 下一次 sendMessage 抛出的错误（按序消费）：模拟会话无法续接。
 	const sendFailures = [];
 	const toolGuards = [];
+	const sections = [];
+	const initialPrompts = new Map();
 	const archivedSessions = [];
 	const requestErrorListeners = [];
 	const requestFinishListeners = [];
@@ -177,6 +181,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 			}
 			if (id === 'subagents') {
 				return {
+					namesOf: () => ({ self: 'agent-2', parent: 'lead' }),
 					maxActiveSubagents: 12,
 					list: () => ['local'],
 					startActivation: async (spec) => {
@@ -184,12 +189,19 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 						// 每次激活分配新 childId：reseat 断言依赖「重建 = 新会话」。
 						// counter 必须跨 ctx.get 调用共享（放在外层激活计数）。
 						activationCounter += 1;
-						const childId = 'session-member-' + activationCounter;
+						const childId = nextChildId ?? 'session-member-' + activationCounter;
+						nextChildId = undefined;
+						const section = sections.find(s => s.name === 'ai-team:team-discipline');
+						const session = { header: { parentSession: spec.parent.id },
+							eventAt: i => i === 0 ? { type: 'subagent/descriptor', data: { label: spec.label } } : undefined };
+						initialPrompts.set(childId, section.text({ agent: { id: childId, session } }));
 						memberSessions.set(childId, { id: childId, sandbox: 'workspace-write' });
+						const receipt = Promise.withResolvers();
+						activationReceipts.set(childId, receipt);
 						return {
 							childId,
 							messageId: 'msg-member-' + activationCounter,
-							result: Promise.resolve({ output: [], stopReason: 'completed' }),
+							result: receipt.promise,
 							// reseat 断言依赖「旧 activation 被 dispose」：记录到共享数组。
 							dispose: async () => { disposedHandles.push(childId); },
 						};
@@ -203,6 +215,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 				};
 			}
 			if (id === 'sessions') return { get: (sessionId) => memberSessions.get(sessionId), flush: async () => true };
+			if (id === 'systemPrompt') return { section: (s) => { sections.push(s); return () => {}; } };
 			if (id === 'tools') {
 				return {
 					register(definition, options) {
@@ -352,7 +365,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		const mainSessionProject = { projectId: 'prj_main', projectName: '我的项目' };
 		assert.deepEqual(await sessionProject(hostSession), mainSessionProject);
 		assert.deepEqual(await sessionProject(leadSession), mainSessionProject);
-		const guardSays = (name, sessionId) => toolGuards.map((guard) => guard({ name, agent: { id: sessionId }, arguments: {} })).find((verdict) => typeof verdict === 'string');
+		const guardSays = (name, sessionId, args = {}) => toolGuards.map((guard) => guard({ name, agent: { id: sessionId }, arguments: args })).find((verdict) => typeof verdict === 'string');
 		assert.match(guardSays('send_message', leadSession) ?? '', /已被 Human 停止/, 'a member cannot wake anyone while stopped');
 		assert.match(guardSays('subagent', leadSession) ?? '', /已被 Human 停止/, 'nor spawn a subagent');
 		assert.match(guardSays('send_message', hostSession) ?? '', /已被 Human 停止/, 'the PMO cannot re-wake members while stopped');
@@ -385,6 +398,81 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		assert.equal(await deliveredNotices(), 3, 'repeating the running state does not drain another outbox batch');
 		assert.deepEqual(interrupts, [], 'resuming does not interrupt a draining turn');
 		assert.equal(guardSays('send_message', leadSession), undefined, 'running again: members may message each other');
+		const section = sections.find(s => s.name === 'ai-team:team-discipline');
+		const ownerPrompt = /你就是本项目的主理人.*墨渊.*mem_lead.*agent-2/;
+		const oldChild = { id: 'unbound-history', session: { header: { parentSession: hostSession },
+			eventAt: i => i === 0 ? { type: 'subagent/descriptor', data: { label: '墨渊' } } : undefined } };
+		assert.match(initialPrompts.get(leadSession), ownerPrompt);
+		assert.match(section.text({ agent: { id: leadSession } }), ownerPrompt);
+		assert.doesNotMatch(section.text({ agent: { id: hostSession } }), ownerPrompt);
+		const direct = { agent_id: 'lead', message: '请你本人现在调用 team plan，提交已批准的步骤。' };
+		assert.match(guardSays('send_message', leadSession, direct), /未发送.*墨渊.*action=plan/);
+		assert.match(guardSays('send_message', leadSession, { ...direct, agent_id: hostSession }), /未发送/);
+		assert.equal(guardSays('send_message', leadSession, { ...direct, agent_id: 'agent-4' }), undefined);
+		assert.equal(guardSays('send_message', leadSession, { ...direct, message: '我已完成建卡。' }), undefined);
+
+		// 工作台「重试」先请求恢复，再激活。DSH 的目录按创建追加，重试不得再创建一个墨渊。
+		{
+			const post = async (type, payload = {}) => {
+				const response = await fetch(base + '/ai-team/api/projects/prj_main/commands', {
+					method: 'POST', headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ type, payload: { memberId: 'mem_lead', ...payload } }),
+				});
+				return { status: response.status, ...await response.json() };
+			};
+			const batch = async () => (await fetch(base + '/ai-team/api/members/retry', {
+				method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ all: true }),
+			})).json();
+			assert.equal((await post('member.fail', { reason: '模型请求失败' })).status, 200);
+			assert.equal((await post('member.retry')).member.status, 'provisioning');
+			const originalGet = ctx.get;
+			let duplicate, reset, retried;
+			ctx.get = id => id !== 'subagents' ? originalGet(id) : { ...originalGet(id), sendMessage: async (...args) => {
+				duplicate = await post('member.retry');
+				reset = await post('member.activate', { force: true });
+				return originalGet(id).sendMessage(...args);
+			} };
+			try { retried = await post('member.activate', { prompt: '核对原卡后继续' }); }
+			finally { ctx.get = originalGet; }
+			assert.equal(duplicate.status, 409);
+			assert.equal(reset.status, 409);
+			assert.equal(retried.status, 200);
+			assert.equal(retried.member.sessionId, leadSession);
+			assert.equal(retried.member.status, 'running');
+			assert.equal(wakeCalls.at(-1).targetId, leadSession);
+			assert.match(wakeCalls.at(-1).content[0].text, /核对原卡后继续/);
+			assert.doesNotMatch(section.text({ agent: oldChild }), ownerPrompt);
+			assert.equal((await toolRegistration.definition.execute({ action: 'members' }, { agent: oldChild })).ok, false);
+			assert.equal((await post('member.fail')).status, 200);
+			const live = memberSessions.get(leadSession);
+			memberSessions.delete(leadSession);
+			sendFailures.push(Object.assign(new Error('cannot resume'), { code: 'NOT_RESUMABLE' }));
+			const refused = await batch();
+			assert.deepEqual(refused.revived, []);
+			assert.equal(refused.skipped[0].reason, 'NOT_RESUMABLE');
+			const resumed = await batch();
+			assert.deepEqual(resumed.revived, ['mem_lead']);
+			memberSessions.set(leadSession, live);
+			assert.deepEqual(wakeCalls.map(call => call.targetId), [leadSession, leadSession]);
+			// 重试期间另一路已换绑。迟到的旧会话异常不能把新会话改成 failed。
+			await post('member.fail');
+			await post('member.retry');
+			ctx.get = id => id !== 'subagents' ? originalGet(id) : { ...originalGet(id), sendMessage: async () => {
+				await post('member.bind', { sessionId: 'replacement' });
+				throw Object.assign(new Error('old session'), { code: 'NOT_RESUMABLE' });
+			} };
+			try { assert.equal((await post('member.activate')).error.code, 'E_CONFLICT'); }
+			finally { ctx.get = originalGet; }
+			const snapshot = await (await fetch(base + '/ai-team/api/bootstrap')).json();
+			const replacement = snapshot.members.find(m => m.id === 'mem_lead');
+			assert.equal(replacement.sessionId, 'replacement');
+			assert.equal(replacement.status, 'running');
+			assert.equal((await post('member.bind', { sessionId: leadSession })).status, 200);
+			assert.equal(activationCounter, 1);
+			assert.ok(!disposedHandles.includes(leadSession));
+			assert.ok(!workspaceDetachments.includes(leadSession));
+			wakeCalls.length = 0;
+		}
 
 		const models = await fetch(`${base}/ai-team/api/models`);
 		assert.equal(models.status, 200);
@@ -441,6 +529,8 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		assert.doesNotMatch(prompt, /原始指令|human-only-pack|仅供 Human 的原始正文|与人才自带技能同名/);
 		assert.equal(activated.member.status, 'running');
 		const memberSessionId = activated.member.sessionId;
+		assert.doesNotMatch(section.text({ agent: { id: memberSessionId } }), ownerPrompt);
+		assert.equal(guardSays('send_message', memberSessionId, direct), undefined);
 		assert.equal(typeof memberSessionId, 'string');
 		assert.equal(workspaceAttachments.includes(memberSessionId), true);
 		assert.equal(memberSessions.get(memberSessionId).sandbox, 'danger-full-access');
@@ -959,8 +1049,41 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 				assert.equal(native.binding,afterReset.binding);
 				assert.deepEqual(selections,[[afterReset.binding,{provider:'p1',model:'m1'},'ancestor']]);
 				assert.equal(fold(await read()).members[memberId].routeStale,false);
+				// 失败后从资料页换模型并重试，也只在原会话切换。未确认新模型时禁止用旧模型续跑。
+				const beforeRetry = activationCounter;
+				await post('member.fail', { memberId });
+				await post('member.config.update', { memberId, manualRetry: true, patch: { provider: 'p2', model: 'm2' } });
+				await post('member.retry', { memberId });
+				const resumed = await post('member.activate', { memberId });
+				assert.equal(resumed.status, 200);
+				assert.equal(resumed.member.sessionId, afterReset.binding);
+				assert.equal(resumed.member.routeStale, false);
+				assert.deepEqual(selections.at(-1), [afterReset.binding, { provider: 'p2', model: 'm2' }, 'ancestor']);
+				assert.equal(wakeCalls.at(-1).targetId, afterReset.binding);
+				assert.equal(activationCounter, beforeRetry);
+				ctx.get = originalGet;
+				await post('member.fail', { memberId });
+				await post('member.config.update', { memberId, manualRetry: true, patch: { provider: 'p1', model: 'm1' } });
+				await post('member.retry', { memberId });
+				const count = wakeCalls.length;
+				const unavailable = await post('member.activate', { memberId });
+				assert.equal(unavailable.status, 409);
+				assert.match(unavailable.error.message, /重置会话/);
+				assert.equal(wakeCalls.length, count);
+				assert.equal(activationCounter, beforeRetry);
+				const failed = fold(await read()).members[memberId];
+				assert.equal(failed.status, 'failed');
+				assert.equal(failed.sessionId, afterReset.binding);
+				assert.equal(failed.routeStale, true);
 			} finally { ctx.get = originalGet; }
 		}
+		const completedActivation = activationReceipts.get(leadSession);
+		const rejectedActivation = activationReceipts.get(reseatedSessionId);
+		const finishedReceipts = Promise.allSettled([completedActivation.promise, rejectedActivation.promise]);
+		completedActivation.resolve({ output: [], stopReason: 'completed' });
+		rejectedActivation.reject(new Error('terminal activation failure'));
+		await finishedReceipts;
+
 		const oldHost = [...memberAgents.keys()].find((id) => id.startsWith('session-team-host'));
 		const renew = await renewCall('project.team.renew');
 		assert.equal(renew.status, 200, await renew.clone().text());
@@ -978,15 +1101,35 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		assert.ok(workspaceAttachments.includes(renewed.hostSessionId), 'the new PMO joins the workspace');
 		assert.deepEqual(await sessionProject(oldHost), { projectId: null });
 		assert.deepEqual(await sessionProject(renewed.hostSessionId), mainSessionProject);
+		assert.ok(!disposedHandles.includes(leadSession), 'naturally completed activation was already released');
+		assert.ok(!disposedHandles.includes(reseatedSessionId), 'rejected activation was already released');
+
+		const { memberId, newSessionId } = renewed.results[0];
+		const previousReceipt = activationReceipts.get(newSessionId);
+		nextChildId = newSessionId;
+		const replace = await fetch(`${base}/ai-team/api/projects/prj_main/commands`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ type: 'member.activate', payload: { memberId, force: true } }),
+		});
+		assert.equal(replace.status, 200, await replace.clone().text());
+		assert.equal((await replace.json()).sessionId, newSessionId);
+		const disposalsBeforeShutdown = disposedHandles.filter(id => id === newSessionId).length;
+		assert.equal(disposalsBeforeShutdown, 1, 'live receipt was disposed before rebuilding');
+		previousReceipt.resolve({ output: [], stopReason: 'completed' });
+		await previousReceipt.promise;
 
 		const missing = await fetch(`${base}/ai-team/api/nope`);
 		assert.equal(missing.status, 404);
+		await disposeEffect();
+		disposeEffect = null;
+		assert.equal(disposedHandles.filter(id => id === newSessionId).length, 2, 'late settlement kept the replacement receipt available for shutdown');
 	} finally {
 		if (server !== null) {
 			server.closeAllConnections?.();
 			await new Promise((resolve) => server.close(resolve));
 		}
-		if (disposeEffect !== null) disposeEffect();
+		if (disposeEffect !== null) await disposeEffect();
 		if (previousHome === undefined) delete process.env.DSH_HOME;
 		else process.env.DSH_HOME = previousHome;
 		if (previousProfile === undefined) delete process.env.DSH_PROFILE;

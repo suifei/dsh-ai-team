@@ -511,7 +511,7 @@ function byType(tree, type) {
 	return found;
 }
 
-async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,collaboration,onActivate,markdown=true}={}) {
+async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,sideChat,collaboration,onActivate,markdown=true}={}) {
 	const source=await readFile(new URL('../client.js',import.meta.url),'utf8');
 	const data=structuredClone(BOOTSTRAP),React=makeReact(),commands=[],uploads=[];
 	data.projects[0].owner='a1';
@@ -534,6 +534,7 @@ async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,
 			if (url==='/ai-team/api/people') return ok(PEOPLE);
 			if (url==='/ai-team/api/collaboration' && collaboration) return ok(await collaboration(JSON.parse(options.body)));
 			if (history && url.includes('/members/') && url.includes('/history')) return history(url,options);
+			if (sideChat && url.endsWith('/side-chat')) return sideChat(url,options);
 			if (url.startsWith('/ai-team/api/risks') && onRiskRequest) { onRiskRequest(url); return ok(RISKS); }
 			if (url==='/ai-team/api/teams' && teams) return ok({teams:await teams});
 			if (url==='/ai-team/api/session-frame') { onFrame(JSON.parse(options.body).id); return ok({}); }
@@ -584,6 +585,108 @@ async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,
 	};
 	return {data,commands,uploads,render,find,panel,editor,update,send,open,select,tick,idle,MAX_ATTACHMENTS,MAX_FILE_BYTES};
 }
+
+test('旁聊只引用指定消息，追问沿用旁聊历史，不派工也不改主对话草稿',async()=>{
+	const requests=[];
+	const {data,commands,render,find,update,tick,idle}=await dispatchHarness({
+		sideChat(url,options){
+			requests.push({url,method:options.method,body:JSON.parse(options.body)});
+			return {ok:true,json:async()=>({answer:'只在旁聊显示的回答'})};
+		},
+	});
+	const control=name=>find(render(),'at-side-'+name)?.props;
+	const click=name=>control(name).onClick({preventDefault:idle});
+	const composer=()=>find(render(),'Composer').props;
+	composer().onDraft('主对话未发出的草稿');
+	click('explain');
+	const opened=render();
+	assert.notEqual(find(opened,'SideChat').props.key,find(opened,'Composer').props.key,
+		'旁聊和主输入框是同级组件，键重复时 React 会在每次输入后留下一份旧侧窗');
+	const question=control('input').value;
+	assert.ok(question.trim());
+	assert.equal(requests.length,0,'引用后可以先编辑问题');
+	click('send');
+	await tick();
+	const quote=data.stream[0].body;
+	assert.deepEqual(requests,[{url:'/ai-team/api/projects/prj_t/side-chat',method:'POST',body:{question,quote,history:[]}}]);
+	click('close');
+	assert.equal(control('chat'),undefined);
+	click('toggle');
+	assert.match(JSON.stringify(find(render(),'at-side-chat')),/只在旁聊显示的回答/);
+	click('explain');
+	click('unquote');
+	update(control('input'),'还有哪些注意事项？');
+	click('send');
+	await tick();
+	assert.equal(requests[1].body.question,'还有哪些注意事项？');
+	assert.ok(!requests[1].body.quote);
+	assert.deepEqual(requests[1].body.history,[{question,quote,answer:'只在旁聊显示的回答'}]);
+	click('clear');
+	assert.doesNotMatch(JSON.stringify(find(render(),'at-side-chat')),/只在旁聊显示的回答/);
+	assert.equal(composer().draft,'主对话未发出的草稿');
+	assert.doesNotMatch(JSON.stringify(find(render(),'at-panel-main')),/只在旁聊显示的回答/);
+	assert.deepEqual(commands,[]);
+});
+
+test('旁聊只引用本条消息内的选区，清空会丢弃迟到的回答',async()=>{
+	const anchor={},focus={},requests=[];
+	let finish;
+	const {render,find,tick}=await dispatchHarness({
+		sideChat(url,options){
+			requests.push(JSON.parse(options.body));
+			return new Promise(resolve=>{finish=resolve;});
+		},
+	});
+	const side=name=>find(render(),'at-side-'+name).props;
+	const body={contains:node=>node===anchor || node===focus};
+	const ownerDocument={getSelection:()=>({anchorNode:anchor,focusNode:focus,toString:()=>'  仅选中这句  '})};
+	const button={ownerDocument,closest:()=>({querySelector:()=>body})};
+	side('explain').onClick({currentTarget:button});
+	const send=side('send').onClick;
+	send();
+	send();
+	assert.equal(requests.length,1);
+	assert.equal(requests[0].quote,'仅选中这句');
+	side('clear').onClick();
+	finish({ok:true,json:async()=>({answer:'已清空的回答'})});
+	await tick();
+	assert.doesNotMatch(JSON.stringify(find(render(),'at-side-chat')),/已清空的回答|仅选中这句/);
+});
+
+test('旁聊失败可重试，切换项目后迟到的回答只回到原项目',async()=>{
+	let finish;
+	const requests=[];
+	const {data,render,find,update,select,tick,idle}=await dispatchHarness({
+		sideChat(url,options){
+			requests.push(JSON.parse(options.body));
+			if(requests.length===1)return {ok:false,status:504,json:async()=>({error:{code:'E_SIDE_CHAT_TIMEOUT'}})};
+			return new Promise(resolve=>{finish=resolve;});
+		},
+	});
+	const panel=()=>find(render(),'at-side-chat');
+	const input=()=>find(panel(),'at-side-input').props;
+	const click=name=>find(render(),'at-side-'+name).props.onClick({preventDefault:idle});
+	click('toggle');
+	update(input(),'A 项目问题');
+	click('send');
+	await tick();
+	assert.match(JSON.stringify(panel()),/回答超时/);
+	assert.equal(input().value,'A 项目问题');
+	assert.ok(!find(panel(),'at-side-send').props.disabled);
+	click('send');
+	assert.deepEqual(requests[1],requests[0]);
+	await select(data.projects[1]);
+	if(!panel())click('toggle');
+	assert.equal(input().value,'');
+	update(input(),'B 项目问题');
+	finish({ok:true,json:async()=>({answer:'A 项目回答'})});
+	await tick();
+	assert.equal(input().value,'B 项目问题');
+	assert.doesNotMatch(JSON.stringify(panel()),/A 项目/);
+	await select(data.projects[0]);
+	if(!panel())click('toggle');
+	assert.match(JSON.stringify(panel()),/A 项目回答/);
+});
 
 test('主对话和任务讨论把现有消息正文交给同一个宿主 Markdown 组件', async () => {
 	const frames = {};
@@ -900,7 +1003,7 @@ test('快速查找只读已加载内容，筛选项目、键盘导航、输入�
 		type('');
 	};
 	open();
-	assert.ok(['action:dispatch','tab:main','tab:board','tab:center','tab:situation','tab:inbox','team:members','team:people','team:presets',
+	assert.ok(['action:dispatch','tab:main','tab:board','tab:center','tab:situation','tab:inbox','action:members','team:people','team:presets','team:prompts',
 		'project:prj_t','member:a1','task:t2'].every(id=>ids().includes(id)));
 	assert.equal(ids().some(id=>['member:old','task:hidden','project:archived'].includes(id)),false);
 	scope('project');
@@ -951,8 +1054,15 @@ test('快速查找沿用团队、收件箱与项目导航，切换项目时隔�
 	const rows=()=>find(render(),'at-find-results').children.flat();
 	const pick=id=>rows().find(n=>n?.props?.['data-find-id']===id).props.onClick();
 	trigger();
-	pick('team:members');
-	assert.ok(find(render(),'TeamManagementPage'));
+	assert.equal(rows().some(row=>row?.props?.['data-find-id']==='team:members'),false);
+	pick('action:members');
+	assert.ok(find(render(),'ProjectMembersPage'));
+	assert.equal(find(render(),'at-team-tabs'),undefined);
+	trigger();
+	pick('team:prompts');
+	const promptDialog=find(find(render(),'PromptEditor'),'dsh-modal');
+	assert.ok(byType(promptDialog.props.footer,'button').some(node=>node.children.includes('保存到所有项目')));
+	find(render(),'PromptEditor').props.onClose();
 	trigger();
 	pick('tab:inbox');
 	assert.ok(find(render(),'at-inboxlist'));
@@ -1724,8 +1834,7 @@ test('异常提示直达原批量配置窗口，只勾本项目受影响成员�
 
 test('人员池批量切换模型明确清除旧的推理档位，仅写入所选人的项目身份',async()=>{
 	const {render,find,tick,commands,update}=await dispatchHarness({post:async()=>({ok:true,json:async()=>({})})});
-	find(render(),'at-members-all').props.onClick();
-	byClass(render(),'at-tab').find(node=>node.props['data-section']==='people').props.onClick();
+	find(render(),'at-team-nav').props.onClick();
 	await tick();
 	find(find(render(),'at-peoplehead'),'at-btn-accent').props.onClick();
 	const dialog=()=>find(render(),'at-model-picker');
@@ -2723,7 +2832,8 @@ test('workspace keeps one full member roster, team tabs and a project return pat
 	assert.equal(current('at-mobilepop'),undefined);
 	const menu=current('at-mobile').props, node={open:true};
 	menu.onToggle({currentTarget:node,target:node});
-	assert.ok(find(current('at-mobilepop'),'at-members-all'));
+	assert.equal(find(current('at-mobilepop'),'at-members-all').props.title,'管理成员 · 测试项目');
+	assert.equal(find(find(current('at-mobilepop'),'at-team-nav'),'at-count').children[0],'全局');
 	assert.equal(byClass(current('at-mobilepop'),'at-navrow').find(row=>row.props['data-nav']==='website').props.href,
 		website.props.href);
 	node.open=false;
@@ -2737,24 +2847,73 @@ test('workspace keeps one full member roster, team tabs and a project return pat
 	assert.equal(current('at-member-shortcuts'),undefined);
 	assert.equal(byClass(render(),'at-roster').length,1);
 	assert.equal(byClass(current('at-roster'),'at-agent').length,7);
-	assert.deepEqual(byClass(render(),'at-tab').map(node=>node.props['data-section']),['members','presets','people']);
+	assert.equal(current('at-team-tabs'),undefined);
+	assert.equal(current('at-team-prompts'),undefined);
+	assert.equal(current('at-team-nav').props['aria-current'],undefined);
 	update(current('at-roster-search').props,'协作者6');
 	assert.equal(byClass(current('at-roster'),'at-agent').length,1);
 	assert.equal(find(current('at-roster'),'at-agentname').children[0],'协作者6');
+	current('at-team-nav').props.onClick();
+	await tick();
+	assert.deepEqual(byClass(current('at-team-tabs'),'at-tab').map(node=>node.props['data-section']),['people','presets']);
+	assert.equal(current('at-tab-people').props['aria-selected'],true);
+	assert.equal(current('at-team-nav').props['aria-current'],'page');
 	current('at-team-tabs').props.onKeyDown({key:'ArrowRight',preventDefault(){},currentTarget:{querySelectorAll:()=>[]}});
 	await tick();
 	assert.ok(current('at-panel-presets'));
 	assert.equal(current('at-roster'),undefined);
-	current('at-tab-members').props.onClick();
-	assert.equal(current('at-roster-search').props.value,'协作者6');
 	current('at-workspace-back').props.onClick();
 	assert.equal(current('at-tab-board').props['aria-selected'],true);
+	current('at-members-all').props.onClick();
+	assert.equal(current('at-roster-search').props.value,'协作者6','离开项目查看预设后保留成员搜索');
+	current('at-workspace-back').props.onClick();
 	assert.ok(current('at-member-shortcuts'));
 	byClass(render(),'at-navrow').find(node=>node.props['data-nav']==='inbox').props.onClick();
 	assert.equal(current('at-member-shortcuts'),undefined);
 	current('at-workspace-back').props.onClick();
 	assert.equal(current('at-tab-board').props['aria-selected'],true);
 	assert.equal(current('at-prow').props['aria-selected'],true);
+});
+
+test('项目成员随项目切换，全局团队管理只含跨项目人员、新项目预设和提示词',async()=>{
+	const {data,render,find,tick,select}=await dispatchHarness({teams:[]});
+	const current=key=>find(render(),key);
+	const rosterScope=()=>find(current('at-team-members'),'at-team-scope')?.children[0];
+	assert.equal(find(current('at-nav'),'at-members-all'),undefined);
+	assert.equal(find(current('at-team-nav'),'at-count').children[0],'全局');
+	find(current('at-members-head'),'at-members-all').props.onClick();
+	assert.equal(rosterScope(),'测试项目');
+	assert.equal(current('at-team-prompts'),undefined);
+	assert.equal(current('at-title').children[0],'项目成员');
+	current('at-roster-search').props.onChange({target:{value:'青岚'}});
+	const change=select(data.projects[1]);
+	assert.equal(rosterScope(),undefined,'切换时不显示旧项目名');
+	assert.equal(current('at-roster'),undefined);
+	await change;
+	assert.equal(rosterScope(),'另一个项目');
+	assert.equal(current('at-roster-search').props.value,'','新项目不沿用前一个项目的搜索');
+	current('at-team-nav').props.onClick();
+	await tick();
+	assert.equal(current('at-title').children[0],'团队管理 · 全局');
+	assert.equal(current('ProjectMembersPage'),undefined);
+	assert.equal(find(current('at-peoplehead'),'small').children[0],'所有未归档项目');
+	assert.match(current('at-team-prompts').props.title,/当前 DSH 配置下的所有项目.*下一轮生效/);
+	current('at-tab-presets').props.onClick();
+	await tick();
+	assert.ok(current('at-team-prompts'));
+	assert.match(JSON.stringify(current('at-roster-presets')),/不会影响已有项目/);
+});
+
+test('项目无在职成员仍能从当前协作添加或重新招募，归档后移除管理入口',async()=>{
+	const {data,render,find,select}=await dispatchHarness({setup(data){
+		data.agents.forEach(agent=>{agent.status='retired';});
+	}});
+	find(render(),'at-members-all').props.onClick();
+	assert.match(JSON.stringify(find(render(),'at-roster-tools')),/添加成员/);
+	assert.ok(find(render(),'at-talented'));
+	await select(data.projects.find(project=>project.archived));
+	assert.equal(find(render(),'at-members-all'),undefined);
+	assert.ok(find(render(),'at-team-nav'));
 });
 
 test('board keeps column headers outside scrolling cards and switches one lane at a time on narrow screens',async()=>{
@@ -3233,6 +3392,7 @@ test('headless render: workbench main path evaluates every component without ref
 	const plans = [];
 	const verdicts = [];
 	const openedSessions = [];
+	const qualityRequests = [];
 	const activations = [];
 	const React = makeReact();
 	const sandboxBox = { captured: null };
@@ -3294,22 +3454,27 @@ test('headless render: workbench main path evaluates every component without ref
 			if (path === '/ai-team/api/pending-acceptance') return ok(PENDING);
 			if (path === '/ai-team/api/risks') return ok(RISKS);
 			if (path === '/ai-team/api/people') return ok(PEOPLE);
-			if (path === '/ai-team/api/projects/prj_t/delivery-quality') return ok({
-				sessions: { available: true },
-				directUsage: {
-					groups:['manual','pmo'].map(source=>({source,calls:1,tokens:3,missing:0})),
-					recent:[
-						{id:2,source:'manual',stage:'prediction',at:now,project:'prj_other',task:'t3',session:'origin',total:3},
-						{id:1,source:'pmo',stage:'pmo',at:now,project:'prj_t',task:'t3',total:3},
-					],
-				},
-				week: {
-					usage:{project:{steps:1,input:9,output:3,total:12},unassigned:{steps:0,output:0,total:0},reasons:{},bySession:{project:[{sessionId:'delivered',steps:1,total:12}]}},
-					end: now, accepted: 1, covered: 1, metricTasks: { usage: ['t3'], wait: ['removed'] },
-					rows: [{ id: 't3', number: 3, title: '评审文档' }],
-					notices: { total: 1, recent: [{ seq: 5, lastTaskId: 'removed', taskId: 't2', unblockedBy: 't3', unblockedNumber: 3 }] },
-				},
-			});
+			if (path === '/ai-team/api/projects/prj_t/delivery-quality') {
+				qualityRequests.push(options?.method ?? 'GET');
+				return ok({
+					sessions: { available: true },
+					directUsage: {
+						groups:['manual','pmo'].map(source=>({source,calls:1,tokens:3,missing:0})),
+						recent:[
+							{id:2,source:'manual',stage:'prediction',at:now,project:'prj_other',task:'t3',session:'origin',total:3},
+							{id:1,source:'pmo',stage:'pmo',at:now,project:'prj_t',task:'t3',total:3},
+						],
+					},
+					previous: { end: now - 7 * 86400000, usage: null, rows: [] },
+					lifetime: { end: now, usage: { project: { steps: 2, total: 24 }, unassigned: {}, reasons: {} }, rows: [] },
+					week: {
+						usage:{project:{steps:1,input:9,output:3,total:12},unassigned:{steps:0,output:0,total:0},reasons:{},bySession:{project:[{sessionId:'delivered',steps:1,total:12}]}},
+						end: now, accepted: 1, covered: 1, metricTasks: { usage: ['t3'], wait: ['removed'] },
+						rows: [{ id: 't3', number: 3, title: '评审文档' }],
+						notices: { total: 1, recent: [{ seq: 5, lastTaskId: 'removed', taskId: 't2', unblockedBy: 't3', unblockedNumber: 3 }] },
+					},
+				});
+			}
 			if (path === '/ai-team/api/teams') return ok({ defaultTeam: 'default', teams: [
 				{ id: 'default', name: '内置预设', source: 'builtin', members: [] },
 				{ id: 'custom', name: '自建预设', source: 'user', members: [] },
@@ -3843,7 +4008,34 @@ test('headless render: workbench main path evaluates every component without ref
 		bootstrap.overview.memberTasks.a2.active = ['t2'];
 		overview('quality');
 		await new Promise(resolve => setTimeout(resolve, 0));
-		const quality = find(mainRender(), node => node.type === 'DeliveryQuality');
+		// #173: React 按同级 key 回收旧节点，键冲突会让每次刷新都留下一张旧表。
+		const report = () => find(mainRender(), node => node.type === 'DeliveryQuality');
+		const checkReport = () => {
+			const panel = report();
+			const usage = find(panel, node => node.type === 'ProjectUsage');
+			const details = find(panel, node => node.type === 'details' && node.props?.key != null);
+			assert.equal(byClass(panel, 'at-project-usage').length, 1);
+			assert.notEqual(usage.props.key, details.props.key, '用量表与逐卡明细须有独立的标识');
+			return panel;
+		};
+		let quality = checkReport();
+		assert.deepEqual(qualityRequests, ['GET']);
+		for (let refresh = 1; refresh <= 3; refresh++) {
+			byClass(quality, 'at-qmore')[0].props.onClick();
+			mainRender();
+			await new Promise(resolve => setTimeout(resolve, 0));
+			quality = checkReport();
+			assert.equal(qualityRequests.length, refresh + 1, '每次刷新只查询一次');
+		}
+		const switchPeriod = value => find(report(), node => node.props?.['aria-label'] === 'agentTeam.qualityPeriod')
+			.props.onChange({ target: { value } });
+		switchPeriod('previous');
+		assert.equal(byClass(report(), 'at-project-usage').length, 0, '上期无用量，不保留近 7 天的表格');
+		switchPeriod('lifetime');
+		checkReport();
+		switchPeriod('week');
+		quality = checkReport();
+		assert.deepEqual(qualityRequests, ['GET', 'GET', 'GET', 'GET'], '切换周期使用已加载的数据');
 		const tiles = byClass(quality, 'at-overview-tile');
 		const usageTable = JSON.stringify(byClass(quality,'at-project-usage')[0]);
 		assert.doesNotMatch(usageTable,/NaN%/, 'unreported input cannot define an unassigned share');
@@ -3880,7 +4072,6 @@ test('headless render: workbench main path evaluates every component without ref
 		assert.equal(byClass(mainRender(), 'at-inboxtitle').length, 2,'clearing the decision scope shows all unread items, including other projects');
 		bootstrap.inbox.pop();
 		button(mainRender(),'teamManagement').props.onClick();
-		byClass(mainRender(),'at-tab').find(node=>node.props['data-section']==='people').props.onClick();
 		mainRender();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const active = byClass(mainRender(), 'at-peopletasks')[0];
@@ -3892,12 +4083,12 @@ test('headless render: workbench main path evaluates every component without ref
 	teamNav.props.onClick();
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	const teamTree = mainRender();
-	const teamPage = find(teamTree, (node) => node.type === 'TeamManagementPage');
-	assert.ok(teamPage, 'management page opens');
+	assert.ok(find(teamTree,node=>node.type==='PeoplePage'),'team management opens across projects');
+	assert.equal(find(teamTree,node=>node.type==='ProjectMembersPage'),null);
 	const promptButton = (tree,key) => find(tree,node=>node.type==='button' && node.children?.includes('agentTeam.'+key));
-	promptButton(teamPage,'teamPrompts').props.onClick();
+	promptButton(teamTree,'teamPrompts').props.onClick();
 	const editor = () => find(mainRender(),node=>node.type==='dsh-modal' && node.props.title==='agentTeam.teamPrompts');
-	assert.ok(editor());
+	assert.equal(editor().props.description,'agentTeam.promptScope');
 	await new Promise(resolve=>setTimeout(resolve,10));
 	const promptText=()=>find(editor(),node=>node.type==='textarea').props;
 	assert.equal(promptText().value,'现有报告');
@@ -3908,13 +4099,20 @@ test('headless render: workbench main path evaluates every component without ref
 	promptText().onChange({target:{value:'核查凭证。'}});
 	promptButton(editor(),'prompt_lead').props.onClick();
 	promptText().onChange({target:{value:' '}});
-	assert.equal(promptButton(editor().props.footer,'save').props.disabled,true);
+	assert.equal(promptButton(editor().props.footer,'promptSaveAll').props.disabled,true);
 	promptText().onChange({target:{value:'先核对证据。'}});
 	promptButton(editor(),'prompt_report').props.onClick();
 	assert.equal(promptText().value,'报告');
-	await promptButton(editor().props.footer,'save').props.onClick();
+	await promptButton(editor().props.footer,'promptSaveAll').props.onClick();
 	assert.deepEqual(promptWrites,[{revision:'r1',changes:{report:null,lead:'先核对证据。',advice:'核查凭证。'}}]);
 	assert.equal(editor(),null);
+	const openRoster=()=>{
+		byClass(mainRender(),'at-workspace-back')[0].props.onClick();
+		byClass(mainRender(),'at-members-all')[0].props.onClick();
+		return find(mainRender(),node=>node.type==='ProjectMembersPage');
+	};
+	const teamPage = openRoster();
+	assert.equal(promptButton(teamPage,'teamPrompts'),null,'global prompts are not offered inside a project roster');
 	assert.equal(teamPage.props.project.id, 'prj_t');
 	assert.equal(find(teamPage,node=>node.type==='select'),null,'project switching uses the shared sidebar or mobile menu');
 	assert.equal(byClass(teamPage,'at-agentfail').length,1,'each failed agent has a single visible failure label');
@@ -3922,7 +4120,7 @@ test('headless render: workbench main path evaluates every component without ref
 	byClass(teamMemberRow, 'at-agent-work')[0].props.onClick({});
 	assert.equal(byClass(mainRender(), 'at-membertask').length, 1, 'one card for owner and assignee together');
 	byClass(mainRender(), 'at-memberviewhead')[0].children[0].props.onClick();
-	assert.ok(find(mainRender(), node => node.type === 'TeamManagementPage'), 'member back returns to the team page');
+	assert.ok(find(mainRender(), node => node.type === 'ProjectMembersPage'), 'member back returns to the project roster');
 	await byClass(teamMemberRow, 'at-agentmain')[0].props.onClick();
 	assert.deepEqual(openedSessions, ['session-a1'], 'the team page stays inside the plugin too');
 	assert.ok(byClass(mainRender(),'at-memberchat').length);
@@ -3932,30 +4130,31 @@ test('headless render: workbench main path evaluates every component without ref
 	assert.ok(teamProfile, 'existing profile entry is available from the team page');
 	closeMemberProfile(teamProfile);
 	assert.equal(button(teamPage,'teamCompose'),null,'preset controls are scoped to their tab');
+	button(mainRender(),'teamManagement').props.onClick();
 	const teamTab = section=>byClass(mainRender(),'at-tab').find(node=>node.props['data-section']===section);
 	teamTab('presets').props.onClick();
 	await new Promise(resolve=>setImmediate(resolve));
-	const presets = find(mainRender(),node=>node.type==='TeamManagementPage');
+	const presets = find(mainRender(),node=>node.type==='TeamPresetsPage');
 	assert.equal(presets.props.selectedTeam.id, 'default');
 	assert.equal(byClass(presets,'at-roster').length,0);
 	assert.equal(button(presets, 'teamDelete'), null, 'built-in presets cannot be deleted');
 	presets.props.onSelectTeam('custom');
-	assert.ok(button(find(mainRender(), (node) => node.type === 'TeamManagementPage'), 'teamDelete'));
-	const composer = button(find(mainRender(), (node) => node.type === 'TeamManagementPage'), 'teamCompose');
+	assert.ok(button(find(mainRender(), (node) => node.type === 'TeamPresetsPage'), 'teamDelete'));
+	const composer = button(find(mainRender(), (node) => node.type === 'TeamPresetsPage'), 'teamCompose');
 	assert.ok(composer, 'team preset creation is reachable without opening New Project');
 	composer.props.onClick();
 	const renderedComposer = find(mainRender(), (node) => node.type === 'TeamComposer');
 	assert.ok(renderedComposer, 'existing team composer is reused');
 	renderedComposer.props.onCancel();
-	teamTab('members').props.onClick();
+	openRoster();
 	const selector = find(mainRender(), node=>node.type==='ProjectRow' && node.props.project.id==='prj_other');
 	byClass(selector,'at-prow')[0].props.onClick();
-	const switching = find(mainRender(), (node) => node.type === 'TeamManagementPage');
+	const switching = find(mainRender(), (node) => node.type === 'ProjectMembersPage');
 	assert.ok(switching.props.switching);
 	assert.equal(button(switching, 'addAgent'), null, 'no stale member editing is offered while switching');
 	await new Promise((resolve) => setTimeout(resolve, 20));
-	const other = find(mainRender(), (node) => node.type === 'TeamManagementPage');
-	assert.equal(other.props.project.id, 'prj_other', 'project switch stays on team management');
+	const other = find(mainRender(), (node) => node.type === 'ProjectMembersPage');
+	assert.equal(other.props.project.id, 'prj_other', 'project switch stays on project members');
 	assert.deepEqual(Array.from(other.props.agents, (member) => member.id), ['a3'], 'new project gets only its own roster');
 });
 

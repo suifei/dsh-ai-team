@@ -89,7 +89,7 @@ def home():
   <div class="wrap"><div class="intro">
     <a class="version" href="changes.html"><span>v{VERSION}</span>DeepSeek Harness 插件 {ARROW}</a>
     <h1>一句话，调动<br><em>一支 AI 团队。</em></h1>
-    <p>一边推进任务，一边调整分工。<br class="wide">天网远程工作区让异地团队按需读写文件，无需下载整个仓库。改动经评审后合入。</p>
+    <p>说清目标，团队分工、执行和验收。<br class="wide">看不懂某条回复？选中文字，在旁聊里追问，不打断正在进行的任务。</p>
     <div class="ctas"><a class="gold" href="start.html">快速开始 {ARROW}</a><a class="outline" href="gallery.html#5">浏览界面</a></div>
   </div></div>
 </section>
@@ -99,6 +99,11 @@ def home():
   <a class="screen" href="gallery.html#10"><img src="screens/overview.png" width="1366" height="900" alt="项目总览"></a>
   <div class="demo-note"><p aria-live="polite">{SHOTS[9][3]}</p><span>脱敏演示数据</span></div>
 </section>
+<section class="wrap steps"><h2>工作台新功能</h2><div>
+<a href="workspace.html"><small>01</small><h3>在旁聊里追问{ARROW}</h3><p>选中主对话中的文字，点「旁聊解释」。回答留在侧窗，不会通知成员或创建任务。</p></a>
+<a href="teams.html"><small>02</small><h3>管理项目成员{ARROW}</h3><p>在「当前协作」旁点「管理成员」，只调整所选项目。跨项目人员、预设和全局提示词在「团队管理」中。</p></a>
+<a href="changes.html"><small>03</small><h3>查看 v{VERSION} 更新{ARROW}</h3><p>主理人直接回应建卡要求。重试时优先续接已有会话，成本与质量页刷新后只保留一张用量表。</p></a>
+</div></section>
 <section class="wrap steps"><h2>从交办到验收</h2><div>{steps}</div></section>
 {benchmark()}
 <section class="wrap steps"><h2>选择协作方式</h2><div>

@@ -59,17 +59,17 @@ test('项目目录复用查找入口，键盘选中暂停项目，归档项目�
 	assert.equal(nodes(ProjectList({t,projects:[],archived:[]})).some(node=>node.type==='button'),false);
 });
 
-test('首次进入仅统计有效 AI，准备完毕后复用团队入口和草稿示例', () => {
+test('首次进入仅统计有效 AI，准备完毕后打开项目成员和草稿示例', () => {
 	const { Onboarding, TeamPreview } = entryViews();
 	const agents = [{kind:'human'},{status:'retired'}];
 	const actions = [];
-	const render = project=>nodes(Onboarding({t,project,agents,onSetWorkspace:()=>actions.push('folder'),onTeam:()=>actions.push('team'),
+	const render = project=>nodes(Onboarding({t,project,agents,onSetWorkspace:()=>actions.push('folder'),onMembers:()=>actions.push('members'),
 		onAddAgent:()=>actions.push('add'),onExample:()=>actions.push('draft')}));
 	render({}).filter(n=>n.type==='button').forEach(button=>button.props.onClick());
 	agents.push({id:'active',name:'青岚',status:'idle'});
 	const ready = render({workspacePath:'sample'});
 	ready.filter(n=>n.type==='button').forEach(button=>button.props.onClick());
-	assert.deepEqual(actions,['folder','add','draft','team','draft']);
+	assert.deepEqual(actions,['folder','add','draft','members','draft']);
 	assert.ok(ready.some(n=>n.children.includes('obTeamReady:1')));
 	const cards = nodes(TeamPreview({t,team:{name:'团队',lead:'active',members:agents.slice(2)}})).filter(n=>n.type==='TalentInfo');
 	assert.equal(cards.length,1);

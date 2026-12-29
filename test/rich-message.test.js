@@ -121,7 +121,7 @@ test('Human @ wakes the owner and the named member, both with the images and fil
 	const plans = planWakes(state, { event }, {});
 	assert.deepEqual(plans.map((plan) => [plan.memberId, plan.reason]), [['lead', 'human_message'], ['a1', 'human_mention']]);
 	assert.deepEqual(plans.map((plan) => plan.attachments), [[image], [image]]);
-	assert.match(plans[0].prompt, /点名了 玄策、墨渊/);
+	assert.match(plans[0].prompt, /点名了 玄策、墨渊（你本人）/);
 	assert.match(plans[0].prompt, /1 张图片/);
 	assert.match(plans[1].prompt, /点名你：“@玄策 @墨渊 @白砚 看下这张图”/);
 	assert.match(plans[1].prompt, /墨渊）也收到了/);
