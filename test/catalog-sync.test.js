@@ -266,7 +266,11 @@ test('routes: GET /api/catalog, POST /api/catalog/sync against a mirror, the mar
 	assert.deepEqual([bad.status, bad.body.error.code, bad.body.official.version], [502, 'E_UPSTREAM', '1.0.0']);
 	assert.deepEqual((await call('POST', '/ai-team/api/catalog/clear', {})).body, { ok: true, official: null });
 	assert.equal(existsSync(join(root, 'ai-team', 'catalog', 'official')), false);
-	// 发布默认 diagLevel=errors：只留失败行 catalog.sync.fail（成功行在 full 下才记）。
-	const diagText = (function walk(dir) { let out = ''; for (const e of readdirSync(dir, { withFileTypes: true })) { const f = join(dir, e.name); if (e.isDirectory()) out += walk(f); else if (/diag/i.test(f)) out += readFileSync(f, 'utf8'); } return out; })(root);
-	assert.ok(diagText.includes('"catalog.sync.fail"'), 'catalog.sync.fail');
+	// 诊断日志串行异步落盘，HTTP 响应可能先于失败行到达。
+	const diagDir = join(root, 'ai-team');
+	await t.waitFor(() => {
+		const files = readdirSync(diagDir).filter(name => name.startsWith('aiteam-diag-') && name.endsWith('.jsonl'));
+		const diagText = files.map(name => readFileSync(join(diagDir, name), 'utf8')).join('\n');
+		assert.ok(diagText.includes('"catalog.sync.fail"'), 'catalog.sync.fail');
+	});
 });

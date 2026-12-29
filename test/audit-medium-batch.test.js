@@ -299,6 +299,24 @@ test('recoverCheckpoint can write the checkpoint it just replayed', async (t) =>
 	assert.equal(out.saved !== null, true);
 });
 
+test('a report in the workspace backfills its decision questions only once', async (t) => {
+	const { service, root } = await makeService(t);
+	const workspace = join(root, 'ws');
+	const report = join(workspace, '决策 报告.md');
+	writeFileSync(report, ['## 6. 决策', '| # | 问题 | 建议 | 阻塞点 |', '|---|---|---|---|', '| 1 | 选 A 还是 B？ | A | 无 |'].join('\n'));
+	await service.dispatch({ type: 'member.add', actor: human, payload: { id: 'mem_a', name: '甲', kind: 'agent', role: '执行' } });
+	await service.dispatch({ type: 'task.create', actor: human, projectId: 'prj_b', payload: { title: 'T', resultDefinition: 'd' } });
+	const taskId = Object.keys(service.state.tasks)[0];
+	await service.dispatch({
+		type: 'thread.post', actor: { kind: 'agent', memberId: 'mem_a' }, projectId: 'prj_b',
+		payload: { taskId, baseSeq: 0, body: '请 Human 决定，见 `' + report + '` 第六节。' },
+	});
+	assert.equal(await service.backfillHumanMentions(workspace), 1);
+	const item = Object.values(service.state.inbox).find(row => row.ref?.source === report);
+	assert.equal(item.ref.questions[0].text, '选 A 还是 B？');
+	assert.equal(await service.backfillHumanMentions(workspace), 0);
+});
+
 test('a junction inside the workspace cannot smuggle an outside report file', async (t) => {
 	const root = mkdtempSync(join(tmpdir(), 'aiteam-link-'));
 	t.after(() => rmSync(root, { recursive: true, force: true }));

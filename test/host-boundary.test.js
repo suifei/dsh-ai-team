@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import v8 from 'node:v8';
 import { join } from 'node:path';
@@ -70,7 +70,7 @@ async function call(route, method, url, body, peer, headers = {}) {
 }
 
 async function withHome(fn) {
-	const root = await mkdtemp(join(tmpdir(), 'ai-team-boundary-'));
+	const root = await mkdtemp(join(await realpath(tmpdir()), 'ai-team-boundary-'));
 	const previousHome = process.env.DSH_HOME;
 	const previousProfile = process.env.DSH_PROFILE;
 	process.env.DSH_HOME = root;

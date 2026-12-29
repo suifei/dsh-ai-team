@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -8,7 +8,7 @@ import { apply } from '../index.js';
 import { ProjectRuntime } from '../lib/host/project-runtime.js';
 
 test('host skills are scoped to the member workspace and survive saving as a talent reference', async (t) => {
-	const home = await mkdtemp(join(tmpdir(), 'ai-team-host-skills-'));
+	const home = await mkdtemp(join(await realpath(tmpdir()), 'ai-team-host-skills-'));
 	const projectDir = join(home, 'project-workspace');
 	const memberDir = join(home, 'member-workspace');
 	await Promise.all([mkdir(projectDir), mkdir(memberDir)]);

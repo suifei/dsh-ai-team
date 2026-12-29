@@ -5,14 +5,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dirBytes, migrateLegacyNamespace, resolveProfile, resolveProfileName } from '../lib/ledger/namespace.js';
 
-test('profile name is read from every shape the launchers use', () => {
+function emptyProfileEnv(t) {
+	const root = mkdtempSync(join(tmpdir(), 'aiteam-ns-empty-'));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	return { DSH_HOME: root };
+}
+
+test('profile name is read from every shape the launchers use', (t) => {
 	assert.equal(resolveProfileName(['node', 'dsh', '--profile', 'ai-team'], {}), 'ai-team');
 	assert.equal(resolveProfileName(['node', 'dsh', '--profile=web'], {}), 'web');
 	// 桌面启动器：profile 目录按位置参数传入
 	assert.equal(resolveProfileName(['node', 'app.asar/dsh', 'C:/Users/x/.dsh/profiles/desktop', 'runtime'], {}), 'desktop');
 	assert.equal(resolveProfileName(['node', 'app.asar\\dsh', 'C:\\Users\\x\\.dsh\\profiles\\desktop'], {}), 'desktop');
 	assert.equal(resolveProfileName(['node'], { DSH_PROFILE: 'ai-team' }), 'ai-team');
-	assert.equal(resolveProfileName(['node'], {}), 'default');
+	assert.equal(resolveProfileName(['node'], emptyProfileEnv(t)), 'default');
 });
 
 function makeDir(root, name, files) {
@@ -62,11 +68,11 @@ function readdirPreserved(root) {
 	return readdirSync(root).filter((name) => name.startsWith('desktop.superseded-'));
 }
 
-test('only a positional profile path may trigger the legacy migration', () => {
+test('only a positional profile path may trigger the legacy migration', (t) => {
 	assert.deepEqual(resolveProfile(['node', 'x', '--profile', 'ai-team'], {}), { name: 'ai-team', source: 'flag' });
 	assert.deepEqual(resolveProfile(['node', 'C:/x/.dsh/profiles/desktop'], {}), { name: 'desktop', source: 'argv-path' });
 	assert.deepEqual(resolveProfile(['node'], { DSH_PROFILE: 'web' }), { name: 'web', source: 'env' });
-	assert.deepEqual(resolveProfile(['node'], {}), { name: 'default', source: 'default' });
+	assert.deepEqual(resolveProfile(['node'], emptyProfileEnv(t)), { name: 'default', source: 'default' });
 });
 
 test('a failed migration restores the target instead of leaving it renamed away', (t) => {
@@ -107,7 +113,5 @@ test('a launcher that only passes dsh-root still resolves the single installed p
 	assert.deepEqual(resolveProfile(['dsh', root], { ...env, DSH_PROFILE: 'ai-team' }), { name: 'ai-team', source: 'env' });
 
 	// 没有 profiles 目录（全新环境）时保持 default。
-	const empty = mkdtempSync(join(tmpdir(), 'aiteam-ns-empty-'));
-	t.after(() => rmSync(empty, { recursive: true, force: true }));
-	assert.deepEqual(resolveProfile(['dsh'], { DSH_HOME: empty }), { name: 'default', source: 'default' });
+	assert.deepEqual(resolveProfile(['dsh'], emptyProfileEnv(t)), { name: 'default', source: 'default' });
 });

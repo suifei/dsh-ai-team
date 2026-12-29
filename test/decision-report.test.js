@@ -61,3 +61,29 @@ test('prefers a path that exists over a trailing template example', (t) => {
 test('falls back to the last mention when no candidate exists', () => {
 	assert.equal(findReportPath('示例 D:/tmp/a.md，实际 E:/works/real.md'), 'E:/works/real.md');
 });
+
+test('recognizes POSIX reports in prose, Markdown links and quoted paths with spaces', () => {
+	assert.equal(findReportPath('/tmp/报告.md'), '/tmp/报告.md');
+	assert.equal(findReportPath('报告:/tmp/报告.md'), '/tmp/报告.md');
+	assert.equal(findReportPath('报告：/Users/甲/工作区/决策.md。'), '/Users/甲/工作区/决策.md');
+	assert.equal(findReportPath('[报告](/home/user/docs/report.md)'), '/home/user/docs/report.md');
+	for (const quote of ['"', "'", '`']) {
+		const path = '/Users/甲/项目 A/决策 报告.md';
+		assert.equal(findReportPath('见 ' + quote + path + quote + ' 第六节'), path);
+	}
+});
+
+test('keeps the last missing report across Windows and POSIX paths', () => {
+	assert.equal(findReportPath('报告在E:/docs/报告.md'), 'E:/docs/报告.md');
+	assert.equal(findReportPath('report:C:/docs/final.md'), 'C:/docs/final.md');
+	assert.equal(findReportPath('模板 D:/docs/template.md，报告 `/home/demo/最终 版.md`'), '/home/demo/最终 版.md');
+	assert.equal(findReportPath('模板 "/home/demo/example.md"；报告 C:/docs/final.md'), 'C:/docs/final.md');
+});
+
+test('does not extract part of a URL or relative path as a local report', () => {
+	for (const value of ['https://host/docs/report.md', 'file:///tmp/report.md', '//host/docs/report.md',
+		'./docs/report.md', '../report.md', '文档/report.md', '~/docs/report.md', 'https://host/C:/docs/report.md']) {
+		assert.equal(findReportPath('见 ' + value), null, value);
+		assert.equal(findReportPath('见 `' + value + '`'), null, value);
+	}
+});
