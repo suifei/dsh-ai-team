@@ -117,7 +117,7 @@ test('06 工程师返工几轮后说做不下去，转给 PMO；改写后从主�
 	}, pmo: async (s) => {
 		if (s.kind !== 'blocked') return '没有缺口';
 		assert.match(s.brief, /QA 打回 4 次/); assert.equal(p.hub.issue(1).round, 4);
-		assert.match(await s.call('resolve', { issue: 1, action: 'reopen', note: '' }), /必须写处理说明/);
+		assert.match(await s.call('resolve', { issue: 1, action: 'reopen', note: '' }), /缺少 note/);
 		rewritten = true;
 		await s.call('resolve', { issue: 1, action: 'reopen', note: '换一种做法', set: { detail: JSON.stringify({ files: { 'src/new_way.mjs': 'export {};\n' } }) } });
 	} });
@@ -374,7 +374,7 @@ run('20 同一条任务同时只有一个 QA；换人后，旧结论作废', { l
 test('22 非编程任务：答复写进任务，QA 审过就关闭，没有分支；空答复交不上去', async (t) => {
 	const clock = ticker(), p = await project({ clock, leaves: [leaf('日期', null, { kind: 'reply', title: '调研日期格式', detail: JSON.stringify({ answer: '用 ISO 8601' }) }), leaf('空的', null, { kind: 'reply', detail: '{}' })], agent: async (s) => {
 		const { answer } = JSON.parse(p.hub.issue(s.issue).detail);
-		if (!answer) { assert.match(await s.call('answer', { text: ' ' }), /不能为空/); return '忘了交'; }
+		if (!answer) { assert.match(await s.call('answer', { text: ' ' }), /缺少 text/); return '忘了交'; }
 		await s.call('answer', { text: answer });
 	}, qa: async (s) => { assert.match(s.brief, /交来的答复\n用 ISO 8601/); await approve(s); } });
 	t.after(p.close);
@@ -740,4 +740,31 @@ test('51 确认过的目标只写编号就能写入，原文由程序取：不�
 	p.engine.say('做个工具'); await p.until(() => p.hub.pendingProposal() && p.engine.idle);
 	p.engine.say('确认'); await p.until(() => p.notices('delivered').length === 1);
 	assert.equal(p.hub.one("select text from goals where id='G1'").text, text);
+});
+
+test('52 QA 的打回意见缺了一项，当场退回补全：工程师看到的意见必须是完整的', async (t) => {
+	const replies = [], row = { where: 'src/i1.mjs', now: '引号配错了' };
+	const p = await project({ leaves: [leaf('a')], qa: async (s) => {
+		if (p.hub.issue(s.issue).round > 0) return approve(s);
+		// 模型在 JSON 文字里写了没转义的双引号，文字断在那里，后面的内容和后面的项都丢了，整份仍然是合法的 JSON
+		replies.push(await s.call('verdict', { pass: false, problems: [{ ...row, expect: '改好', verify: '看代码' }, { ...row, expect: '先识别 `' }] }));
+		replies.push(await s.call('verdict', { pass: false, problems: [{ ...row, expect: ' ', verify: '跑一遍' }] }));
+		await s.call('verdict', { pass: false, problems: [{ ...row, expect: '先识别 `"工单@柏川"`', verify: '跑第 1967 条' }] });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('a') === 'closed');
+	assert.equal(replies.length, 2, '残缺的意见不能算结论'); assert.match(replies[0], /缺少 problems\[1\]\.verify/); assert.match(replies[1], /缺少 problems\[0\]\.expect/);
+	for (const reply of replies) assert.match(reply, /双引号/, '要告诉模型多半是哪里写错了');
+	const said = p.hub.talk(p.id('a')).filter((note) => note.who === 'QA').map((note) => note.body);
+	assert.equal(said.length, 1); assert.match(said[0], /应该先识别 `"工单@柏川"`；验证：跑第 1967 条/);
+});
+
+test('53 每个工具的必填项都在同一处检查，缺了就退回，不会带着残缺的内容执行', async (t) => {
+	const seen = new Map(), empty = async (s) => { for (const tool of s.tools) { const need = tool.parameters.required ?? []; if (need.length > 0) seen.set(`${s.role} ${tool.name}`, [need, await tool.run({})]); } };
+	const p = await project({ goals: [{ id: 'G1', text: '示例目标' }], leaves: [leaf('a')], agent: async (s) => { await empty(s); await coder(() => p.hub)(s); }, qa: async (s) => { await empty(s); await approve(s); }, pmo: async (s) => { await empty(s); return '没有缺口'; } });
+	t.after(p.close);
+	await p.until(() => p.notices('delivered').length === 1);
+	for (const [name, [need, reply]] of seen) for (const key of need) assert.match(String(reply), new RegExp(`缺少 [^。]*${key}`), name);
+	for (const name of ['agent finish', 'agent give_up', 'agent declare', 'qa verdict', 'pmo propose', 'pmo set_commands', 'pmo ask_human']) assert.ok(seen.has(name), name);
+	assert.equal(p.notices('question').length, 0, '没有写问题就不能发给人类');
 });

@@ -79,7 +79,7 @@ export const M = (...names) => names.map((model) => ({ provider: 'test', model }
 export const plan = (issue) => { try { return JSON.parse(issue.detail); } catch { return {}; } };
 export const coder = (hub) => async (s) => {
 	const row = plan(hub().issue(s.issue));
-	if (row.stuck) await s.call('give_up', { reason: row.stuck });
+	if (row.stuck) await s.call('give_up', { kind: 'missing', reason: row.stuck });
 	if (row.answer) await s.call('answer', { text: row.answer });
 	s.put(row.files ?? { [`src/i${s.issue}.mjs`]: `export const v = ${s.issue};\n` });
 	await s.call('check');

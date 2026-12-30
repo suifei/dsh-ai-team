@@ -16,7 +16,7 @@ for (const seed of seeds) test(`混乱测试 ${seed}`, { timeout: 170_000 }, asy
 			const k = Number(p.hub.issue(s.issue).leaf.slice(1)), roll = r();
 			if (roll < 0.08) throw new Down();
 			if (roll < 0.14) throw new Error('会话异常退出');
-			if (roll < 0.18) await s.call('give_up', { reason: '我不会' });
+			if (roll < 0.18) await s.call('give_up', { kind: 'missing', reason: '我不会' });
 			if (roll < 0.24) return '什么都没做';
 			if (roll < 0.30) s.put({ 'src/core.mjs': '语法错误 {{{\n' });
 			if (roll < 0.36) s.put({ 'tests/core.t.mjs': null });
