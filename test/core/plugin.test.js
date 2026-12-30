@@ -36,7 +36,8 @@ function fakeHost(brains, sessions = []) {
 		},
 	};
 	const workspace = { sessionIds: [], attachSession: async (id) => { workspace.sessionIds.push(id); } };
-	const services = { workspaceRegistry: { resolveByPath: async () => workspace, get archivedSessionIds() { return archived; }, archiveSession: async (id) => { if (!archived.includes(id)) archived.push(id); } }, agents, connection: { requestRejection: () => undefined }, webServer: { register: (route) => { routes.push(route); return () => {}; } },
+	const known = (id) => sessions.some((row) => row.sessionId === id), sessionPersistence = { list: async () => [], stat: async (id) => known(id) ? { header: { id }, eventCount: 0 } : undefined, open: async (id) => ({ header: { id }, eventCount: 0, read: async () => ({ events: [] }), close: async () => {} }) };
+	const services = { sessionPersistence, workspaceRegistry: { resolveByPath: async () => workspace, get archivedSessionIds() { return archived; }, archiveSession: async (id) => { if (!archived.includes(id)) archived.push(id); } }, agents, connection: { requestRejection: () => undefined }, webServer: { register: (route) => { routes.push(route); return () => {}; } },
 		permissionPresets: { catalog: () => ({ defaultPreset: 'danger-full-access', options: [], defaultOptions: [] }), resolve: () => ({ sandbox: 'danger-full-access', approval: 'never' }) }, sandboxPolicy: { defaultMode: 'danger-full-access' },
 		agentDefaultModel: { currentSelection: () => ({ provider: 'p', model: '默认模型' }) }, sessions: { get: (id) => ({ id }), flush: async () => {} }, sessionTitle: { get: () => undefined, rename: (session, title) => titles.set(session.id, title) } };
 	return { ctx: { effect: (work) => { disposer = work(); }, on: () => () => {}, get: (id) => services[id] }, routes, titles, sessions, archived, workspace, dispose: () => disposer?.() };
@@ -99,8 +100,11 @@ test('从插件界面走完全程：建仓库、提案、确认、开发、审�
 
 	assert.equal((await send('project.runState', { runState: 'stopped' })).status, 200);
 	now = await until((view) => view.project.runState === 'stopped', '停止'); assert.equal(now.concurrency.paused, true);
+	const history = async (view) => (await Promise.all(view.members.filter((row) => row.kind === 'agent').map(async (row) => (await call(host, 'GET', `projects/prj_main/members/${row.id}/history`)).body.sessionId))).filter(Boolean).sort(), before = await history(now);
+	assert.deepEqual(before.map((id) => all.find((row) => row.sessionId === id).role).sort(), ['agent', 'pmo', 'qa'], '每个干过活的成员都能打开最近一次会话');
 	await host.dispose(); host = fakeHost(brains, all); apply(host.ctx, { diagLevel: 'off', coreHome: home });
 	now = await until((view) => view.tasks.length === 2 && view.project.runState === 'stopped', '重启后任务和停止状态都还在');
+	assert.deepEqual(await history(now), before, '重启后成员历史照样打得开');
 	await send('project.runState', { runState: 'running' });
 	await until((view) => view.project.runState === 'running', '恢复');
 	const forwarded = await send('task.create', { title: '再加一个', resultDefinition: '常量 c' }); assert.equal(forwarded.body.forwarded, 'pmo');
