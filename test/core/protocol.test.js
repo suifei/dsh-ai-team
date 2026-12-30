@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/core/config.js';
@@ -659,4 +659,47 @@ test('48 人类回复“确认，选 A”不算确认：PMO 知道要请人类�
 	assert.equal(p.engine.say('确认，选 A'), 'heard');
 	await p.until(() => p.hub.unheard().length === 0 && p.engine.idle);
 	assert.equal(p.hub.pendingProposal().id, 1); assert.equal(p.engine.say('确认'), 'confirmed');
+});
+
+/** 前后都是无关的字，要紧的话在正中间。 */
+const buried = (word, size) => { const pad = '说明。'.repeat(Math.ceil(size / 6)); return `${pad}${word}${pad}`; };
+
+test('49 人和成员写的话给全：看的人没有别的办法看到原文，截掉的部分等于没说过', async (t) => {
+	const briefs = { talk: [], blocked: [] };
+	const p = await project({ goals: [], handoff: () => buried('笔记里要紧的', 9000), pmo: async (s) => {
+		briefs[s.kind]?.push(s.brief);
+		if (s.kind === 'blocked') { await s.call('resolve', { issue: s.issues?.[0] ?? 1, action: 'reopen', note: '接着做' }); return '好'; }
+		if (/人类确认了提案/.test(s.brief)) { await s.call('save_wbs', { goals: [{ id: 'G1', text: '示例目标' }], leaves: [leaf('a')], confirm: 1 }); return '开工'; }
+		if (s.kind === 'talk' && !p.hub.pendingProposal() && !p.hub.get('confirmed')) { await s.call('propose', { text: buried('提案里要紧的', 6000), goals: [{ id: 'G1', text: '示例目标' }] }); return '方案已发出'; }
+		return '没有缺口';
+	}, agent: async (s) => {
+		const turn = p.trace.filter((row) => row.role === 'agent').length;
+		if (turn === 1) s.full();                                          // 到了模型自己的上限，留下交接笔记
+		if (turn === 2) { assert.match(s.brief, /笔记里要紧的/); await s.call('give_up', { kind: 'missing', reason: buried('卡住的原因里要紧的', 5000) }); }
+		if (turn === 4) assert.match(s.brief, /审查意见里要紧的/);
+		s.put({ [`src/i${turn}.mjs`]: `export const v = ${turn};\n` }); await s.call('finish', { approach: '按要求实现', note: '好了' });
+	}, qa: async (s) => {
+		if (p.trace.filter((row) => row.role === 'qa').length > 1) return approve(s);
+		await s.call('verdict', { pass: false, problems: [{ where: 'src/i3.mjs', now: buried('审查意见里要紧的', 5000), expect: '好', verify: '看' }] });
+	} });
+	t.after(p.close);
+	p.engine.say(buried('人类的要求里要紧的', 5000));
+	await p.until(() => p.hub.pendingProposal() && p.engine.idle);
+	p.engine.say('方案我再看看'); await p.until(() => briefs.talk.length === 2 && p.engine.idle);
+	p.engine.say('确认'); await p.until(() => p.notices('delivered').length === 1, 60_000);
+	assert.match(briefs.talk[0], /人类的要求里要紧的/, 'PMO 要看到人类的完整要求');
+	assert.match(briefs.talk[1], /等人类确认的提案[\s\S]*提案里要紧的/); assert.match(briefs.talk[2], /人类确认了提案[\s\S]*提案里要紧的/, 'PMO 要按人类确认过的完整提案落实');
+	assert.match(briefs.blocked[0], /卡住的原因里要紧的/); assert.match(briefs.blocked[0], /笔记里要紧的/, '重新拆任务要用到笔记');
+});
+
+test('50 特别长的内容不塞进开场消息，全文存成文件并写明路径，用 read 能看全', async (t) => {
+	const seen = {}, full = (brief, word) => { const file = /全文 \d+ 字，在 (\S+?)，/.exec(brief)?.[1]; assert.ok(file, `没有写明 ${word} 的全文在哪`); return readFileSync(file, 'utf8'); };
+	const huge = buried('日志里要紧的', 90_000), code = `// ${buried('改动里要紧的', 60_000)}\nexport const big = 1;\n`;
+	const p = await project({ leaves: [leaf('a')], agent: async (s) => { s.put({ 'src/big.mjs': code }); await s.call('finish', { approach: '写好了', note: '好了' }); }, pmo: async (s) => { if (s.kind === 'talk') seen.talk ??= [s.brief, full(s.brief, '对话')]; return '收到'; },
+		qa: async (s) => { seen.qa ??= [s.brief, full(s.brief, '改动')]; return approve(s); } });
+	t.after(p.close);
+	p.engine.say(huge);
+	await p.until(() => p.notices('delivered').length === 1 && seen.talk);
+	assert.equal(seen.talk[1], huge); assert.match(seen.qa[1], /改动里要紧的/);
+	for (const [brief] of Object.values(seen)) assert.ok(brief.length < 40_000, `开场消息有 ${brief.length} 字`);
 });
