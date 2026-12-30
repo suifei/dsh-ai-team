@@ -551,3 +551,14 @@ run('43 拆分卡住的 setup 任务：新计划还没理顺，不能先把原�
 	hub.saveWbs({ change: { 解析: { setup: true } } });
 	assert.equal(refused(() => hub.resolve(id, { action: 'void', note: '拆小' })), null); hub.publish(); assert.equal(p.st('解析'), 'open');
 });
+
+test('44 修命令的活可以拆成几条 setup 依次做：前面几条不要求集成测试已经全部通过，提示词要写明', async (t) => {
+	const files = { 甲: { 'src/a.mjs': 'export {};\n' }, 乙: { 'src/b.mjs': 'export {};\n' }, 丙: { 'src/c.mjs': 'export {};\n' } }, seen = [];
+	const p = await project({ commands: { ...COMMANDS, integration: `node -e "for(const f of ['a','b'])require('fs').accessSync('src/'+f+'.mjs')"` }, verified: 'real',
+		leaves: [leaf('甲', files.甲, { setup: true }), leaf('乙', files.乙, { setup: true, deps: ['甲'] }), leaf('丙', files.丙, { deps: ['乙'] })],
+		agent: async (s) => { seen.push([p.hub.issue(s.issue).leaf, p.hub.get('commands_ok')]); await coder(() => p.hub)(s); } });
+	t.after(p.close);
+	await p.until(() => p.notices('delivered').length === 1, 60_000);
+	assert.deepEqual(seen, [['甲', false], ['乙', false], ['丙', true]]);
+	assert.match(p.trace.find((row) => row.role === 'pmo').system, /拆成几条依次做，都标 setup/);
+});
