@@ -95,7 +95,7 @@ test('workspace-less projects, activation gate and the global people pool', asyn
 		assert.equal(discussion.status, 200);
 		const blocked = await post('/ai-team/api/projects/prj_main/commands', { type: 'member.activate', payload: { memberId: 'mem_lead' } });
 		assert.equal(blocked.status, 409);
-		assert.equal(blocked.body.error.code, 'E_WORKSPACE_REQUIRED');
+		assert.equal(blocked.body.error.code, 'E_INVALID_STATE');
 
 		// 用户设定目录后，首次使用状态必须解除（否则界面会一直卡在引导页）。
 		const setWorkspace = await post('/ai-team/api/projects/prj_main/commands', {
@@ -145,8 +145,7 @@ test('workspace-less projects, activation gate and the global people pool', asyn
 			title: '归档后保留的任务', resultDefinition: '验证', ownerId: 'mem_lead',
 		} });
 		assert.equal(task.status, 200, JSON.stringify(task.body));
-		const leadBefore = (await (await fetch(`${base}/ai-team/api/people`)).json()).people.find((person) => person.name === '墨渊');
-		assert.ok(leadBefore.activeTasks > 0);
+		assert.equal(task.body.forwarded, 'pmo', '新增任务交给 PMO 拆分，不直接建卡');
 		const archive = await post(archivedPath, { type: 'project.archive', payload: {} });
 		assert.equal(archive.status, 200, JSON.stringify(archive.body));
 		const leadAfter = (await (await fetch(`${base}/ai-team/api/people`)).json()).people.find((person) => person.name === '墨渊');
@@ -157,7 +156,7 @@ test('workspace-less projects, activation gate and the global people pool', asyn
 		const archivedView = await history.json();
 		assert.equal(archivedView.project.id, archivedId);
 		assert.equal(archivedView.project.archived, true);
-		assert.ok(archivedView.tasks.some((row) => row.title === '归档后保留的任务'));
+		assert.ok(archivedView.stream.some((row) => /归档后保留的任务/.test(row.body)));
 		const stale = await post(archivedPath, { type: 'member.config.update', payload: {
 			memberId: 'mem_lead', patch: { model: 'test-model' }, reason: 'people pool model',
 		} });

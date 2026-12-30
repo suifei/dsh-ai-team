@@ -1,0 +1,123 @@
+/** 核心测试台：git 仓库、项目命令、任务库都是真的，只有模型由脚本扮演。 */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { Engine } from '../../lib/core/engine.js';
+import { DEFAULTS } from '../../lib/core/config.js';
+
+const roots = [];
+process.on('exit', () => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
+
+export const put = (root, files) => { for (const [file, body] of Object.entries(files)) { const path = join(root, file); if (body === null) rmSync(path, { force: true }); else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); } } };
+export const read = (root, file) => existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null;
+export const git = (root, ...args) => execFileSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+/** 小型测试程序：逐个运行 tests/ 下的用例，打印通过和失败数。 */
+const RUNNER = `import { readdirSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; import { resolve } from 'node:path';
+let passed = 0, failed = 0;
+for (const file of readdirSync('tests').filter((name) => name.endsWith('.t.mjs')).sort()) {
+	const cases = (await import(pathToFileURL(resolve('tests', file)))).default;
+	for (const [name, run] of Object.entries(cases)) try { await run(); passed += 1; } catch (error) { failed += 1; console.log('not ok ' + failed + ' - ' + name + '\\n  ' + error.message); }
+}
+console.log('AI_TEAM_RESULT passed=' + passed + ' failed=' + failed); process.exitCode = failed ? 1 : 0;`;
+export const BASE = { 'src/core.mjs': 'export const LIMIT = 10;\n', 'tests/run.mjs': RUNNER, 'tests/core.t.mjs': "import { LIMIT } from '../src/core.mjs';\nexport default { limit() { if (!(LIMIT > 0)) throw new Error('LIMIT 不对'); } };\n", 'README.md': '示例\n' };
+const syntax = `node -e "const{readdirSync}=require('fs'),{execFileSync}=require('child_process');for(const f of readdirSync('src'))if(f.endsWith('.mjs'))execFileSync(process.execPath,['--check','src/'+f],{stdio:'inherit'})"`;
+export const COMMANDS = { build: syntax, test: 'node tests/run.mjs', integration: 'node tests/run.mjs' };
+
+export function repo(files = BASE, { branch = 'main' } = {}) {
+	const root = mkdtempSync(join(tmpdir(), 'ai-team-core-'));
+	roots.push(root);
+	git(root, 'init', '-q', '-b', branch);
+	git(root, 'config', 'user.name', '张三'); git(root, 'config', 'user.email', 'zhang@example.com');
+	put(root, { '.gitignore': '.ai-team/\n', ...files });
+	git(root, 'add', '-A'); git(root, 'commit', '-qm', '起点');
+	return root;
+}
+
+class End extends Error { constructor(kind) { super(kind); this.kind = kind; } }
+export class Down extends Error {}
+
+/** 把脚本变成会话。脚本拿到 s：s.call(工具, 参数)、s.put(文件)、s.read(文件)、s.issue、s.brief。用量按上下文长度估算。 */
+export function actor(scripts, trace = []) {
+	return async (spec) => {
+		const script = scripts[spec.role], tools = new Map(spec.tools.map((tool) => [tool.name, tool]));
+		let steps = 0, input = 0, output = 0, context = spec.system.length + spec.brief.length;
+		const row = { role: spec.role, kind: spec.kind, member: spec.member, issue: spec.issue, model: spec.model?.model, brief: spec.brief, system: spec.system, calls: [], contexts: [] };
+		trace.push(row);
+		const step = (out = 200) => { if (spec.signal?.aborted) throw new End('aborted'); steps += 1; input += context; output += out; row.contexts.push(context); context += out; if (steps > spec.maxSteps || context / 2 > (spec.maxContext ?? Infinity)) throw new End('steps'); };
+		const s = {
+			...spec, step,
+			put: (files) => { for (const file of Object.keys(files)) { const no = spec.guard('write', { file_path: join(spec.cwd, file) }); if (no) throw new Error(no); } step(); put(spec.cwd, files); },
+			read: (file) => read(spec.cwd, file),
+			shell: (command) => { step(); return spec.guard('bash', { command }) ?? execFileSync(command, { cwd: spec.cwd, shell: true, encoding: 'utf8' }); },
+			async call(name, args = {}) {
+				step();
+				const tool = tools.get(name);
+				if (!tool) throw new Error(`没有工具 ${name}`);
+				const value = await tool.run(args), text = typeof value === 'string' ? value : value.text;
+				row.calls.push([name, args, text]);
+				context += text.length;
+				if (value?.end) throw new End(value.end);
+				return text;
+			},
+			wait: (ms) => new Promise((resolve, reject) => { const t = setTimeout(resolve, ms); spec.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new End('aborted')); }); }),
+		};
+		let ended = 'done', text = '';
+		try { text = await script?.(s) ?? ''; }
+		catch (error) { if (error instanceof End) ended = error.kind; else if (error instanceof Down) ended = 'down'; else { row.error = error; ended = 'error'; text = error.message; } }
+		if (spec.signal?.aborted) ended = 'aborted';
+		row.ended = ended; row.steps = steps; row.input = input; row.output = output;
+		return { ended, text, steps, input, output, error: ended === 'error' ? text : undefined };
+	};
+}
+
+export const M = (...names) => names.map((model) => ({ provider: 'test', model }));
+/** 按任务说明里的 JSON 写文件的工程师：detail 是 {files, stuck, answer}。 */
+export const plan = (issue) => { try { return JSON.parse(issue.detail); } catch { return {}; } };
+export const coder = (hub) => async (s) => {
+	const row = plan(hub().issue(s.issue));
+	if (row.stuck) await s.call('give_up', { reason: row.stuck });
+	if (row.answer) await s.call('answer', { text: row.answer });
+	s.put(row.files ?? { [`src/i${s.issue}.mjs`]: `export const v = ${s.issue};\n` });
+	await s.call('check');
+	await s.call('finish', { approach: '按要求实现', note: '已完成，自测通过' });
+};
+export const approve = async (s) => { await s.call('verdict', { pass: true }); };
+export const leaf = (id, files, more = {}) => ({ id, goal: 'G1', title: id, accept: '检查全部通过', detail: JSON.stringify(files ? { files } : {}), ...more });
+
+/** 开一个项目。goals/leaves 直接以“人类已确认”的方式写入。 */
+export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock } = {}) {
+	const trace = [], logs = [], roster = { pmo: { name: 'PMO', models: M('m1') }, agents: agents.map((name) => ({ name, models })), qas: qas.map((name) => ({ name, models: M('m1') })) };
+	const scripts = { pmo, qa };
+	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), config: { ...DEFAULTS, ...config, loop: { ...DEFAULTS.loop, ...config.loop } }, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
+	const { hub } = engine;
+		const p = { engine, hub, root, trace, logs, roster, scripts,
+		id: (name) => p.hub.issueOf(name)?.id, st: (name) => { const row = p.hub.issueOf(name); return row ? row.status : p.hub.leaf(name)?.state; },
+		main: (file) => { try { return git(root, 'show', `${engine.repo.main}:${file}`); } catch { return null; } },
+		notices: (kind) => p.hub.all('select * from notices order by id').filter((row) => !kind || row.kind === kind),
+		until: (test, ms = 30_000) => until(p, test, ms), settle: (ms) => until(p, () => p.engine.idle, ms), close: () => p.engine.stop(),
+		/** 停掉再重新打开，相当于断电重启。 */
+		reopen: async () => { await p.engine.stop(); p.engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), config: engine.config, now: clock?.now ?? Date.now, log: (row) => logs.push(row) }); p.hub = p.engine.hub; p.engine.start(); } };
+	scripts.agent = agent ?? coder(() => p.hub);
+	if (commands) { hub.setCommands(commands); if (verified === 'real') { await engine.verifyCommands(); } else if (verified) hub.commandsVerified(true); }
+	if (goals.length > 0 && leaves.length > 0) { const ok = hub.propose('示例', goals); hub.confirm(ok); hub.saveWbs({ goals, leaves, confirm: ok }); }
+	if (autostart) engine.start();
+	return p;
+}
+
+export async function until(p, test, ms = 30_000) {
+	ms = Math.min(ms, Number(process.env.CORE_TEST_WAIT ?? ms));
+	const end = Date.now() + ms;
+	for (;;) {
+		const broken = p.trace.find((row) => row.error?.code === 'ERR_ASSERTION');      // 脚本里的断言失败要立刻报出来
+		if (broken) throw broken.error;
+		if (await test()) { await new Promise((resolve) => setImmediate(resolve)); if (await test()) return; }
+		if (Date.now() > end) {
+			const fails = p.logs.filter((row) => /fail/.test(row.ev)).slice(-3).map((row) => `${row.ev} ${row.name ?? row.tool} ${row.message}`);
+			throw new Error(`等待超时。运行中：${p.engine.running.join(',') || '无'}\n${p.hub.all('select id,leaf,status,result,owner,round from issues').map((row) => JSON.stringify(row)).join('\n')}\n${fails.join('\n')}\n${p.trace.filter((row) => row.error).slice(-2).map((row) => row.error.stack).join('\n')}`);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 15));
+	}
+}
+export const refused = (work) => { try { work(); return null; } catch (error) { return error.message; } };

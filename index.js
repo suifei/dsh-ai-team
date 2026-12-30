@@ -115,6 +115,7 @@ import { riskView } from './lib/host/risk-view.js';
 import { weeklyView } from './lib/host/weekly-view.js';
 import { isInformationalThreadMention } from './lib/domain/inbox.js';
 import { messageContent, normalizeAttachments } from './lib/domain/rich-message.js';
+import { createCoreHost } from './lib/core/host.js';
 import { readAttachment, uploadAttachment } from './lib/host/attachment-routes.js';
 import { createDiagLogger, defaultDiagDir, installDiagSink } from './lib/diaglog.js';
 import { CATALOG_PACKAGE, clearOfficialCatalog, officialStatus, syncOfficialCatalog } from './lib/domain/catalog-sync.js';
@@ -700,8 +701,9 @@ export function apply(ctx, config = {}) {
 					await probePersistence(value.sessionIds);
 					// 探针期间被卸载：teardown 已按 booted 关了账本，后面的对账/唤醒/巡检不得再跑。
 					if (disposed) return null;
-					for (const runtime of value.runtimes.values()) reconcileRoutes(runtime);
+					for (const runtime of value.runtimes.values()) if (!usesCore(runtime)) reconcileRoutes(runtime);
 					for (const runtime of value.runtimes.values()) {
+						if (usesCore(runtime)) { attachRuntime(runtime); continue; }
 						for (const member of Object.values(runtime.service.state.members ?? {})) {
 							if (member.kind === 'agent' && typeof member.sessionId === 'string') {
 								await attachMemberWorkspace(runtime, member.sessionId);
@@ -766,6 +768,27 @@ export function apply(ctx, config = {}) {
 			console.error('[ai-team] refused to start:', access.code, access.reason);
 		}
 
+		// 本机项目由新核心驱动：独立会话、任务中心、执行闭环。天网（异地协作）项目仍走原来的流程。
+		const usesCore = runtime => !runtime.collaboration && !runtime.participant && !runtime.id.startsWith('prj_peer_');
+		const coreHost = createCoreHost({
+			service: name => serviceOf(ctx, name), diag, home: config?.coreHome, held: () => heap.active || pluginUpdating,
+			opened: async (runtime, spec, sessionId) => {
+				await attachMemberWorkspace(runtime, sessionId);
+				titleSession(sessionId, `${spec.member} · ${spec.title}`, runtime.id);
+			},
+			// 用完就归档，侧栏只留正在跑的。归档的会话仍能从成员历史里看。顺带收走上次异常退出留下的。
+			closed: async (runtime, sessionId) => {
+				const registry = serviceOf(ctx, 'workspaceRegistry');
+				if (typeof registry?.archiveSession !== 'function') return;
+				const done = new Set(registry.archivedSessionIds ?? []), left = ((await workspaceForProject(runtime))?.sessionIds ?? [])
+					.filter(id => id.startsWith('session-ai-team-') && !done.has(id) && !serviceOf(ctx, 'agents')?.get?.(id));
+				for (const id of new Set([sessionId, ...left])) {
+					try { await registry.archiveSession(id, { stopActivity: true }); }
+					catch (error) { diag.append({ ev: 'core.session.archive.fail', projectId: runtime.id, sessionId: id, message: error?.message ?? String(error) }); }
+				}
+			},
+			onChange: runtime => { if (!disposed) broadcast(undefined, runtime); },
+		});
 		const sseClients = new Set();
 		const memberStarts = createMemberStartQueue({ clients: sseClients, log: row => diag.append(row), onChange: markConcurrency });
 		const treeCapacity = observeTreeCapacity({ diag, maxConcurrentAgents: config.maxConcurrentAgents, onSettled: resampleCapacity });
@@ -1512,7 +1535,7 @@ export function apply(ctx, config = {}) {
 		// 造成 autoAnswerDecisions/reconcileJobs 并发执行同一条账本。按 Project 去重。
 		const backgroundBusy = new Map();
 		function tickBackgroundWork(runtime, resumed = false) {
-			if (pluginUpdating || heap.active) return;
+			if (pluginUpdating || heap.active || usesCore(runtime)) return;
 			const { state } = runtime.service;
 			if (disposed || (!state.timers && !state.outbox && !Object.keys(state.pendingDecisionReplies ?? {}).length)) return;
 			if (state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) return;
@@ -2299,6 +2322,7 @@ export function apply(ctx, config = {}) {
 			if (reconciled === false) diag.append({ ev: 'skillopt.reconcile.skip', projectId: projectRuntime.id, reason: 'in-flight' });
 			if (heap.active) return;
 			answerHandoff(projectRuntime);
+			if (usesCore(projectRuntime)) return;                 // 派发、催办、验收都由新核心负责
 			// 门禁必须在 await 之后重新取：reconcileJobs 可能耗时数秒，期间 Human
 			// 可能已经停用 PMO / 归档 / 停止项目，用 await 之前的快照会继续写账本。
 			const project = projectRuntime.service.state.projects?.[projectRuntime.id];
@@ -3492,7 +3516,11 @@ export function apply(ctx, config = {}) {
 		const syncQueue = runtime => deferredWakes.setPaused(runtime.id, holdQueue(runtime), !pluginUpdating && !heap.active && !!projectWorkspace(runtime));
 		// Read-only. Opening an idle project must not create a parent Agent or run a model.
 		function concurrencySnapshot(runtime) {
-			const id = runtime.id;
+			const id = runtime.id, core = coreHost.get(id);
+			if (core) {
+				const limit = core.engine?.config.max_sessions ?? null;
+				return { limit, configuredLimit: null, running: core.live.size, available: limit === null ? null : Math.max(0, limit - core.live.size), queue: [], paused: core.engine?.hub.paused != null };
+			}
 			const slots = treeCapacity.snapshot(hosts.get(id)?.agent, serviceOf(ctx, 'subagents'));
 			const queue = deferredWakes.memberQueue(id);
 			const seen = new Set(queue.map(row => row.memberId));
@@ -3541,6 +3569,7 @@ export function apply(ctx, config = {}) {
 			concurrencyFrames.set(id, timer);
 		}
 		function syncDispatch(runtime) {
+			if (usesCore(runtime)) { markConcurrency(runtime.id); return; }
 			queueReviews(runtime);
 			markConcurrency(runtime.id);
 			const held = holdQueue(runtime);
@@ -3550,6 +3579,12 @@ export function apply(ctx, config = {}) {
 		}
 		attachRuntime = (runtime) => {
 			runtime.service.attachmentStore = () => serviceOf(ctx,'attachments');
+			if (usesCore(runtime)) {
+				runtime.service.coreOwned = true;
+				runtime.ledger.onEvent = event => { broadcast(event, runtime); coreHost.observe(runtime, event); };
+				void coreHost.ensure(runtime);
+				return;
+			}
 			if (runtime.collaboration || runtime.participant) {
 				runtime.ledger.onEvent = event => broadcast(event, runtime);
 				for (const task of Object.values(runtime.service.state.tasks)) {
@@ -3629,7 +3664,7 @@ export function apply(ctx, config = {}) {
 				// A restart is an explicit lifecycle event: resume unfinished Tasks
 				// once per Project, without timers or periodic polling.
 				for (const runtime of value.runtimes.values()) {
-					if (runtime.collaboration || runtime.participant || remoteProject(runtime.id) && !disposeWorkspaceTools) continue;
+					if (usesCore(runtime) || runtime.collaboration || runtime.participant || remoteProject(runtime.id) && !disposeWorkspaceTools) continue;
 					void advanceBlueprint(runtime);
 					queueReviews(runtime);
 					void wakeFromResult(runtime, { event: { type: 'team/startup' } }, {}).catch((error) => {
@@ -3703,6 +3738,7 @@ export function apply(ctx, config = {}) {
 				for (const runtime of booted.runtimes.values()) {
 					const state = runtime.service.state;
 					if (turnsInFlight.has(state.hostSessionId) || Object.values(state.members).some(m => turnsInFlight.has(m.sessionId))) return true;
+					if (coreHost.get(runtime.id)?.live.size) return true;
 					const slots = concurrencySnapshot(runtime);
 					if (slots.running || (!slots.paused && slots.queue.length)) return true;
 				}
@@ -3747,7 +3783,7 @@ export function apply(ctx, config = {}) {
 				});
 				// 登记后工作台和启动恢复才可见。先落地确认过的成员和首发任务。
 				try {
-					if (firstTask) await next.seedFirstTask(kickoffGoals);
+					if (firstTask && !usesCore(next)) await next.seedFirstTask(kickoffGoals);
 					if (collaboration && typeof beforeRegister==='function') beforeRegister(next);
 					booted.registry.add({ id: nextProjectId, name, goal, workspacePath, creationReceipt });
 				} catch (error) {
@@ -4835,6 +4871,19 @@ export function apply(ctx, config = {}) {
 							if (distilled.error !== undefined) return send(res, { error: distilled.error }, distilled.status ?? 502);
 							return send(res, distilled);
 						}
+						if (usesCore(runtime)) {
+							const core = coreHost.get(runtime.id), text = body.payload ?? {};
+							if (['member.activate','member.retry','member.reseat','project.team.renew'].includes(body.type)) {
+								return send(res, { error: { code: 'E_INVALID_STATE', message: '成员没有常驻会话，有任务时才会开新会话，不需要激活、重试或重置。' } }, 409);
+							}
+							// 新增任务和对成员说的话都交给 PMO：任务要挂目标、写验收标准，不能绕过 WBS。
+							const said = body.type === 'task.create' ? `新增任务：${text.title ?? ''}\n${text.resultDefinition ?? text.description ?? ''}`.trim()
+								: body.type === 'member.message' && text.body ? `（对 ${runtime.service.state.members?.[text.memberId]?.name ?? '成员'} 说）${text.body}` : null;
+							if (said !== null) {
+								const result = await runtime.service.dispatch({ type: 'stream.post', payload: { body: said }, actor: { kind: 'human', memberId: HUMAN_ID }, projectId: runtime.id });
+								return send(res, { ok: true, forwarded: 'pmo', active: Boolean(core?.engine), ...result });
+							}
+						}
 						if (body.type === 'project.create' || body.type === 'project.blueprint.preview') {
 							const input = projectInput(body.payload);
 							const { name, goal, workspacePath } = input;
@@ -5103,7 +5152,7 @@ export function apply(ctx, config = {}) {
 			for(const listeners of intentListeners.values())for(const res of listeners)res.end();
 			intentListeners.clear();
 			// 先收完建队和会话编制操作，再关闭账本。
-			const closeRuntimes = Promise.allSettled([ready, ...projectOperations, ...hostPromises.values(), collaboration.close()]).then(() =>
+			const closeRuntimes = Promise.allSettled([ready, ...projectOperations, ...hostPromises.values(), collaboration.close()]).then(() => coreHost.closeAll()).then(() =>
 				Promise.allSettled([...(booted?.runtimes?.values() ?? [])].map(async (runtime) => runtime.close())));
 			const cleanup = [closeRuntimes, Promise.resolve().then(disposeSessionCommand)];
 			for (const client of sseClients) {
