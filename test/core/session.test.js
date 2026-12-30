@@ -1,0 +1,49 @@
+/** 会话适配层的计量：宿主上报的 inputTokens 不含缓存命中，上限必须按模型实际处理的总量算。 */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDshSession } from '../../lib/core/dsh.js';
+
+/** 最小宿主：按 usages 逐步回放，会话被叫停就不再继续。 */
+function hostOf(usages) {
+	return { create: async ({ sessionId }) => {
+		const listeners = []; let stopped = null, done = Promise.resolve();
+		const emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
+		const agent = { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup() {
+			done = (async () => {
+				for (const row of usages) {
+					if (stopped) break;
+					emit('step/start');
+					if (row.retried) emit('assistant/attempt', { stream: [{ chunk: { type: 'usage', usage: row.retried } }] });
+					emit('assistant/message', { message: { content: [{ type: 'text', text: '继续' }] }, usage: row.usage }); emit('step/end');
+				}
+				emit('turn/end', { reason: { kind: stopped ? 'aborted' : 'completed' } });
+			})();
+		} };
+		return { agent, dispose: async () => {} };
+	} };
+}
+const run = async (usages, limits = {}) => {
+	const log = [], agents = hostOf(usages);
+	const session = createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) });
+	return { log, ...await session({ role: 'agent', issue: 1, cwd: '/', model: { provider: 'p', model: 'm' }, baseTools: [], tools: [], brief: '', system: '', timeoutMs: 5000, maxSteps: 40, maxContext: 60_000, ...limits }) };
+};
+/** 真实 DeepSeek 的样子：每次只有新增的 1000 是没命中的，其余都走缓存。 */
+const cachedStep = (n) => ({ usage: { inputTokens: 1000, cacheReadTokens: n * 5000, outputTokens: 200, totalTokens: 1200 + n * 5000 } });
+
+test('输入大多命中缓存时，上下文到上限照样收场', async () => {
+	const result = await run(Array.from({ length: 40 }, (_, n) => cachedStep(n)));
+	assert.equal(result.ended, 'steps'); assert.equal(result.steps, 13, '第 13 次调用处理了 61200，超过 60000');
+});
+
+test('用量按处理总量记，缓存命中单列，失败重试也算', async () => {
+	const result = await run([cachedStep(0), { ...cachedStep(1), retried: { inputTokens: 300, cacheReadTokens: 700, outputTokens: 50 } }, cachedStep(2)]);
+	assert.equal(result.ended, 'done');
+	assert.deepEqual({ input: result.input, output: result.output, cached: result.cached }, { input: 3000 + 15_000 + 1000, output: 650, cached: 15_700 });
+	assert.deepEqual(result.log, []);
+});
+
+test('模型服务不报用量时写进诊断日志，步数上限仍然生效', async () => {
+	const result = await run(Array.from({ length: 9 }, () => ({})), { maxSteps: 5 });
+	assert.equal(result.ended, 'steps'); assert.equal(result.steps, 5);
+	assert.deepEqual(result.log.map((row) => [row.ev, row.calls, row.steps]), [['core.usage.missing', 5, 5]]);
+});
