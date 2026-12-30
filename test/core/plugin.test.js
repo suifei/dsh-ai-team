@@ -17,7 +17,7 @@ function fakeHost(brains, sessions = []) {
 			const row = { sessionId, meta, agentOptions, tools: new Map(), guards: [], events: [], system: '', disposed: false }; sessions.push(row);
 			const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: Date.now() }); };
 			let stopped = null, done = Promise.resolve();
-			const scope = { on: (_name, listen) => { listeners.push(listen); return () => {}; }, systemPrompt: { section: (part) => { row.system = part.text; row.exclusive = part.complete; } },
+			const scope = { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); return () => {}; }, systemPrompt: { section: (part) => { row.system = part.text; row.exclusive = part.complete; } },
 				tools: { register: (tool) => { row.tools.set(tool.name, tool); }, restrict: (filter) => { row.allow = filter.allow; }, guard: (check) => { row.guards.push(check); }, getRegistration: (name) => ['bash', 'read', 'write', 'edit', 'glob', 'grep'].includes(name) ? {} : undefined } };
 			const agent = { id: sessionId, session: { id: sessionId }, ctx: scope, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup(message) {
 				done = (async () => {

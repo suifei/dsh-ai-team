@@ -8,7 +8,7 @@ function hostOf(usages) {
 	return { create: async ({ sessionId }) => {
 		const listeners = []; let stopped = null, done = Promise.resolve();
 		const emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
-		const agent = { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup(message) {
+		const agent = { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); } }, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup(message) {
 			done = (async () => {
 				// 真实宿主会解析人类输入里的会话链接，找不到那个会话就直接结束这一轮
 				if (message.source.kind === 'user' && message.content[0].text.includes('dsh-session:')) { emit('turn/end', { reason: { kind: 'error', error: { code: 'SESSION_REFERENCE_READ_FAILED', message: 'failed to read referenced session' } } }); return; }
@@ -54,7 +54,7 @@ test('任务内容里写着会话链接也能开工：开场消息是程序写�
 test('会话因为出错结束，诊断日志里查得到原因', async () => {
 	const log = [], agents = { create: async ({ sessionId }) => {
 		const listeners = [], emit = (type, data) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
-		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup: () => emit('turn/end', { reason: { kind: 'error', error: { code: 'SERVER', message: '网关返回 502' } } }) } };
+		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup: () => emit('turn/end', { reason: { kind: 'error', error: { code: 'SERVER', message: '网关返回 502' } } }) } };
 	} };
 	const session = createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) });
 	const result = await session({ role: 'qa', issue: 7, cwd: '/', model: { provider: 'p', model: 'm' }, baseTools: [], tools: [], brief: '', system: '' });
@@ -66,7 +66,7 @@ test('做到一半模型服务报 5xx：算服务中断，不算工程师做不�
 	const ends = async (error) => {
 		const agents = { create: async ({ sessionId }) => {
 			const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
-			return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup: () => {
+			return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup: () => {
 				emit('step/start'); emit('assistant/message', { message: { content: [{ type: 'text', text: '先看代码' }] }, ...cachedStep(0) }); emit('step/end');
 				emit('step/start'); emit('step/end'); emit('turn/end', { reason: { kind: 'error', error } });
 			} } };
@@ -87,7 +87,7 @@ function closing(later, { reason = 'max-tokens', ...more } = {}) {
 		let guard, stopped = false, done = Promise.resolve();
 		await setup({ tools: { getRegistration: () => undefined, register() {}, restrict() {}, guard: (check) => { guard = check; } }, systemPrompt: { section() {} } }, {});
 		const step = (text, n, call) => { emit('step/start'); if (call) denied.push(guard(call)); emit('assistant/message', { message: { content: [{ type: 'text', text }] }, ...cachedStep(n) }); emit('step/end'); };
-		const agent = { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() { stopped = true; }, whenIdle: () => done, followup(message) {
+		const agent = { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); } }, cancel() { stopped = true; }, whenIdle: () => done, followup(message) {
 			asked.push(message.content[0].text); stopped = false;
 			done = (async () => {
 				if (asked.length === 1) { for (let n = 0; n < 13; n += 1) step(`干活 ${n}`, n); emit('turn/end', { reason: { kind: reason } }); return; }
@@ -123,18 +123,19 @@ test('交接笔记写不出来也不会拖住：最多 3 步就收场，诊断�
 	assert.deepEqual((await closing(() => {}, { handoff: undefined })).asked, ['开场']);
 });
 
-/** 开一次最小的会话：宿主认识 read 和 bash，返回拦截函数和模型收到的第一条消息。 */
+/** 开一次最小的会话：宿主认识 read 和 bash，返回模型收到的消息、工具拦截（ask）、一次请求出错后的处理（finish）。 */
 async function opened(spec) {
-	let guard; const asked = [];
+	let guard, finish, emit; const asked = [], log = [];
 	const agents = { create: async ({ sessionId, setup }) => {
 		const listeners = [];
 		await setup({ tools: { getRegistration: (name) => ['read', 'bash'].includes(name) ? {} : undefined, register() {}, restrict() {}, guard: (check) => { guard = check; } }, systemPrompt: { section() {} } }, {});
-		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup(message) {
-			asked.push(message.content); for (const listen of listeners) listen({ id: sessionId }, { type: 'turn/end', data: { reason: { kind: 'completed' } }, time: 1 });
+		emit = (type, data) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
+		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); else if (name === 'agent/request-finish') finish = listen; } }, cancel() {}, whenIdle: async () => {}, followup(message) {
+			asked.push(message.content); emit('turn/end', { reason: { kind: 'completed' } });
 		} } };
 	} };
-	await createDshSession({ service: (name) => name === 'agents' ? agents : undefined })({ role: 'pmo', cwd: '/', model: {}, baseTools: [], tools: [], guard: () => undefined, brief: '开场', system: '', ...spec });
-	return { asked, ask: (name) => guard({ name, arguments: {} }) };
+	await createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) })({ role: 'pmo', cwd: '/', model: {}, baseTools: [], tools: [], guard: () => undefined, brief: '开场', system: '', ...spec });
+	return { asked, log, emit, ask: (name) => guard({ name, arguments: {} }), finish: (failure, next = async () => undefined, signal = new AbortController().signal) => finish({ reason: { kind: 'error', failure }, signal }, next) };
 }
 
 test('会话里只有给这个角色的工具能用。别的插件直接加进会话的（比如电脑操控），宿主的白名单拦不住，由程序拒绝', async () => {
@@ -148,4 +149,26 @@ test('人类发的图片和文件跟在开场消息后面，一起交给模型',
 	const file = { type: 'file', attachment: { attachmentId: `sha256:${'a'.repeat(64)}`, bytes: 53, name: '树种.csv' } };
 	assert.deepEqual((await opened({ attachments: [file] })).asked, [[{ type: 'text', text: '开场' }, file]]);
 	assert.deepEqual((await opened({})).asked, [[{ type: 'text', text: '开场' }]]);
+});
+
+test('模型服务临时出错（502、断线）：原地等一等再发，会话里读过的都还在；断续 10 分钟还不行才放弃这次会话', async (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+	const { finish, emit, log } = await opened({}), flush = async () => { for (let n = 0; n < 20; n += 1) await Promise.resolve(); };
+	/** 出一次错，返回等了多少秒才重发；没有重发返回 null。 */
+	const wait = async (failure, next) => {
+		let done; void finish(failure, next).then((value) => { done = { value }; }); await flush();
+		for (let second = 0; second <= 700; second += 1) { if (done) return done.value?.kind === 'retry' ? second : null; t.mock.timers.tick(1000); await flush(); }
+		assert.fail('一直没有结果');
+	};
+	const bad = { code: 'SERVER', status: 502, message: '502 Bad gateway' }, dropped = { code: 'TRANSPORT', message: 'other side closed' };
+	assert.equal(await wait({ ...bad, providerRetryAfterMs: 60_000 }), 60, '服务端说等 60 秒就等 60 秒。宿主遇到超过 10 秒的会直接放弃');
+	emit('assistant/message', { message: { content: [] } });
+	const waits = []; for (let n = 0; n < 40; n += 1) { const row = await wait(dropped); waits.push(row); if (row === null) break; }
+	assert.deepEqual(waits.slice(0, 6), [5, 10, 20, 40, 60, 60]); assert.equal(waits.at(-1), null); assert.ok(waits.reduce((sum, row) => sum + row, 0) <= 600 && waits.length > 10, '断续满 10 分钟才放弃');
+	emit('assistant/message', { message: { content: [] } }); assert.equal(await wait(dropped), 5, '恢复过就重新计时');
+	for (const failure of [{ code: 'AUTH', status: 401, message: '密钥不对' }, { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'maximum context length' }, { code: 'PI_AI_ERROR', message: '看不懂的错误' }]) assert.equal(await wait(failure), null, '等也没用的不等');
+	assert.equal(await wait({ ...bad, providerRetryAfterMs: 3600_000 }), null, '要等得太久就先收场，由外层过一会儿再来');
+	assert.equal(await wait(bad, async () => ({ kind: 'retry' })), 0, '宿主自己已经决定重试，不重复等');
+	const stop = new AbortController(), pending = finish(bad, undefined, stop.signal); await flush(); stop.abort(); assert.equal(await pending, undefined, '人类叫停时不再等');
+	assert.ok(log.some((row) => row.ev === 'core.model.wait' && row.ms === 60_000), '诊断日志里查得到');
 });
