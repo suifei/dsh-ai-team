@@ -266,6 +266,20 @@ test('做不成转给 PMO 时，只带最近一份交接笔记，留言里不混
 	assert.match(seen, /## 留言\n[\s\S]*## 最近一份交接笔记/); assert.equal(seen.split('笔记3：').length, 2);
 });
 
+test('别的任务先合进主分支后，diff 只显示这条任务自己的改动，不会把别人新增的显示成被删掉', async (t) => {
+	let seen = '';
+	const p = await project({ agents: ['A', 'B'], leaves: [leaf('先', { 'src/first.mjs': 'export const first = 1;\n' }), leaf('后')], agent: async (s) => {
+		if (s.issue === p.id('先')) { s.put({ 'src/first.mjs': 'export const first = 1;\n' }); await s.call('finish', { approach: '写', note: '好了' }); }
+		s.put({ 'src/second.mjs': 'export const second = 2;\n' });
+		for (let n = 0; n < 400 && p.main('src/first.mjs') === null; n += 1) await s.wait(20);
+		seen = await s.call('diff');
+		await s.call('finish', { approach: '写', note: '好了' });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('先') === 'closed' && p.st('后') === 'closed');
+	assert.match(seen, /\+export const second = 2;/); assert.doesNotMatch(seen, /first/);
+});
+
 test('检查命令顺手生成、改动的文件不算成果：不进提交，也不留在 QA 的目录里；工程师自己写的照常保存', async (t) => {
 	const said = [];
 	const commands = { ...COMMANDS, build: `node -e "const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/made.js','1');fs.writeFileSync('made.lock',String(Math.random()));fs.appendFileSync('README.md','构建过');fs.rmSync('old.txt',{force:true})"` };
