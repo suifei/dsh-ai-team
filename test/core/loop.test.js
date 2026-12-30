@@ -237,6 +237,7 @@ test('上下文滚大了就收场换新会话，进度不丢', async (t) => {
 	t.after(p.close);
 	await p.until(() => p.st('a') === 'closed');
 	assert.equal(sessions(p).length, 3); assert.ok(Math.max(...sessions(p).flatMap((row) => row.contexts)) / 2 <= 25_000); assert.ok(p.main('src/p0.mjs') !== null);
+	assert.ok(sessions(p).every((row) => /最多 40 步，或者上下文到 2 万 token，程序就会结束这次会话/.test(row.brief)), '工程师事先知道会话有上限');
 });
 
 test('会话只读资料、没动手就到了上限：记录写明是到上限结束的，下一次会话和 PMO 都看得到', async (t) => {
