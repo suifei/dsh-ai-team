@@ -13,15 +13,15 @@ test('从插件界面走完全程：建仓库、提案、确认、开发、审�
 	const home = mkdtempSync(join(realpathSync(tmpdir()), 'ai-team-core-')), root = join(home, 'proj'), saved = { ...process.env };
 	Object.assign(process.env, { DSH_HOME: home, DSH_PROFILE: 'test', GIT_CONFIG_GLOBAL: join(home, 'gitconfig') });
 	put(home, { gitconfig: '[user]\nname = 张三\nemail = zhang@example.com\n' }); mkdirSync(root); put(root, BASE);
-	const goals = [{ id: 'G1', text: '加两个常量' }], commands = { build: '无', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' };
+	const goals = [{ id: 'G1', text: '加两个常量' }], commands = { build: 'none', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' };
 	const brains = {
 		pmo: async (s) => {
-			if (/人类确认了提案/.test(s.brief)) {
+			if (/The human has confirmed proposal/.test(s.brief)) {
 				await s.call('set_commands', commands);
 				const text = await s.call('save_wbs', { goals, confirm: 1, leaves: ['a', 'b'].map((id) => ({ id, goal: 'G1', title: `常量 ${id}`, detail: `写 src/${id}.mjs`, accept: '文件存在', deps: id === 'b' ? ['a'] : [] })) });
-				assert.match(text, /已保存/); return '开工了。';
+				assert.match(text, /^Saved/); return '开工了。';
 			}
-			if (/回应人类最新的发言/.test(s.brief)) { if (/加两个常量/.test(s.brief) && !/目标 G1/.test(s.brief)) { await s.call('propose', { text: '加两个常量', goals }); return '请确认方案。'; } return '收到。'; }
+			if (/Answer the latest message from the human/.test(s.brief)) { if (/加两个常量/.test(s.brief) && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '加两个常量', goals }); return '请确认方案。'; } return '收到。'; }
 			return '没有缺口';
 		},
 		agent: async (s) => { const id = /写 src\/(\w)\.mjs/.exec(s.brief)[1]; s.put({ [`src/${id}.mjs`]: 'export {};\n' }); await s.call('check'); await s.call('finish', { approach: '新建文件', note: '好了' }); },
@@ -39,7 +39,7 @@ test('从插件界面走完全程：建仓库、提案、确认、开发、审�
 	assert.equal((await send('stream.post', { body: '加两个常量' })).status, 200);
 	assert.equal(existsSync(join(root, '.git')), false, '人类没同意之前不创建仓库');
 	await send('stream.post', { body: '创建仓库' });
-	let now = await until(said('回复“确认”开始执行'), '提案');
+	let now = await until(said('同意就回复“确认”'), '提案');
 	assert.equal(now.tasks.length, 0); assert.match(git(root, 'log', '--format=%an'), /张三/);
 
 	assert.match((await send('task.accept', { taskId: 'x' })).body.error.message, /任务由系统自动发布、领取和审查/);
@@ -101,23 +101,23 @@ test('新建项目时写的目标，建好仓库后先交给 PMO；“创建仓�
 			else assert.equal((await call(host, 'POST', `projects/${id}/commands`, { type: 'stream.post', payload: { body } })).status, 200);
 		}
 		await until(async () => all[before]?.brief && (await stream()).some((row) => row.body === '收到。'));
-		return /# 最近的对话\n([\s\S]*?)\n\n#/.exec(all[before].brief)?.[1].split('\n');
+		return /# The latest conversation\n([\s\S]*?)\n\n#/.exec(all[before].brief)?.[1].split('\n');
 	};
-	assert.deepEqual(await start('待办', ['创建仓库']), ['对话 1 人类：项目目标：目标是待办']);
-	assert.deepEqual(await start('记账', ['数据要能导出', '创建仓库']), ['对话 1 人类：项目目标：目标是记账', '对话 2 人类：数据要能导出']);
-	assert.deepEqual(await start('日历', ['要支持农历', RESTART, '创建仓库']), ['对话 1 人类：项目目标：目标是日历', '对话 2 人类：要支持农历'], '重启后内存里的话没了，从账本里补回来');
-	assert.deepEqual(await start('相册', ['目标是相册', '创建仓库']), ['对话 1 人类：目标是相册'], '界面上“创建并开工”会把目标当第一句话再发一遍，不能交给 PMO 两次');
-	assert.deepEqual(await start('地图', ['dev'], '请回复主分支的名字', async (root) => { put(root, BASE); await git(root, 'init', '-q', '-b', 'dev'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始'); await git(root, 'branch', 'next'); }), ['对话 1 人类：项目目标：目标是地图']);
+	assert.deepEqual(await start('待办', ['创建仓库']), ['chat 1, human: Project goal: 目标是待办']);
+	assert.deepEqual(await start('记账', ['数据要能导出', '创建仓库']), ['chat 1, human: Project goal: 目标是记账', 'chat 2, human: 数据要能导出']);
+	assert.deepEqual(await start('日历', ['要支持农历', RESTART, '创建仓库']), ['chat 1, human: Project goal: 目标是日历', 'chat 2, human: 要支持农历'], '重启后内存里的话没了，从账本里补回来');
+	assert.deepEqual(await start('相册', ['目标是相册', '创建仓库']), ['chat 1, human: 目标是相册'], '界面上“创建并开工”会把目标当第一句话再发一遍，不能交给 PMO 两次');
+	assert.deepEqual(await start('地图', ['dev'], '请回复主分支的名字', async (root) => { put(root, BASE); await git(root, 'init', '-q', '-b', 'dev'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始'); await git(root, 'branch', 'next'); }), ['chat 1, human: Project goal: 目标是地图']);
 
 	// 目录里已有仓库时，建完项目就开工了，“创建并开工”的那句目标随后才到
 	const root = join(home, '书架'), before = all.length; mkdirSync(root); put(root, BASE); await git(root, 'init', '-q', '-b', 'main'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始');
 	await call(host, 'POST', 'projects/prj_main/commands', { type: 'project.create', payload: { name: '书架', goal: '目标是书架', workspacePath: root } });
-	const { id } = (await call(host, 'GET', 'bootstrap')).body.projects.find((row) => row.name === '书架'), heard = () => /# 最近的对话\n([\s\S]*?)\n\n#/.exec(all.slice(before).findLast((row) => row.brief).brief)[1].split('\n');
+	const { id } = (await call(host, 'GET', 'bootstrap')).body.projects.find((row) => row.name === '书架'), heard = () => /# The latest conversation\n([\s\S]*?)\n\n#/.exec(all.slice(before).findLast((row) => row.brief).brief)[1].split('\n');
 	const replies = async (n) => { for (let i = 0; i < 500; i += 1) { if ((await call(host, 'GET', `bootstrap?project=${id}`)).body.stream.filter((row) => row.body === '收到。').length >= n) return; await new Promise((resolve) => setTimeout(resolve, 20)); } assert.fail(`书架：等不到第 ${n} 次回复`); };
 	await replies(1);
 	for (const body of ['目标是书架', '还要能搜索']) await call(host, 'POST', `projects/${id}/commands`, { type: 'stream.post', payload: { body } });
 	await replies(2);
-	assert.deepEqual(heard(), ['对话 1 人类：项目目标：目标是书架', '对话 2 PMO：收到。', '对话 3 人类：还要能搜索'], '同一个目标不交给 PMO 两次，别的话照常转达');
+	assert.deepEqual(heard(), ['chat 1, human: Project goal: 目标是书架', 'chat 2, PMO: 收到。', 'chat 3, human: 还要能搜索'], '同一个目标不交给 PMO 两次，别的话照常转达');
 });
 
 test('人类在对话里发的图片和文件原样交给 PMO：开工前发的、重启后补回来的、隔了几句话再看，都在', { timeout: 30_000 }, async (t) => {
@@ -138,20 +138,20 @@ test('人类在对话里发的图片和文件原样交给 PMO：开工前发的�
 		await until(1, '回复“创建仓库”'); await say('按附件做', [file, image('b')]);
 		if (restart) { await until(2, '回复“创建仓库”'); await boot(); await until(3, '回复“创建仓库”'); }
 		await say('创建仓库'); await until(1, '收到。');
-		return { until, say, seen: () => { const { brief, attached } = all.findLast((row) => row.brief); return [/# 最近的对话\n([\s\S]*?)\n\n#/.exec(brief)[1].split('\n').filter((line) => /附|最后/.test(line)), attached]; } };
+		return { until, say, seen: () => { const { brief, attached } = all.findLast((row) => row.brief); return [/# The latest conversation\n([\s\S]*?)\n\n#/.exec(brief)[1].split('\n').filter((line) => /附|attached/.test(line)), attached]; } };
 	};
 	for (const restart of [false, true]) {
 		const { until, say, seen } = await open(restart ? '重启过的' : '普通的', restart); let [lines, attached] = seen();
-		assert.deepEqual(lines.slice(0, 2), ['对话 2 人类：按附件做', '（附：1 张图片，1 个文件（树种.csv））']); assert.match(lines[2] ?? '', /最后.*写进任务/); assert.deepEqual(attached, [file, image('b')]);
+		assert.deepEqual(lines.slice(0, 2), ['chat 2, human: 按附件做', '(attached: 1 image, 1 file (树种.csv))']); assert.match(lines[2] ?? '', /attached at the end of this message, .*into the task/); assert.deepEqual(attached, [file, image('b')]);
 		await say('', [image('c')]); await until(2, '收到。'); [lines, attached] = seen();
-		assert.deepEqual(lines.slice(-3, -1), ['对话 4 人类：附：1 张图片', '（附：1 张图片）']);
+		assert.deepEqual(lines.slice(-3, -1), ['chat 4, human: 附：1 张图片', '(attached: 1 image)']);
 		assert.deepEqual(attached, [file, image('b'), image('c')], '每次会话都是新的，看得到的对话，附件也要一起给');
 	}
 });
 
 const planner = (leaves) => async (s) => {
-	if (/人类确认了提案/.test(s.brief)) { await s.call('set_commands', { build: '无', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' }); await s.call('save_wbs', { goals: [{ id: 'G1', text: '加常量' }], confirm: 1, leaves: leaves.map(([id, deps]) => ({ id, goal: 'G1', title: `常量 ${id}`, detail: `写 src/${id}.mjs`, accept: '文件存在', deps })) }); return '开工了。'; }
-	if (/回应人类最新的发言/.test(s.brief) && !/目标 G1/.test(s.brief)) { await s.call('propose', { text: '加常量', goals: [{ id: 'G1', text: '加常量' }] }); return '请确认方案。'; }
+	if (/The human has confirmed proposal/.test(s.brief)) { await s.call('set_commands', { build: 'none', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' }); await s.call('save_wbs', { goals: [{ id: 'G1', text: '加常量' }], confirm: 1, leaves: leaves.map(([id, deps]) => ({ id, goal: 'G1', title: `常量 ${id}`, detail: `写 src/${id}.mjs`, accept: '文件存在', deps })) }); return '开工了。'; }
+	if (/Answer the latest message from the human/.test(s.brief) && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '加常量', goals: [{ id: 'G1', text: '加常量' }] }); return '请确认方案。'; }
 	return '没有缺口';
 };
 const maker = async (s, before = async () => {}) => { const id = /写 src\/(\w)\.mjs/.exec(s.brief)[1]; await before(id); s.put({ [`src/${id}.mjs`]: 'export {};\n' }); await s.call('check'); await s.call('finish', { approach: '新建文件', note: '好了' }); };
@@ -159,7 +159,7 @@ const maker = async (s, before = async () => {}) => { const id = /写 src\/(\w)\
 test('同一个工程师同时做两条任务，后开始的先做完：界面上他还在忙，点进去是还在跑的那一次', { timeout: 60_000 }, async (t) => {
 	let release; const hold = new Promise((resolve) => { release = resolve; }); t.after(release);      // 断言失败也要放开，不然进程退不出去
 	const d = await desk(t, { pmo: planner([['a', []], ['b', []], ['c', ['b']]]), qa: async (s) => { await s.call('verdict', { pass: true }); }, agent: (s) => maker(s, async (id) => { if (id === 'a') await hold; }) });
-	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('回复“确认”开始执行'), '提案'); await d.send('stream.post', { body: '确认' });
+	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('同意就回复“确认”'), '提案'); await d.send('stream.post', { body: '确认' });
 	const now = await d.until((view) => view.tasks.find((row) => row.title === '常量 c')?.status === 'done', 'c 做完'), all = now, open = await d.history(now.tasks.find((row) => row.title === '常量 a').assigneeId), of = (id) => d.all.find((row) => row.role === 'agent' && new RegExp(`src/${id}\\.mjs`).test(row.brief)), live = !of('a').disposed;
 	const owner = (id) => all.tasks.find((row) => row.title === `常量 ${id}`).assigneeId;
 	assert.equal(owner('a'), owner('c'), '样本要求 a 和 c 是同一个人做的'); assert.ok(of('c').disposed && live, '样本要求 a 还在跑');
@@ -171,7 +171,7 @@ test('同一个工程师同时做两条任务，后开始的先做完：界面�
 test('界面上写的常驻指令和偏好：每个角色的会话都带着；守则写在哪，对话里说一次', { timeout: 60_000 }, async (t) => {
 	const d = await desk(t, { pmo: planner([['a', []]]), qa: async (s) => { await s.call('verdict', { pass: true }); }, agent: (s) => maker(s) });
 	await d.send('memory.save', { id: 'lang', category: 'instruction', body: '回复一律用中文' }); await d.send('memory.save', { id: 'pace', category: 'preference', body: '先出能跑的版本' }); await d.send('memory.save', { id: 'wiki', category: 'reference', body: '旧接口说明在第 12 页' });
-	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('回复“确认”开始执行'), '提案'); await d.send('stream.post', { body: '确认' }); const now = await d.until(d.said('全部目标已完成，可以验收'), '交付');
-	for (const role of ['pmo', 'agent', 'qa']) { const { system } = d.all.find((row) => row.role === role); assert.match(system, /^# 团队守则[\s\S]*# 人类的常驻指令和偏好[\s\S]*- 回复一律用中文\n- 先出能跑的版本[\s\S]*# 你的角色/, role); assert.doesNotMatch(system, /旧接口说明/); }
+	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('同意就回复“确认”'), '提案'); await d.send('stream.post', { body: '确认' }); const now = await d.until(d.said('全部目标已完成，可以验收'), '交付');
+	for (const role of ['pmo', 'agent', 'qa']) { const { system } = d.all.find((row) => row.role === role); assert.match(system, /^# Team rules[\s\S]*# Standing instructions and preferences from the human[\s\S]*- 回复一律用中文\n- 先出能跑的版本[\s\S]*# Your role/, role); assert.doesNotMatch(system, /旧接口说明/); }
 	assert.equal(now.stream.filter((row) => /团队守则写好了/.test(row.body ?? '')).length, 1); assert.ok(existsSync(join(d.root, '.ai-team', 'TEAM.md')));
 });

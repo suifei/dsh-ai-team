@@ -7,7 +7,8 @@
  * 每次尝试都是新会话，开场内容长度固定，不会越滚越长。最佳成果在任务库里，重启后接着来。
  */
 import { isAbsolute, relative, resolve } from 'node:path';
-import { agentBrief, attemptsText, HANDOFF, HANDOFF_BY, replyBrief } from './prompts.js';
+import { count, msg, Problem, render } from './messages.js';
+import { agentBrief, attemptsOf, HANDOFF, replyBrief } from './prompts.js';
 import { out } from './repo.js';
 import { clip, compare, describe, lostTests } from './score.js';
 
@@ -34,16 +35,16 @@ export function sandbox(root, dir, { readOnly = false } = {}) {
 	const [top, here] = [slash(root), slash(dir)];
 	return (name, args) => {
 		const command = args?.command ?? args?.script, at = args?.workdir;
-		if (typeof at === 'string' && here !== top && slash(resolve(dir, at)).startsWith(top) && !slash(resolve(dir, at)).startsWith(here)) return `只能在当前任务目录里操作：${dir}`;
+		if (typeof at === 'string' && here !== top && slash(resolve(dir, at)).startsWith(top) && !slash(resolve(dir, at)).startsWith(here)) return `You can only work inside the directory of this task: ${dir}`;
 		if (typeof command === 'string') {
-			if (/(^|[\s;&|(`"'/\\])git(\.exe)?(?=\s|$|["'`;|&)])/.test(command)) return 'git 命令已禁用。提交、同步、合并都由程序完成，看改动用 diff 工具';
-			if (here !== top && slash(command).replaceAll(here, '').includes(top)) return `只能在当前任务目录里操作：${dir}`;
+			if (/(^|[\s;&|(`"'/\\])git(\.exe)?(?=\s|$|["'`;|&)])/.test(command)) return 'git commands are disabled. The program commits, syncs and merges. To see the changes, use the diff tool';
+			if (here !== top && slash(command).replaceAll(here, '').includes(top)) return `You can only work inside the directory of this task: ${dir}`;
 		}
 		const path = args?.file_path ?? args?.path;
 		if ((name === 'write' || name === 'edit') && typeof path === 'string') {
-			if (readOnly) return '这个角色不能修改文件';
+			if (readOnly) return 'You cannot modify files in this role';
 			const rel = relative(dir, resolve(dir, path));
-			if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return `只能修改当前任务目录里的文件：${dir}`;
+			if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return `You can only change files inside the directory of this task: ${dir}`;
 		}
 		return undefined;
 	};
@@ -75,7 +76,7 @@ async function code(kit, agent, id, signal) {
 	// 测试数以主分支为准，不能拿现场当基线：现场可能已经被删过测试。先读数再同步，主分支此刻前进也只会偏宽，不会误判
 	const base = { total: hub.get('main_tests') };
 	let conflicts = [];
-	await repo.commit(dir, `issue ${id}: 保存现场`);
+	await repo.commit(dir, `issue ${id}: save work in progress`);
 	if (issue.fresh) await repo.restart(dir, id);
 	else {
 		if (issue.best && issue.best !== await out(dir, 'rev-parse', 'HEAD')) {
@@ -96,11 +97,11 @@ async function code(kit, agent, id, signal) {
 	const stronger = (issue, why) => {
 		if (issue.tier + 1 >= agent.models.length) return false;
 		hub.track(id, { tier: issue.tier + 1 });
-		hub.say(id, '系统', `${why}，换用更强的模型 ${agent.models[issue.tier + 1].model}`);
+		hub.say(id, 'system', msg('stronger', { why, model: agent.models[issue.tier + 1].model }));
 		return true;
 	};
 	const stuck = (why) => {
-		hub.block(agent.name, id, `${why}\n最佳成果：${describe(best.score)}，已保留在任务分支上。\n尝试记录：\n${attemptsText(hub.attempts(id, epoch))}`);
+		hub.block(agent.name, id, msg('stuck', { why, score: describe(best.score), attempts: attemptsOf(hub.attempts(id, epoch)) }));
 		return 'blocked';
 	};
 
@@ -131,36 +132,38 @@ async function code(kit, agent, id, signal) {
 		/** 检查当前内容，有改善就保存。写明差在哪，ok 才能交付。 */
 		const look = async () => {
 			const extra = await outside();
-			if (extra.length > 0) return { ok: false, text: `没有运行。这些文件不在允许的范围里：${extra.join('、')}。确实要改就先用 declare 说明理由，否则改回去。` };
+			if (extra.length > 0) return { ok: false, text: `Not run. These files are outside the scope of the task: ${extra.join(', ')}. If they really have to change, call declare with the reason first. Otherwise change them back.` };
 			const { now, lost, verdict } = await measure();
 			if (verdict === 'better') keepBest(await repo.commit(dir, `issue ${id}: ${issue.title}`), now);
-			const head = { better: '有改善，已保存为最佳成果', same: '和最佳成果相比没有变化', worse: `比最佳成果差（最佳：${describe(best.score)}）。用 restore_best 退回，再换一个做法` }[verdict];
-			return { ok: now.pass && lost === 0, text: `${describe(now)}。${lost > 0 ? `测试少了 ${lost} 个，不能算改善。` : ''}${head}。${now.pass && lost === 0 ? '可以调用 finish 了。' : ''}${now.names.length > 0 ? `\n失败项：${now.names.slice(0, 20).join('、')}` : ''}${now.output ? `\n${clip(now.output, 4000)}` : ''}${now.extra ? `\n检查命令还生成或改动了 ${now.extra} 个文件，没有保存：${now.made.join('、')}${now.extra > now.made.length ? ' 等' : ''}。任务确实要交这些内容的，自己运行命令生成后再 check；不需要的不用管。` : ''}` };
+			const passed = now.pass && lost === 0, head = { better: 'Better than before, saved as the best result.', same: 'No change compared with the best result.', worse: `Worse than the best result (${render(describe(best.score))}). Go back with restore_best and try a different approach.` }[verdict];
+			return { ok: passed, text: [`Result: ${render(describe(now))}. ${lost > 0 ? `${count(lost, 'test is', 'tests are')} missing compared with the main branch, so this does not count as better. ` : ''}${head}${passed ? ' You can call finish now.' : ''}`,
+				now.names.length > 0 ? `Failing: ${now.names.slice(0, 20).join(', ')}` : '', now.output ? clip(now.output, 4000) : '',
+				now.extra ? `Also created or changed by the commands, and not saved: ${now.made.join(', ')}${now.extra > now.made.length ? ` and ${now.extra - now.made.length} more` : ''}. If the task has to deliver any of this, run the command yourself and then call check again. Otherwise ignore it.` : ''].filter(Boolean).join('\n') };
 		};
 		const mineOnly = async (...args) => repo.diff(dir, '--cached', ...args, await out(dir, 'merge-base', repo.main, 'HEAD'));       // 和分叉点比。和最新主分支比，别人刚合进去的会显示成被删掉
 		const tools = [
-			{ name: 'check', description: '由程序运行构建、测试和验收命令，和最佳成果比较。有改善会自动保存。', parameters: params({}), run: async () => (await look()).text },
-			{ name: 'restore_best', description: '放弃当前改动，回到最佳成果。', parameters: params({}), run: async () => { await repo.commit(dir, `issue ${id}: 退回前的内容`); await repo.reset(dir, best.sha); return `已回到最佳成果：${describe(best.score)}`; } },
-			{ name: 'diff', description: '看这条任务相对主分支的全部改动。', parameters: params({}), run: async () => {
+			{ name: 'check', description: 'Run the build, the tests and the acceptance commands, and compare the result with the best one so far. An improvement is saved automatically.', parameters: params({}), run: async () => (await look()).text },
+			{ name: 'restore_best', description: 'Drop the current changes and go back to the best result.', parameters: params({}), run: async () => { await repo.commit(dir, `issue ${id}: content before going back`); await repo.reset(dir, best.sha); return `Back at the best result: ${render(describe(best.score))}`; } },
+			{ name: 'diff', description: 'Show everything this task has changed compared with the main branch.', parameters: params({}), run: async () => {
 				await repo.changed(dir, from);
-				return await mineOnly() || '没有改动';             // 太长由宿主存成文件。这里先截一刀，中间那段就哪儿都找不到了
+				return await mineOnly() || 'No changes';           // 太长由宿主存成文件。这里先截一刀，中间那段就哪儿都找不到了
 			} },
-			{ name: 'main_log', description: '看主分支最近的提交。', parameters: params({}), run: () => repo.log() },
-			{ name: 'declare', description: '声明例外并写明理由，QA 会审查。what=path：要改范围外的文件，target 写文件或目录；what=tests：任务确实要求删测试，target 写哪些测试。', parameters: params({ what: { type: 'string', enum: ['path', 'tests'] }, target: text('文件、目录或测试'), reason: text('为什么必须这样') }), run: (args) => { hub.declare(agent.name, id, args); return '已记录'; } },
-			{ name: 'finish', final: true, description: '交付这条任务。程序当场检查，全部通过才提交给 QA；没有通过会退回，并写明还差什么。', parameters: params({ approach: text('用了什么做法，一两句话'), note: text('改动说明和自测结果；返工时逐条回复上一轮的问题') }), run: async (args) => {
+			{ name: 'main_log', description: 'Show the latest commits on the main branch.', parameters: params({}), run: () => repo.log() },
+			{ name: 'declare', description: 'Declare an exception and give the reason. QA will review it. what=path: a file outside the scope has to change; put the file or directory in target. what=tests: the task really requires tests to be deleted; say in target which ones.', parameters: params({ what: { type: 'string', enum: ['path', 'tests'] }, target: text('File, directory or tests'), reason: text('Why it has to be this way') }), run: (args) => { hub.declare(agent.name, id, args); return 'Recorded'; } },
+			{ name: 'finish', final: true, description: 'Hand in this task. The program checks it on the spot and passes it on to QA only if everything passes. Otherwise it comes back to you together with what is still wrong.', parameters: params({ approach: text('The approach you took, in one or two sentences'), note: text('What you changed and what your own checks showed. After a rejection, answer each problem of the last round') }), run: async (args) => {
 				// 不合格要当场说清楚。只回“收到”，工程师以为交了，换个会话又从头再来，永远停不下来
 				const { ok, text: found } = await look();
-				if (ok && await mineOnly('--name-only')) { Object.assign(said, args, { finished: true, returned: '' }); return { text: '收到', end: 'done' }; }
-				Object.assign(said, { approach: args.approach, returned: ok ? '没有改动就交付，被退回' : '交付时检查没有通过，被退回' });
-				return ok ? '不能交付：这条任务没有任何改动。主分支上已经做好的，用 already_solved 写明是哪个提交；不需要改文件的，用 give_up 写明原因。'
-					: `不能交付，还没有全部通过。${found}\n能修就接着修。确认做不到的，比如要求自相矛盾，用 give_up 写明原因和依据。`;
+				if (ok && await mineOnly('--name-only')) { Object.assign(said, args, { finished: true, returned: null }); return { text: 'Received', end: 'done' }; }
+				Object.assign(said, { approach: args.approach, returned: msg(ok ? 'returned_empty' : 'returned_failing') });
+				return ok ? 'This cannot be handed in: the task has not changed anything. If it is already done on the main branch, use already_solved and name the commit. If no file has to change, use give_up and say why.'
+					: `This cannot be handed in yet, because not everything passes. ${found}\nIf you can fix it, go on. If it really cannot be done, for example because the requirements contradict each other, use give_up with the reason and what shows it.`;
 			} },
-			{ name: 'already_solved', final: true, description: '同步主分支后发现别的提交已经解决了这条任务。', parameters: params({ commit: text('主分支上的提交号'), note: text('为什么说已经解决') }), run: async (args) => {
+			{ name: 'already_solved', final: true, description: 'Another commit on the main branch already solves this task.', parameters: params({ commit: text('The commit on the main branch'), note: text('Why that solves it') }), run: async (args) => {
 				const sha = await repo.head(args.commit).catch(() => null);
-				if (!sha || !await repo.contains(sha)) return '主分支上没有这个提交，请用 main_log 核对';
-				Object.assign(said, { solved: sha, note: args.note }); return { text: '收到', end: 'done' };
+				if (!sha || !await repo.contains(sha)) return 'There is no such commit on the main branch. Check with main_log.';
+				Object.assign(said, { solved: sha, note: args.note }); return { text: 'Received', end: 'done' };
 			} },
-			{ name: 'give_up', final: true, description: '做不下去。必须写明原因和还缺什么。', parameters: params({ kind: { type: 'string', enum: ['missing', 'hard'], description: 'missing：缺资料、缺权限、要求矛盾，交给 PMO；hard：条件都有，但自己解决不了，换更强的模型接手' }, reason: text('原因，以及需要什么才能继续') }), run: (args) => { if (!args.reason?.trim()) return '必须写原因'; said.gaveUp = args.reason; said.hard = args.kind === 'hard'; return { text: '收到', end: 'done' }; } },
+			{ name: 'give_up', final: true, description: 'You cannot go on. Say why and what is missing.', parameters: params({ kind: { type: 'string', enum: ['missing', 'hard'], description: 'missing: information or access is missing, or the requirements contradict each other; this goes to the PMO. hard: everything is there, but you cannot solve it; a stronger model takes over' }, reason: text('Why, and what it would take to go on') }), run: (args) => { if (!args.reason?.trim()) return 'reason is missing'; said.gaveUp = args.reason; said.hard = args.kind === 'hard'; return { text: 'Received', end: 'done' }; } },
 		];
 		const session = await kit.session({
 			role: 'agent', member: agent.name, kind: 'code', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: FILE_TOOLS, guard: sandbox(repo.root, dir), tools,
@@ -168,12 +171,12 @@ async function code(kit, agent, id, signal) {
 			brief: agentBrief({ hub, issue, best, files: await repo.touched(from), attempts: tried, mode, conflicts: repo.markers(dir, conflicts), save: repo.save }),
 			signal, handoff: HANDOFF,
 		});
-		if (session.handoff) hub.say(id, HANDOFF_BY, session.handoff, agent.name);
+		if (session.handoff) hub.say(id, 'handoff', session.handoff, agent.name);
 
 		// ---- 收场：先保住现场，再由程序判定
-		if (session.ended === 'down') { await repo.commit(dir, `issue ${id}: 保存现场`); return 'down'; }
-		if (signal.aborted || !mine(hub, agent, id, epoch)) { await repo.commit(dir, `issue ${id}: 保存现场`); return 'stale'; }
-		if (said.solved) { hub.submit(agent.name, id, { mode: 'solved', head: said.solved, note: said.note || `已被 ${said.solved.slice(0, 10)} 解决`, epoch }); return 'submitted'; }
+		if (session.ended === 'down') { await repo.commit(dir, `issue ${id}: save work in progress`); return 'down'; }
+		if (signal.aborted || !mine(hub, agent, id, epoch)) { await repo.commit(dir, `issue ${id}: save work in progress`); return 'stale'; }
+		if (said.solved) { hub.submit(agent.name, id, { mode: 'solved', head: said.solved, note: said.note || msg('solved_by', { sha: said.solved.slice(0, 10) }), epoch }); return 'submitted'; }
 
 		const extra = await outside();
 		if (extra.length > 0) await repo.restore(dir, from, extra);
@@ -182,33 +185,33 @@ async function code(kit, agent, id, signal) {
 		const cut = session.ended === 'steps' || session.ended === 'error';       // 没做完就断了，不等于做法不对
 		const approach = said.approach || clip(session.text, 300) || null;
 		const sha = await repo.commit(dir, `issue ${id}: ${issue.title}`);
-		const remark = [extra.length > 0 ? `范围外的改动已还原：${extra.join('、')}` : '', lost > 0 ? `测试少了 ${lost} 个` : '', session.ended === 'error' ? `会话出错：${clip(session.error, 200)}` : '',
-			session.ended === 'steps' ? '会话到了模型自己的上限，没做完就结束了' : '', said.gaveUp ? '工程师说做不下去' : '', said.returned ?? '', session.handoff ? '留下了交接笔记' : '', sha === from ? '没有留下任何改动' : ''].filter(Boolean).join('；');
-		const log = (value, sha, after = now, more = '') => said.gaveUp && !said.hard ? null : hub.recordAttempt(       // 缺资料不是做得不好，不算一次尝试
-			{ issue: id, epoch, tier: issue.tier, model: model?.model, approach, verdict: value, before, after, sha, note: [more, remark].filter(Boolean).join('；') });
+		const remark = [extra.length > 0 && msg('reverted_outside', { files: extra.length > 10 ? [...extra.slice(0, 10), '…'] : extra }), lost > 0 && msg('tests_lost', { n: lost }), session.ended === 'error' && msg('session_error', { why: clip(session.error, 200) }),
+			session.ended === 'steps' && msg('session_limit'), said.gaveUp && msg('engineer_gave_up'), said.returned, session.handoff && msg('left_note'), sha === from && msg('left_nothing')];
+		const log = (value, sha, after = now, more = null) => said.gaveUp && !said.hard ? null : hub.recordAttempt(       // 缺资料不是做得不好，不算一次尝试
+			{ issue: id, epoch, tier: issue.tier, model: model?.model, approach, verdict: value, before, after, sha, note: [more, ...remark].filter(Boolean) });
 		await repo.keep(id, `${epoch}-${tried.length + 1}`, sha);
 
 		const done = !said.gaveUp && now.pass && lost === 0 && (!cut || !started.pass);              // 检查本来就全过时，没做完的不能当成做完
 		if (done && (await repo.touched(sha)).length > 0) {
 			keepBest(sha, now);
 			log('solved', sha);
-			hub.submit(agent.name, id, { mode: 'code', head: sha, note: said.note || approach || '已完成', epoch });
+			hub.submit(agent.name, id, { mode: 'code', head: sha, note: said.note || approach || msg('done'), epoch });
 			return 'submitted';
 		}
 		const improved = compare(best.score, before) === 'better';                   // 途中保存过更好的成果，也算有改善
 		if (verdict === 'worse') {
 			await repo.reset(dir, best.sha);
-			if (improved) log('better', best.sha, best.score, `最后的改动变差（${describe(now)}），已退回途中保存的最佳成果`);
+			if (improved) log('better', best.sha, best.score, msg('last_worse', { score: describe(now) }));
 			else log('worse', sha);
 		} else if (verdict === 'better' || improved) { keepBest(sha, now); log('better', sha); }
 		else { if (cut) keepBest(sha, now); log('same', sha); }
 		if (said.gaveUp) {
-			if (said.hard && stronger(issue, `没能解决：${said.gaveUp}`)) { await repo.reset(dir, best.sha); continue; }
+			if (said.hard && stronger(issue, msg('unsolved', { why: said.gaveUp }))) { await repo.reset(dir, best.sha); continue; }
 			return stuck(said.gaveUp);
 		}
 		// 会话本身出了问题，不是做得不好。交给调度歇一会儿再试，连续几次就转 PMO；马上重来会空转
 		if (session.ended === 'error') throw new Error(session.error);
-		if (session.ended === 'done' && !said.finished && sha === from) throw new Error(`会话没有改动任何文件，也没有说明原因就结束了${said.returned ? `（${said.returned}）` : ''}`);
+		if (session.ended === 'done' && !said.finished && sha === from) throw new Problem(msg('nothing_done', { returned: said.returned ?? null }));
 		kit.steady(`issue:${id}`);
 	}
 }
@@ -225,17 +228,17 @@ async function answer(kit, agent, id, signal) {
 			role: 'agent', member: agent.name, kind: 'reply', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: [...READ_TOOLS, 'web_search', 'web_fetch'], guard: sandbox(repo.root, dir, { readOnly: true }),
 			since: hub.live, brief: replyBrief({ hub, issue, save: repo.save }), signal, handoff: HANDOFF,
 			tools: [
-				{ name: 'answer', final: true, description: '交回这条任务的答复。', parameters: params({ text: text('完整答复') }), run: (args) => { if (!args.text?.trim()) return '答复不能为空'; said.text = args.text; return { text: '收到', end: 'done' }; } },
-				{ name: 'give_up', final: true, description: '做不下去，写明原因和还缺什么。', parameters: params({ reason: text('原因') }), run: (args) => { if (!args.reason?.trim()) return '必须写原因'; said.gaveUp = args.reason; return { text: '收到', end: 'done' }; } },
+				{ name: 'answer', final: true, description: 'Hand in the answer to this task.', parameters: params({ text: text('The complete answer') }), run: (args) => { if (!args.text?.trim()) return 'text is missing'; said.text = args.text; return { text: 'Received', end: 'done' }; } },
+				{ name: 'give_up', final: true, description: 'You cannot go on. Say why and what is missing.', parameters: params({ reason: text('Why, and what it would take to go on') }), run: (args) => { if (!args.reason?.trim()) return 'reason is missing'; said.gaveUp = args.reason; return { text: 'Received', end: 'done' }; } },
 			],
 		}));
-		if (session.handoff) hub.say(id, HANDOFF_BY, session.handoff, agent.name);
+		if (session.handoff) hub.say(id, 'handoff', session.handoff, agent.name);
 		if (session.ended === 'down') return 'down';
 		if (signal.aborted || !mine(hub, agent, id, epoch)) return 'stale';
 		if (said.gaveUp) { hub.block(agent.name, id, said.gaveUp); return 'blocked'; }
-		if (said.text) { hub.submit(agent.name, id, { mode: 'reply', head: said.text, note: '已答复', epoch }); return 'submitted'; }
-		hub.recordAttempt({ issue: id, epoch, tier: issue.tier, model: model?.model, approach: clip(session.text, 300), verdict: 'same', note: '没有交回答复' });
-		if (session.ended !== 'steps') throw new Error(session.error ?? '会话没有交回答复就结束了');
+		if (said.text) { hub.submit(agent.name, id, { mode: 'reply', head: said.text, epoch }); return 'submitted'; }
+		hub.recordAttempt({ issue: id, epoch, tier: issue.tier, model: model?.model, approach: clip(session.text, 300), verdict: 'same', note: [msg('no_answer')] });
+		if (session.ended !== 'steps') throw session.error ? new Error(session.error) : new Problem(msg('nothing_answered'));
 		kit.steady(`issue:${id}`);
 	}
 }

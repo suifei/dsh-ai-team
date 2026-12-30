@@ -5,24 +5,25 @@
  * 这里只有同步的数据库操作，没有模型调用，没有 git。每个写操作是一个事务，断电后要么全有要么全无。
  */
 import { DatabaseSync } from 'node:sqlite';
+import { languageFor, msg, Problem, render } from './messages.js';
 import { inScope } from './repo.js';
+import { reference } from './words.js';
 
 /** 接口拒绝。调用方必须处理，不能忽略。 */
 export class Refused extends Error {}
 const refuse = (message) => { throw new Refused(message); };
 
-/** issues 的 stall、tries 两列原来给次数限制计数，限制取消后不再写。列留着，老项目不用迁移。 */
 const SCHEMA = `
 create table if not exists goals(id text primary key, text text not null, state text not null default 'open', extra integer not null default 0);
 create table if not exists wbs(id text primary key, goal text not null, title text not null, detail text not null, accept text not null, checks text not null,
 	kind text not null, deps text not null, prio integer not null, setup integer not null, scope text not null, state text not null default 'planned', seq integer not null);
 create table if not exists issues(id integer primary key autoincrement, leaf text not null, title text not null, detail text not null, accept text not null, checks text not null,
 	kind text not null, scope text not null, status text not null default 'open', result text, owner text, lease integer, round integer not null default 0,
-	mode text, head text, reviewer text, review_at integer, tries integer not null default 0, fresh integer not null default 0, reopened integer not null default 0,
-	declared text not null default '[]', epoch integer not null default 0, tier integer not null default 0, stall integer not null default 0,
-	best text, best_score text, base_score text, created_at integer not null, updated_at integer not null, closed_at integer);
+	mode text, head text, reviewer text, review_at integer, fresh integer not null default 0, reopened integer not null default 0,
+	declared text not null default '[]', epoch integer not null default 0, tier integer not null default 0,
+	best text, best_score text, base_score text, created_at integer not null, updated_at integer not null, closed_at integer, agreed integer, unjudged integer not null default 0);
 create index if not exists issues_status on issues(status);
-create table if not exists comments(id integer primary key, issue integer not null, who text not null, member text, body text not null, round integer not null, at integer not null);
+create table if not exists comments(id integer primary key, issue integer not null, role text not null, member text, body text not null, say text, round integer not null, at integer not null);
 create index if not exists comments_issue on comments(issue);
 create table if not exists events(id integer primary key, type text not null, issue integer not null, state text not null default 'new');
 create table if not exists agents(name text primary key, seen integer not null);
@@ -30,25 +31,52 @@ create table if not exists proposals(id integer primary key, text text not null,
 create table if not exists attempts(id integer primary key, issue integer not null, epoch integer not null, n integer not null, tier integer not null, model text, approach text,
 	verdict text not null, before text, after text, sha text, note text, at integer not null);
 create table if not exists runs(id integer primary key, issue integer, epoch integer not null default 0, role text not null, member text not null, model text, kind text not null, steps integer not null,
-	input integer not null, output integer not null, cached integer not null default 0, ms integer not null, outcome text not null, at integer not null);
+	input integer not null, output integer not null, cached integer not null default 0, ms integer not null, outcome text not null, at integer not null, ref text, text text);
 create table if not exists notices(id integer primary key, kind text not null, text text not null, issue integer, sent integer not null default 0, at integer not null);
 create table if not exists chat(id integer primary key, who text not null, text text not null, state text not null, at integer not null, files text);
-create table if not exists consensus(id integer primary key, kind text not null, text text not null, why text not null, applies text not null default '[]', by text not null, said integer,
+create table if not exists agreements(id integer primary key, kind text not null, text text not null, why text not null, applies text not null default '[]', by text not null, said integer,
 	issue integer, run integer, replaces integer, state text not null, live integer, at integer not null);
 create table if not exists kv(k text primary key, v text not null);`;
 
-/** 建库以后才加的列，老项目打开时补上。 */
-const ADDED = [['runs', 'cached', 'integer not null default 0'], ['chat', 'files', 'text'], ['runs', 'ref', 'text'], ['runs', 'text', 'text'], ['issues', 'agreed', 'integer'], ['issues', 'unjudged', 'integer not null default 0']];
+/**
+ * 老版本建的库，打开时改成现在的样子。每一步是一个事务：写到一半断电，整步退回，下次重来。
+ * 第 0 步之前的库没有编号，列也可能不全，先补齐。第 1 步：谁说的、共识的种类、暂停的原因，原来存的是中文，改成固定的代号；给次数限制计数的两列早就不用了，去掉。
+ */
+const OLD_COLUMNS = [['runs', 'cached', 'integer not null default 0'], ['chat', 'files', 'text'], ['runs', 'ref', 'text'], ['runs', 'text', 'text'], ['issues', 'agreed', 'integer'], ['issues', 'unjudged', 'integer not null default 0']];
+const OLD_AGREEMENTS = 'kind text not null, text text not null, why text not null, applies text not null default \'[]\', by text not null, said integer, issue integer, run integer, replaces integer, state text not null, live integer, at integer not null';
+const STEPS = [(db) => {
+	const columns = (table) => db.prepare(`pragma table_info(${table})`).all().map((row) => row.name);
+	for (const [table, column, type] of OLD_COLUMNS) if (!columns(table).includes(column)) db.exec(`alter table ${table} add column ${column} ${type}`);
+	for (const column of ['tries', 'stall']) if (columns('issues').includes(column)) db.exec(`alter table issues drop column ${column}`);
+	db.exec(`create table if not exists consensus(id integer primary key, ${OLD_AGREEMENTS});
+		alter table comments rename to comments_old; drop index if exists comments_issue;`);
+	db.exec(SCHEMA);
+	db.exec(`insert into comments(id,issue,role,member,body,round,at) select id, issue, case who when '系统' then 'system' when 'PMO' then 'pmo' when 'QA' then 'qa' when '交接' then 'handoff' else 'agent' end,
+			coalesce(member, case when who in ('系统','PMO','QA','交接') then null else who end), body, round, at from comments_old;
+		drop table comments_old;
+		update chat set who = case who when '人类' then 'human' when 'PMO' then 'pmo' when '团队' then 'team' when '系统' then 'system' else who end;
+		insert into agreements(id,kind,text,why,applies,by,said,issue,run,replaces,state,live,at) select id, case kind when '需求' then 'requirement' when '设计' then 'design' when '约定' then 'convention' when '事实' then 'fact' when '取消' then 'cancel' else kind end,
+			text, why, applies, case when said is not null then 'human' when issue is null then 'pmo' else by end, said, issue, run, replaces, state, live, at from consensus;
+		drop table consensus;
+		update attempts set note = json_array(note) where note is not null;
+		insert or replace into kv select 'halted', 'true' from kv where k = 'paused' and v = '"人类叫停"';
+		insert or replace into kv select 'revising', 'true' from kv where k = 'paused' and v = '"目标调整"';
+		delete from kv where k = 'paused';`);
+}];
 
-const JSON_COLUMNS = new Set(['applies', 'files', 'checks', 'deps', 'scope', 'declared', 'best_score', 'base_score', 'before', 'after', 'goals']);
+const JSON_COLUMNS = new Set(['applies', 'files', 'checks', 'deps', 'scope', 'declared', 'best_score', 'base_score', 'before', 'after', 'goals', 'say', 'note']);
 /** 共识的种类，最后一种只用来取消旧的，不带新内容。 */
-export const CANCEL = '取消', KINDS = ['需求', '设计', '约定', '事实'];
-/** 分量：有人类原话的 > PMO 记的 > 工程师在任务里提的。不看名字，成员叫什么都行。 */
-const rankOf = ({ said, issue }) => said !== null ? 3 : issue === null ? 2 : 1;
+export const CANCEL = 'cancel', KINDS = ['requirement', 'design', 'convention', 'fact'];
+/** 留言是谁说的。工程师写名字，其余写角色。 */
+const ROLES = { pmo: 'PMO', qa: 'QA', system: 'Program', handoff: 'Handoff' };
+/** 分量：有人类原话的 > PMO 记的 > 工程师在任务里提的。 */
+const rankOf = (row) => ({ human: 3, pmo: 2, agent: 1 })[authorOf(row)];
 /** 说的是不是同一件事。 */
 const alike = (a, b) => a.kind === CANCEL ? b.kind === CANCEL && a.replaces === b.replaces : a.text === b.text && JSON.stringify(a.applies) === JSON.stringify(b.applies);
 /** 一条共识要大家做什么，一句话。 */
-export const ruleOf = (row) => row.kind === CANCEL ? `取消共识 ${row.replaces}` : row.text;
+export const ruleOf = (row, language) => row.kind === CANCEL ? render(msg('cancelling', { id: row.replaces }), language) : row.text;
+/** 谁定的：human、pmo、agent。看的是凭什么定的，不看名字，成员叫什么都行。 */
+export const authorOf = ({ said, issue }) => said !== null ? 'human' : issue === null ? 'pmo' : 'agent';
 const BUSY = "('claimed','changes_requested')";
 const LEAF_EDITABLE = new Set(['title', 'detail', 'accept', 'checks', 'kind', 'deps', 'prio', 'scope', 'goal', 'setup']);
 const ISSUE_EDITABLE = new Set(['title', 'detail', 'accept', 'checks', 'scope']);
@@ -62,7 +90,7 @@ const unpack = (row) => {
 const textOf = (value) => typeof value === 'string' ? value.trim() : '';
 const listOf = (value, what) => {
 	if (value === undefined || value === null) return [];
-	if (!Array.isArray(value) || value.some((item) => textOf(item) === '')) refuse(`${what}必须是文字列表`);
+	if (!Array.isArray(value) || value.some((item) => textOf(item) === '')) refuse(`${what} must be a list of texts`);
 	return value.map(textOf);
 };
 
@@ -76,9 +104,19 @@ export class Hub {
 		this.now = now;
 		this.#db = new DatabaseSync(file, { timeout: 30_000 });
 		this.#db.exec('pragma journal_mode=wal; pragma synchronous=full;');
-		this.#db.exec(SCHEMA);
-		for (const [table, column, type] of ADDED) if (!this.#db.prepare(`pragma table_info(${table})`).all().some((row) => row.name === column)) this.#db.exec(`alter table ${table} add column ${column} ${type}`);
+		this.#upgrade(file);
 		this.onChange = () => {};
+	}
+	#upgrade(file) {
+		const db = this.#db, old = db.prepare("select count(*) n from sqlite_master where name='goals'").get().n > 0;
+		let at = old ? db.prepare('pragma user_version').get().user_version : STEPS.length;
+		if (at > STEPS.length) { db.close(); throw new Problem(msg('newer_data', { file })); }
+		if (!old) db.exec(SCHEMA);
+		for (; at < STEPS.length || !old; at += 1) {
+			db.exec('begin immediate');
+			try { if (old) STEPS[at](db); db.exec(`pragma user_version=${Math.min(at + 1, STEPS.length)}; commit`); } catch (error) { db.exec('rollback'); db.close(); throw error; }
+			if (!old) break;
+		}
 	}
 	close() { this.#cache.clear(); this.#db.close(); }
 
@@ -104,33 +142,36 @@ export class Hub {
 	get(key) { const row = this.#statement('select v from kv where k=?').get(key); return row ? JSON.parse(row.v) : null; }
 	set(key, value) { this.#run('insert or replace into kv values(?,?)', key, JSON.stringify(value)); }
 	issue(id) { return this.one('select * from issues where id=?', id); }
-	need(id) { return this.issue(id) ?? refuse(`没有任务 #${id}`); }
+	need(id) { return this.issue(id) ?? refuse(`There is no task #${id}`); }
 	leaf(id) { return this.one('select * from wbs where id=?', id); }
 	issueOf(leaf) { return this.one('select * from issues where leaf=? order by id desc limit 1', leaf); }
-	talk(id) { return this.all('select id,who,member,body,round,at from comments where issue=? order by id', id); }
+	/** 任务里的留言。程序写的那些，用要看的人的语言写出来；不指定就是给模型看的英文。 */
+	talk(id, language = 'en') { return this.all('select * from comments where issue=? order by id', id).map(({ say, ...row }) => ({ ...row, who: ROLES[row.role] ?? row.member, body: say ? render(say, language) : row.body })); }
 	attempts(id, epoch) { return this.all('select * from attempts where issue=? and epoch=? order by id', id, epoch); }
-	get paused() { return this.get('paused'); }
+	/** 为什么停着：human 人类叫停了，goal 目标正在修订。两件事各记各的，可以同时有；人类叫停的优先，只有人类能解除。 */
+	get paused() { return this.get('halted') ? 'human' : this.get('revising') ? 'goal' : null; }
 	get commands() { return this.get('commands'); }
 
 	#update(id, fields) {
 		const keys = Object.keys(fields);
 		this.#run(`update issues set ${keys.map((key) => `${key}=?`).join(',')},updated_at=? where id=?`, ...keys.map((key) => pack(key, fields[key])), this.now(), id);
 	}
-	/** who 是角色或工程师的名字；member 记下具体是谁说的，给界面用。 */
-	say(id, who, body, member = null) { this.#run('insert into comments(issue,who,member,body,round,at) values(?,?,?,?,?,?)', id, who, member, body, this.issue(id)?.round ?? 0, this.now()); }
+	/** role：agent、qa、pmo、system（程序）、handoff（交接笔记）。member 是具体的人。what 是人和模型写的文字，或者程序的一句话（messages.js）。 */
+	say(id, role, what, member = null) { this.#run('insert into comments(issue,role,member,body,say,round,at) values(?,?,?,?,?,?,?)', id, role, member, render(what), typeof what === 'string' ? null : JSON.stringify(what), this.issue(id)?.round ?? 0, this.now()); }
 	#emit(type, id) { this.#run('insert into events(type,issue) values(?,?)', type, id); }
-	/** 需要让人类看到的话。由外层转发到对话里。 */
-	notice(kind, text, issue = null) { this.#run('insert into notices(kind,text,issue,at) values(?,?,?,?)', kind, text, issue, this.now()); this.onChange(); }
-	takeNotices() {
-		if (this.count('select count(*) n from notices where sent=0') === 0) return [];            // 没有就不开事务，否则“变化→取消息→变化”会空转
-		return this.tx(() => { const rows = this.all('select * from notices where sent=0 order by id'); this.#run('update notices set sent=1 where sent=0'); return rows; });
-	}
+	/** 和人类说话用哪种语言：看人类最近说的话。还没说过话的，用宿主给的；都不知道就用英文。 */
+	get language() { return languageFor(this.all("select text from chat where who='human' order by id desc limit 20").map((row) => row.text), this.get('language')); }
+	#notice(kind, what, issue) { this.#run('insert into notices(kind,text,issue,at) values(?,?,?,?)', kind, render(what, this.language), issue, this.now()); }
+	/** 需要让人类看到的话。由外层一条一条转发到对话里，交到了才划掉（told）。 */
+	notice(kind, what, issue = null) { this.#notice(kind, what, issue); this.onChange(); }
+	untold() { return this.one('select * from notices where sent=0 order by id limit 1'); }
+	told(id) { this.#run('update notices set sent=1 where id=?', id); }
 
 	// ---------------------------------------------------------------- PMO：项目命令
 	/** 只登记。试跑由 verifyCommands 完成，结果用 commandsVerified 写回。 */
 	setCommands({ build, test, integration }) {
 		const commands = { build: textOf(build), test: textOf(test), integration: textOf(integration) };
-		if (!commands.build || !commands.test || !commands.integration) refuse('构建、测试、集成测试三条缺一不可，没有的步骤写“无”');
+		if (!commands.build || !commands.test || !commands.integration) refuse('Give all three commands: build, test and integration. Write “none” for a step the project does not have');
 		this.tx(() => { this.set('commands', commands); this.set('commands_ok', null); });
 	}
 	commandsVerified(ok, detail = '') { this.tx(() => { this.set('commands_ok', ok); this.set('commands_detail', detail); }); this.publish(); }
@@ -138,9 +179,9 @@ export class Hub {
 	// ---------------------------------------------------------------- PMO：提案和确认
 	/** 目标只能由人类拍板：PMO 先提案，人类确认的是提案里的原文。 */
 	propose(text, goals = []) {
-		if (!textOf(text)) refuse('提案内容不能为空');
+		if (!textOf(text)) refuse('The proposal is empty');
 		const rows = goals.map((goal) => ({ id: textOf(goal.id), text: textOf(goal.text) }));
-		if (rows.some((goal) => !goal.id || !goal.text)) refuse('每个目标都要有编号和内容');
+		if (rows.some((goal) => !goal.id || !goal.text)) refuse('Every goal needs an id and a text');
 		return this.tx(() => {
 			this.#run("update proposals set state='superseded' where state='pending'");
 			return Number(this.#run('insert into proposals(text,goals,at) values(?,?,?)', textOf(text), JSON.stringify(rows), this.now()).lastInsertRowid);
@@ -151,7 +192,7 @@ export class Hub {
 	confirm(id) {
 		return this.tx(() => {
 			const row = this.one('select * from proposals where id=?', id);
-			if (row?.state !== 'pending') refuse(row ? `提案 #${id} 已失效` : `没有提案 #${id}`);
+			if (row?.state !== 'pending') refuse(row ? `Proposal #${id} is no longer waiting for an answer` : `There is no proposal #${id}`);
 			this.#run("update proposals set state='confirmed' where id=?", id);
 			return row;
 		});
@@ -164,18 +205,18 @@ export class Hub {
 	 * 分量：人类 > PMO > 工程师。只增不改：旧的被取代或取消，原文、原因和是谁定的都留着，来龙去脉查得到。
 	 * state：draft 工程师在任务里提的，等审查；active 生效；replaced 被取代；void 没有生效过就作废。
 	 */
-	agreed(id) { return this.one('select * from consensus where id=?', id); }
+	agreed(id) { return this.one('select * from agreements where id=?', id); }
 	/** 现在有效的。给了任务，就只要和它有关的：全项目的、它所属目标的、专门写给它的。 */
-	consensus(issue = null) { return this.all("select * from consensus where state='active' and kind<>? order by id", CANCEL).filter((row) => !issue || this.#concerns(row, issue)); }
+	agreements(issue = null) { return this.all("select * from agreements where state='active' and kind<>? order by id", CANCEL).filter((row) => !issue || this.#concerns(row, issue)); }
 	/** 工程师在这条任务里提的，随代码一起审，任务完成才对全队生效。 */
-	drafts(id) { return this.all("select * from consensus where issue=? and state='draft' order by id", id); }
+	drafts(id) { return this.all("select * from agreements where issue=? and state='draft' order by id", id); }
 	/** 生效到第几条了。编号按提出的先后排，工程师先提的可能后生效，所以判断新旧只能看生效的先后（live）。 */
-	get live() { return this.count('select coalesce(max(live),0) n from consensus'); }
+	get live() { return this.count('select coalesce(max(live),0) n from agreements'); }
 	/** since 之后才有的、和这条任务有关的变化。范围变窄或者取消时，原来受它约束的任务也要知道。 */
 	changes(issue, since) {
 		if (since == null) return [];
 		const aimed = new Set(this.drafts(issue.id).map((row) => row.replaces));
-		return this.all("select * from consensus where live>? and state='active' order by live", since).filter((row) => this.#affects(row, issue) || this.ancestors(row).some((old) => aimed.has(old.id)));
+		return this.all("select * from agreements where live>? and state='active' order by live", since).filter((row) => this.#affects(row, issue) || this.ancestors(row).some((old) => aimed.has(old.id)));
 	}
 	#concerns(row, issue) { return row.applies.length === 0 || row.applies.includes(issue.leaf) || row.applies.includes(this.leaf(issue.leaf)?.goal); }
 	#affects(row, issue) { return [row, ...this.ancestors(row)].some((one) => this.#concerns(one, issue)); }
@@ -187,39 +228,39 @@ export class Hub {
 	/** 它取代了谁，谁又取代了更早的谁。 */
 	ancestors(row) { const rows = []; for (let old = row; old?.replaces != null;) { old = this.agreed(old.replaces); if (!old || rows.some((one) => one.id === old.id)) break; rows.push(old); } return rows; }
 	/** 谁取代了它。 */
-	heir(id) { return this.one("select * from consensus where replaces=? and state in ('active','replaced') order by live desc limit 1", id); }
+	heir(id) { return this.one("select * from agreements where replaces=? and state in ('active','replaced') order by live desc limit 1", id); }
 	/** 这条任务里提的共识要取代的那一条，已经先被别人取代了。这时两条都生效就会互相矛盾，必须重新定。 */
-	outdated(id) { return this.drafts(id).filter((row) => row.replaces !== null && this.agreed(row.replaces).state !== 'active' && !alike(row, this.heir(row.replaces))).map((row) => { const heir = this.heir(row.replaces); return `共识 ${row.id} 要取代的共识 ${row.replaces} 已经不作数了，现在是共识 ${heir.id}：${ruleOf(heir)}`; }); }
+	outdated(id) { return this.drafts(id).filter((row) => row.replaces !== null && this.agreed(row.replaces).state !== 'active' && !alike(row, this.heir(row.replaces))).map((row) => { const heir = this.heir(row.replaces); return { id: row.id, old: row.replaces, now: heir.id, rule: ruleOf(heir) }; }); }
 
 	/**
 	 * 记一条。said：人类在对话里的哪一句。有它才算人类定的，由程序核对，PMO 不能替人类拍板。
 	 * PMO 记的马上生效；工程师记的先是 draft。别处已经写明的，由工具在记之前拦（memory.js）。@returns {{row, again?: boolean}} again：内容完全一样的已经有了，没有重复记
 	 */
-	agree({ kind, text, why, applies, replaces = null, said = null }, { by = 'PMO', issue = null, run = null } = {}) {
+	agree({ kind, text, why, applies, replaces = null, said = null }, { by = 'pmo', issue = null, run = null } = {}) {
 		const cancel = kind === CANCEL, body = cancel ? '' : textOf(text), reason = textOf(why);
-		if (!cancel && !KINDS.includes(kind)) refuse(`种类只能是${[...KINDS, CANCEL].join('、')}`);
-		if (cancel && replaces === null) refuse('要取消哪一条，填在 replaces 里');
-		if (!cancel && !body) refuse('要写内容');
-		if (!reason) refuse('要写原因');
+		if (!cancel && !KINDS.includes(kind)) refuse(`kind must be one of: ${[...KINDS, CANCEL].join(', ')}`);
+		if (cancel && replaces === null) refuse('Say in replaces which agreement to cancel');
+		if (!cancel && !body) refuse('text is missing');
+		if (!reason) refuse('why is missing');
 		return this.tx(() => {
-			const scope = [...new Set(listOf(applies, '适用范围').map((id) => this.#place(id)))].sort(), quote = said === null ? null : this.one('select * from chat where id=?', said);
-			if (said !== null && quote?.who !== '人类') refuse(quote ? `对话 ${said} 是${quote.who}说的，不是人类说的` : `没有对话 ${said}`);
-			const who = quote ? '人类' : by, rank = rankOf({ said, issue });
-			let old = replaces === null ? null : this.agreed(replaces) ?? refuse(`没有共识 ${replaces}`);
+			const scope = [...new Set(listOf(applies, 'applies').map((id) => this.#place(id)))].sort(), quote = said === null ? null : this.one('select * from chat where id=?', said);
+			if (said !== null && quote?.who !== 'human') refuse(quote ? `chat ${said} was not said by the human` : `There is no chat ${said}`);
+			const who = quote ? 'human' : by, rank = rankOf({ said, issue });
+			let old = replaces === null ? null : this.agreed(replaces) ?? refuse(`There is no agreement ${replaces}`);
 			const mine = old?.state === 'draft' && old.issue === issue;
 			if (old && !mine) {
-				if (old.state === 'draft') refuse(`共识 ${old.id} 还在任务 #${old.issue} 里等审查，没有生效。要定别的就直接记一条，那条任务会收到通知`);
-				if (old.state !== 'active') { const heir = this.heir(old.id); refuse(`共识 ${old.id} 已经不作数了，${heir.kind === CANCEL ? '已经取消' : `现在是共识 ${heir.id}`}`); }
-				if (cancel && old.kind === CANCEL) refuse(`共识 ${old.id} 本身就是一次取消。要恢复原来的要求，重新记一条，replaces 填 ${old.id}`);
-				if (rank < rankOf(old)) refuse(issue === null ? `共识 ${old.id} 是人类定的，只有人类能改。人类说过要改，把是对话里的哪一句填进 said；没说过，用 ask_human 问` : `共识 ${old.id} 是${old.by}定的，你不能改。认为不对，用 give_up 写明理由，由 PMO 处理`);
-				if (old.said !== null && said <= old.said) refuse(`共识 ${old.id} 依据的是对话 ${old.said}，要换掉它，得是人类后来说的话`);
+				if (old.state === 'draft') refuse(`Agreement ${old.id} is still under review in task #${old.issue} and not in force yet. To set something else, just record it; that task will be told`);
+				if (old.state !== 'active') { const heir = this.heir(old.id); refuse(`Agreement ${old.id} no longer applies: ${heir.kind === CANCEL ? 'it was cancelled' : `the current one is agreement ${heir.id}`}`); }
+				if (cancel && old.kind === CANCEL) refuse(`Agreement ${old.id} is itself a cancellation. To bring the old requirement back, record it again with ${old.id} in replaces`);
+				if (rank < rankOf(old)) refuse(issue === null ? `Agreement ${old.id} was set by the human, and only the human can change it. If they said so, put the number of that chat line in said; if they did not, ask with ask_human` : `Agreement ${old.id} was set by ${{ human: 'the human', pmo: 'the PMO' }[authorOf(old)]}, so you cannot change it. If you think it is wrong, call give_up with your reasons and the PMO will deal with it`);
+				if (old.said !== null && said <= old.said) refuse(`Agreement ${old.id} is based on chat ${old.said}. Only something the human said after that can replace it`);
 			}
-			if (mine) this.#run("update consensus set state='void' where id=?", old.id);
+			if (mine) this.#run("update agreements set state='void' where id=?", old.id);
 			if (mine && cancel) return { row: this.agreed(old.id) };
 			if (mine) old = old.replaces === null ? null : this.agreed(old.replaces);           // 改的是自己还没生效的那条，它原来要取代谁，新的接着取代谁
-			const same = cancel ? undefined : this.all("select * from consensus where text=? and (state='active' or (state='draft' and issue is ?))", body, issue).find((row) => JSON.stringify(row.applies) === JSON.stringify(scope));
+			const same = cancel ? undefined : this.all("select * from agreements where text=? and (state='active' or (state='draft' and issue is ?))", body, issue).find((row) => JSON.stringify(row.applies) === JSON.stringify(scope));
 			if (same && rankOf(same) >= rank) return { row: same, again: true };      // 会话中断后重做，不会记成两条
-			const id = Number(this.#run('insert into consensus(kind,text,why,applies,by,said,issue,run,replaces,state,at) values(?,?,?,?,?,?,?,?,?,?,?)',
+			const id = Number(this.#run('insert into agreements(kind,text,why,applies,by,said,issue,run,replaces,state,at) values(?,?,?,?,?,?,?,?,?,?,?)',
 				kind, body, reason, JSON.stringify(cancel ? old.applies : scope), who, said, issue, run, old?.id ?? same?.id ?? null, 'draft', this.now()).lastInsertRowid);
 			if (issue === null) this.#activate(id);
 			return { row: this.agreed(id) };
@@ -227,28 +268,28 @@ export class Hub {
 	}
 	/** 适用范围写目标编号、任务编号或者 #5 都认。 */
 	#place(id) {
-		const same = (row) => row.id.toLowerCase() === id.toLowerCase(), issue = /^#?\d+$/.test(id) ? this.issue(Number(id.replace('#', ''))) : undefined;
-		return this.all('select id from goals').find(same)?.id ?? this.all('select id from wbs').find(same)?.id ?? issue?.leaf ?? refuse(`没有编号是 ${id} 的目标或任务`);
+		const named = reference(id), name = (named?.kind === 'task' || named?.kind === 'goal') && named.rest ? named.rest : id, same = (row) => row.id.toLowerCase() === name.toLowerCase(), issue = /^[#＃]?\d+$/.test(name) ? this.issue(Number(/\d+/.exec(name)[0])) : undefined;
+		return this.all('select id from goals').find(same)?.id ?? this.all('select id from wbs').find(same)?.id ?? issue?.leaf ?? refuse(`There is no goal or task with the id ${id}`);
 	}
 	#activate(id) {
 		const row = this.agreed(id), old = row.replaces === null ? null : this.agreed(row.replaces);
-		const tell = (text) => this.#run('insert into notices(kind,text,issue,at) values(?,?,?,?)', 'agreed', text, row.issue, this.now()), heir = old && old.state !== 'active' ? this.heir(old.id) : null;
-		if (heir || (old === null && this.consensus().some((one) => alike(row, one)))) {              // 两条任务各自提了同样的内容，后一条不用重复生效
-			this.#run("update consensus set state='void' where id=?", id);
-			if (heir && !alike(row, heir)) tell(`共识 ${id} 没有生效：就在 #${row.issue} 合并的时候，它要取代的共识 ${old.id} 改成了共识 ${heir.id}：${ruleOf(heir)}\n没有生效的内容：${ruleOf(row)}`);
+		const language = this.language, heir = old && old.state !== 'active' ? this.heir(old.id) : null;
+		if (heir || (old === null && this.agreements().some((one) => alike(row, one)))) {              // 两条任务各自提了同样的内容，后一条不用重复生效
+			this.#run("update agreements set state='void' where id=?", id);
+			if (heir && !alike(row, heir)) this.#notice('agreed', msg('agreement_dropped', { id, issue: row.issue, old: old.id, now: heir.id, rule: ruleOf(heir, language), text: ruleOf(row, language) }), row.issue);
 			return;
 		}
-		this.#run("update consensus set state='active', live=? where id=?", this.live + 1, id);
-		if (old) this.#run("update consensus set state='replaced' where id=?", old.id);
-		const scope = row.applies.length > 0 ? `（只针对 ${row.applies.join('、')}）` : '', from = { 人类: '已记为', PMO: 'PMO 定了' }[row.by] ?? `${row.by}在 #${row.issue} 里提的，审查已通过：`;
-		tell(`${row.kind === CANCEL ? `共识 ${old.id} 取消，不再要求：${old.text}` : `${from}共识 ${id}${scope}，全队照此执行：${row.text}`}\n原因：${row.why}${old && row.kind !== CANCEL ? `\n取代共识 ${old.id}：${ruleOf(old)}` : ''}\n不对的话直接说。`);
+		this.#run("update agreements set state='active', live=? where id=?", this.live + 1, id);
+		if (old) this.#run("update agreements set state='replaced' where id=?", old.id);
+		this.#notice('agreed', row.kind === CANCEL ? msg('agreement_cancelled', { old: old.id, text: ruleOf(old, language), why: row.why })
+			: msg('agreed', { id, by: authorOf(row), member: row.by, issue: row.issue, scope: row.applies, text: row.text, why: row.why, old: old && { id: old.id, rule: ruleOf(old, language) } }), row.issue);
 	}
 	/** 审查通过时、合并之前各看一次：QA 对照过的共识还是不是现在的。变了就再审一次，不算打回，不计轮次。@returns {boolean} 拦下了没有 */
 	#held(id, since) {
 		const clash = this.outdated(id), rows = this.changes(this.issue(id), since);
-		if (clash.length > 0) this.sendBack(id, `${clash.join('\n')}\n仍然要改的，重新记一条取代现在有效的那条；不用改了，就取消自己提的这条。`, false);
+		if (clash.length > 0) this.sendBack(id, msg('outdated', { rows: clash }), false);
 		else if (rows.length > 0) {
-			this.say(id, '系统', `审查之后共识有变化：${rows.map((row) => row.kind === CANCEL ? `共识 ${row.replaces} 取消` : `共识 ${row.id}`).join('、')}。对照现在的共识再审一次`);
+			this.say(id, 'system', msg('recheck', { changed: rows.map((row) => msg('agreement_ref', row.kind === CANCEL ? { id: row.replaces, gone: true } : { id: row.id, gone: false })) }));
 			this.#update(id, { status: 'in_review', reviewer: null });
 		}
 		return clash.length + rows.length > 0;
@@ -261,21 +302,21 @@ export class Hub {
 	 * confirm：人类确认过的提案编号，只能用一次。没有它就是 PMO 自己补充任务，计入该目标的补充轮次。
 	 */
 	saveWbs({ goals = [], leaves = [], change = {}, drop = [], confirm = null } = {}) {
-		if (!this.commands) refuse('先登记项目命令');
+		if (!this.commands) refuse('Register the project commands first');
 		this.tx(() => {
 			const proof = this.#confirmed(confirm);
-			if (confirm != null && !proof) refuse(`提案 #${confirm} 没有经过人类确认`);
+			if (confirm != null && !proof) refuse(`Proposal #${confirm} has not been confirmed by the human`);
 			const fresh = proof !== null && !proof.used;
 			for (const goal of goals) {
 				const agreed = proof?.goals.find((row) => row.id === goal.id);
-				if (!agreed || (goal.text !== undefined && textOf(goal.text) !== agreed.text)) refuse(`目标 ${goal.id} 和人类确认过的内容不一致，新增或修改目标必须由人类拍板`);
+				if (!agreed || (goal.text !== undefined && textOf(goal.text) !== agreed.text)) refuse(`Goal ${goal.id} is not what the human confirmed. Only the human decides on new or changed goals`);
 				this.#run("insert into goals(id,text) values(?,?) on conflict(id) do update set text=excluded.text, state='open', extra=0", agreed.id, agreed.text);
 			}
 			if (fresh) this.#run('update proposals set used=1 where id=?', confirm);
 			else this.#countExtra(new Set(leaves.map((leaf) => leaf.goal)));
 			for (const leaf of leaves) this.#addLeaf(leaf);
 			for (const [id, fields] of Object.entries(change)) this.#changeLeaf(id, fields);
-			for (const id of drop) { this.#planned(id, '删'); this.#run('delete from wbs where id=?', id); }
+			for (const id of drop) { this.#planned(id, 'deleted'); this.#run('delete from wbs where id=?', id); }
 			this.#checkWbs();
 		});
 		return this.publish();
@@ -291,29 +332,29 @@ export class Hub {
 
 	#addLeaf(input) {
 		const leaf = { id: textOf(input.id), goal: textOf(input.goal), title: textOf(input.title), detail: textOf(input.detail), accept: textOf(input.accept),
-			checks: listOf(input.checks, '检查命令'), kind: input.kind ?? 'code', deps: listOf(input.deps, '依赖'), prio: input.prio ?? 0, setup: input.setup === true, scope: listOf(input.scope, '改动范围') };
-		if (!leaf.id || !leaf.title) refuse('每条任务都要有编号和标题');
-		if (this.leaf(leaf.id)) refuse(`任务编号 ${leaf.id} 已存在`);
+			checks: listOf(input.checks, 'checks'), kind: input.kind ?? 'code', deps: listOf(input.deps, 'deps'), prio: input.prio ?? 0, setup: input.setup === true, scope: listOf(input.scope, 'scope') };
+		if (!leaf.id || !leaf.title) refuse('Every task needs an id and a title');
+		if (this.leaf(leaf.id)) refuse(`There is already a task ${leaf.id}`);
 		this.#validLeaf(leaf);
 		const seq = this.count('select coalesce(max(seq),0)+1 n from wbs'), keys = Object.keys(leaf);
 		this.#run(`insert into wbs(${keys.join(',')},seq) values(${keys.map(() => '?').join(',')},?)`, ...keys.map((key) => pack(key, leaf[key])), seq);
 	}
 	#validLeaf(leaf) {
 		const goal = this.one('select * from goals where id=?', leaf.goal);
-		if (!goal) refuse(`「${leaf.title}」没有挂在任何目标下`);
-		if (goal.state !== 'open') refuse(`目标 ${leaf.goal} 已闭环，不能再加任务`);
-		if (!leaf.accept) refuse(`「${leaf.title}」没有验收标准`);
-		if (leaf.kind !== 'code' && leaf.kind !== 'reply') refuse(`「${leaf.title}」的产物只能是 code 或 reply`);
-		if (!Number.isInteger(leaf.prio)) refuse(`「${leaf.title}」的优先级必须是整数`);
+		if (!goal) refuse(`“${leaf.title}” does not belong to any goal`);
+		if (goal.state !== 'open') refuse(`Goal ${leaf.goal} is done, so no more tasks can be added to it`);
+		if (!leaf.accept) refuse(`“${leaf.title}” has no acceptance criteria`);
+		if (leaf.kind !== 'code' && leaf.kind !== 'reply') refuse(`“${leaf.title}”: kind must be code or reply`);
+		if (!Number.isInteger(leaf.prio)) refuse(`“${leaf.title}”: prio must be a whole number`);
 	}
 	#planned(id, verb) {
-		const leaf = this.leaf(id) ?? refuse(`WBS 里没有 ${id}`);
-		if (leaf.state !== 'planned') refuse(`${id} 已发布，不能直接${verb}`);
+		const leaf = this.leaf(id) ?? refuse(`There is no task ${id} in the WBS`);
+		if (leaf.state !== 'planned') refuse(`${id} has been published and can no longer be ${verb} here`);
 		return leaf;
 	}
 	#changeLeaf(id, fields) {
-		const leaf = this.#planned(id, '改');
-		for (const key of Object.keys(fields)) if (!LEAF_EDITABLE.has(key)) refuse(`任务没有可改的字段 ${key}`);
+		const leaf = this.#planned(id, 'changed');
+		for (const key of Object.keys(fields)) if (!LEAF_EDITABLE.has(key)) refuse(`${key} is not a field of a task that can be changed`);
 		const next = { ...leaf, ...fields };
 		for (const key of ['checks', 'deps', 'scope']) next[key] = listOf(next[key], key);
 		if ('setup' in fields) next.setup = fields.setup === true;
@@ -325,12 +366,12 @@ export class Hub {
 	#checkWbs(leaving = new Set()) {
 		const rows = new Map(this.all('select * from wbs').map((row) => [row.id, row])), done = new Set();
 		const walk = (id, path) => {
-			if (path.includes(id)) refuse(`依赖成环：${[...path.slice(path.indexOf(id)), id].join(' → ')}`);
+			if (path.includes(id)) refuse(`The dependencies form a loop: ${[...path.slice(path.indexOf(id)), id].join(' → ')}`);
 			if (done.has(id)) return;
 			const row = rows.get(id), alive = (row.state === 'planned' || row.state === 'published') && !leaving.has(id);
 			for (const dep of row.deps) {
-				if (!rows.has(dep)) refuse(`${id} 依赖的 ${dep} 不存在`);
-				if (alive && (leaving.has(dep) || rows.get(dep).state === 'void')) refuse(`${id} 依赖的 ${dep} 已终止，请先改 ${id} 的依赖或一并终止`);
+				if (!rows.has(dep)) refuse(`${id} depends on ${dep}, which does not exist`);
+				if (alive && (leaving.has(dep) || rows.get(dep).state === 'void')) refuse(`${id} depends on ${dep}, which is void. Change the dependencies of ${id} first, or void it as well`);
 				walk(dep, [...path, id]);
 			}
 			done.add(id);
@@ -338,12 +379,12 @@ export class Hub {
 		for (const id of rows.keys()) walk(id, []);
 		if (this.get('commands_ok') !== false) return;
 		const setups = [...rows.values()].filter((row) => row.setup && (row.state === 'planned' || row.state === 'published') && !leaving.has(row.id));
-		if (setups.length === 0) refuse('项目命令还跑不通，WBS 里必须有一条标记为 setup 的任务负责跑通它');
+		if (setups.length === 0) refuse('The project commands do not pass yet, so the WBS needs a task marked setup that makes them pass');
 		// 跑通之前普通编程任务不会发布，setup 排在它们后面就成了互相等
 		const waits = (id) => { for (const dep of rows.get(id).deps) { const row = rows.get(dep), found = waits(dep) ?? (row.state === 'planned' && row.kind === 'code' && !row.setup ? row : null); if (found) return found; } return null; };
 		for (const row of setups) {
 			const first = waits(row.id);
-			if (first) refuse(`项目命令跑通之前只发布 setup 任务，而「${row.title}」要等「${first.title}」，「${first.title}」没有标记 setup，两边会互相等。把「${row.title}」排到最前面，或者把它前面的任务都标成 setup`);
+			if (first) refuse(`Until the project commands pass, only setup tasks are published. “${row.title}” waits for “${first.title}”, which is not marked setup, so each would wait for the other. Put “${row.title}” first, or mark the tasks before it as setup too`);
 		}
 	}
 	#ready(leaf) { return leaf.deps.every((id) => this.leaf(id)?.state === 'done'); }
@@ -372,43 +413,43 @@ export class Hub {
 	/** 两种来源：人类确认了目标调整；人类直接叫停。讨论、提问都不暂停。 */
 	pause({ confirm = null, byHuman = false } = {}) {
 		this.tx(() => {
-			if (!byHuman && !this.#confirmed(confirm)) refuse('没有人类的确认记录，不能暂停。人类单独回复“确认”才会登记，带别的内容不算');
-			this.set('paused', byHuman ? '人类叫停' : '目标调整');
+			if (!byHuman && !this.#confirmed(confirm)) refuse('The human has not confirmed a change of goals, so work cannot be paused. Call propose first');
+			this.set(byHuman ? 'halted' : 'revising', true);
 			this.#run("update issues set reviewer=null where status='in_review' and reviewer is not null");       // 审查作废重来
 		});
 	}
 
-	/** 人类叫停的只有人类能恢复。目标调整的，必须对每条未关闭的任务给出处置，漏一条就拒绝。 */
+	/**
+	 * byHuman：人类说接着做。叫停之前正在修订目标的，解除以后接着修订。
+	 * changes：PMO 改完了计划。每条没关闭的任务都要给出处置，漏一条就拒绝。人类叫停着的，计划照样存下，等人类说继续。
+	 */
 	resume({ changes = null, byHuman = false } = {}) {
 		this.tx(() => {
-			const why = this.paused;
-			if (!why) refuse('系统没有暂停');
-			if (why === '人类叫停' && !byHuman) refuse('是人类叫停的，只能由人类恢复');
-			if (why === '目标调整' && !changes) refuse('目标有调整，必须给出每条未关闭任务的处置');
-			if (changes) {
-				const plan = new Map(changes.map((row) => [Number(row.issue), row]));
-				const missing = this.all("select id from issues where status!='closed'").map((row) => row.id).filter((id) => !plan.has(id));
-				if (missing.length > 0) refuse(`还有没处置的任务：${missing.map((id) => `#${id}`).join('、')}`);
-				const live = [...plan].filter(([id]) => this.need(id).status !== 'closed');
-				this.#checkWbs(new Set(live.filter(([, row]) => row.action === 'void').map(([id]) => this.issue(id).leaf)));
-				for (const [id, row] of live) {
-					if (row.action === 'keep') continue;
-					if (!textOf(row.note)) refuse(`任务 #${id} 的处置必须写说明`);
-					if (row.action === 'void') { this.say(id, 'PMO', `目标调整，任务终止：${row.note}`); this.#close(id, 'void'); }
-					else if (row.action === 'rewrite') { this.#rewrite(id, row.set ?? {}); this.say(id, 'PMO', `要求已按新目标修改：${row.note}`); this.#sendBack(id); }
-					else refuse(`任务 #${id} 的处置只能是 keep、rewrite 或 void`);
-				}
+			if (byHuman) { if (!this.get('halted')) refuse('Nothing is paused'); this.set('halted', false); return; }
+			if (!this.get('revising')) refuse(this.paused ? 'The human stopped the work, so only the human can resume it' : 'Nothing is paused');
+			if (!changes) refuse('The goals have changed. Say what happens to every task that is not closed');
+			const plan = new Map(changes.map((row) => [Number(row.issue), row]));
+			const missing = this.all("select id from issues where status!='closed'").map((row) => row.id).filter((id) => !plan.has(id));
+			if (missing.length > 0) refuse(`These tasks have no decision yet: ${missing.map((id) => `#${id}`).join(', ')}`);
+			const live = [...plan].filter(([id]) => this.need(id).status !== 'closed');
+			this.#checkWbs(new Set(live.filter(([, row]) => row.action === 'void').map(([id]) => this.issue(id).leaf)));
+			for (const [id, row] of live) {
+				if (row.action === 'keep') continue;
+				if (!textOf(row.note)) refuse(`Task #${id}: note is missing`);
+				if (row.action === 'void') { this.say(id, 'pmo', msg('task_void', { note: row.note })); this.#close(id, 'void'); }
+				else if (row.action === 'rewrite') { this.#rewrite(id, row.set ?? {}); this.say(id, 'pmo', msg('task_rewritten', { note: row.note })); this.#sendBack(id); }
+				else refuse(`Task #${id}: action must be keep, rewrite or void`);
 			}
-			this.set('paused', null);
+			this.set('revising', false);
 		});
 		return this.publish();
 	}
 
 	#rewrite(id, fields) {
-		for (const key of Object.keys(fields)) if (!ISSUE_EDITABLE.has(key)) refuse(`任务没有可改的字段 ${key}`);
+		for (const key of Object.keys(fields)) if (!ISSUE_EDITABLE.has(key)) refuse(`${key} is not a field of a task that can be changed`);
 		const next = { ...fields };
 		for (const key of ['checks', 'scope']) if (key in next) next[key] = listOf(next[key], key);
-		if ('accept' in next && !textOf(next.accept)) refuse('验收标准不能为空');
+		if ('accept' in next && !textOf(next.accept)) refuse('accept must not be empty');
 		if (Object.keys(next).length > 0) this.#update(id, next);
 	}
 	/** 要求变了，之前量出来的最佳成果和尝试次数都不再作数。待审、待合并的退回开发。 */
@@ -422,22 +463,22 @@ export class Hub {
 	resolve(id, { action, note, set = {}, restart = true }) {
 		this.tx(() => {
 			const issue = this.need(id);
-			if (issue.status !== 'blocked') refuse(`只处理卡住的任务，#${id} 当前是 ${issue.status}`);
-			if (!textOf(note)) refuse('必须写处理说明');
-			if (action === 'void') { this.#checkWbs(new Set([issue.leaf])); this.say(id, 'PMO', note); this.#close(id, 'void'); return; }
+			if (issue.status !== 'blocked') refuse(`Only stuck tasks can be resolved, and #${id} is ${issue.status}`);
+			if (!textOf(note)) refuse('note is missing');
+			if (action === 'void') { this.#checkWbs(new Set([issue.leaf])); this.say(id, 'pmo', note); this.#close(id, 'void'); return; }
 			if (action === 'recheck') {
-				if (!issue.unjudged) refuse(`#${id} 没有等审查的产物，用 reopen 或 void`);
+				if (!issue.unjudged) refuse(`#${id} has no result waiting for review. Use reopen or void`);
 				this.#rewrite(id, set);
-				this.say(id, 'PMO', note);
+				this.say(id, 'pmo', note);
 				this.#update(id, { status: 'in_review', reviewer: null });
 				this.#emit('submitted', id);
 				return;
 			}
-			if (action !== 'reopen') refuse('处理方式只能是 reopen、recheck 或 void');
+			if (action !== 'reopen') refuse('action must be reopen, recheck or void');
 			this.#rewrite(id, set);
-			this.say(id, 'PMO', note);
+			this.say(id, 'pmo', note);
 			this.#sendBack(id);
-			if (restart) this.#run("update consensus set state='void' where issue=? and state='draft'", id);       // 代码都丢开了，那份代码里定的事也不作数
+			if (restart) this.#run("update agreements set state='void' where issue=? and state='draft'", id);       // 代码都丢开了，那份代码里定的事也不作数
 			this.#update(id, { fresh: restart, reopened: issue.reopened + 1 });
 		});
 	}
@@ -470,9 +511,9 @@ export class Hub {
 	}
 	#mine(agent, id) {
 		const issue = this.need(id);
-		if (issue.result === 'void') refuse('任务已终止');
-		if (issue.owner !== agent) refuse('负责人已变更');
-		if (issue.status !== 'claimed' && issue.status !== 'changes_requested') refuse(`当前状态 ${issue.status} 不能提交`);
+		if (issue.result === 'void') refuse('This task has been cancelled');
+		if (issue.owner !== agent) refuse('This task now belongs to someone else');
+		if (issue.status !== 'claimed' && issue.status !== 'changes_requested') refuse(`This task is ${issue.status}, so nothing can be handed in`);
 		return issue;
 	}
 
@@ -480,28 +521,28 @@ export class Hub {
 	submit(agent, id, { mode, head, note, epoch }) {
 		this.tx(() => {
 			const issue = this.#mine(agent, id);
-			if (epoch !== undefined && epoch !== issue.epoch) refuse('任务要求已改写，这次产物不再适用');
-			if (!textOf(note)) refuse('留言必填');
+			if (epoch !== undefined && epoch !== issue.epoch) refuse('The requirements have been rewritten, so this result no longer applies');
+			if (mode !== 'reply' && (typeof note === 'string' ? !textOf(note) : !note)) refuse('note is missing');
 			if (issue.kind === 'reply') {
-				if (mode !== 'reply' || !textOf(head)) refuse('答复不能为空');
-				this.say(id, agent, head);
+				if (mode !== 'reply' || !textOf(head)) refuse('The answer is empty');
+				this.say(id, 'agent', head, agent);
 				head = `reply-${this.count('select count(*) n from comments where issue=?', id)}`;
-			} else if ((mode !== 'code' && mode !== 'solved') || !/^[0-9a-f]{40,64}$/.test(head ?? '')) refuse('没有产物：代码没有改动，也没有说明已被哪个提交解决');
+			} else if ((mode !== 'code' && mode !== 'solved') || !/^[0-9a-f]{40,64}$/.test(head ?? '')) refuse('There is no result: no code was changed, and no commit was named that already solves this');
 			this.#update(id, { status: 'in_review', mode, head, reviewer: null });
-			if (mode !== 'reply' || textOf(note) !== '已答复') this.say(id, agent, note);
+			if (note) this.say(id, 'agent', note, agent);
 			this.#emit('submitted', id);
 		});
 	}
 	block(agent, id, why) {
 		this.tx(() => {
 			this.#mine(agent, id);
-			if (!textOf(why)) refuse('必须说明原因');
-			this.say(id, agent, `放弃：${why}`);
+			if (typeof why === 'string' ? !textOf(why) : !why) refuse('Say why');
+			this.say(id, 'agent', msg('gave_up', { why }), agent);
 			this.#stuck(id);
 		});
 	}
 	/** 审查一直出错，做不下去：交给 PMO。 */
-	unreviewed(id, why) { this.tx(() => { if (this.need(id).status === 'in_review') { this.say(id, '系统', why); this.#stuck(id); } }); }
+	unreviewed(id, why) { this.tx(() => { if (this.need(id).status === 'in_review') { this.say(id, 'system', why); this.#stuck(id); } }); }
 	/** unjudged：产物还在，只是没审出结论。 */
 	#stuck(id) { this.#update(id, { status: 'blocked', reviewer: null, unjudged: this.issue(id).status === 'in_review' }); this.#emit('blocked', id); }
 
@@ -510,9 +551,9 @@ export class Hub {
 	declare(agent, id, { what, target = '', reason }) {
 		this.tx(() => {
 			const issue = this.#mine(agent, id);
-			if (what !== 'path' && what !== 'tests') refuse('只能声明 path（范围外的文件）或 tests（要删的测试）');
-			if (what === 'path' && !textOf(target)) refuse('要写明哪个文件或目录');
-			if (!textOf(reason)) refuse('必须写理由');
+			if (what !== 'path' && what !== 'tests') refuse('what must be path (a file outside the scope) or tests (tests to delete)');
+			if (what === 'path' && !textOf(target)) refuse('Say in target which file or folder');
+			if (!textOf(reason)) refuse('reason is missing');
 			this.#update(id, { declared: [...issue.declared, { what, target: textOf(target), reason: textOf(reason) }] });
 		});
 	}
@@ -523,7 +564,7 @@ export class Hub {
 		return this.tx(() => {
 			const n = this.count('select count(*)+1 n from attempts where issue=? and epoch=?', row.issue, row.epoch);
 			this.#run('insert into attempts(issue,epoch,n,tier,model,approach,verdict,before,after,sha,note,at) values(?,?,?,?,?,?,?,?,?,?,?,?)',
-				row.issue, row.epoch, n, row.tier, row.model ?? null, row.approach ?? null, row.verdict, pack('before', row.before), pack('after', row.after), row.sha ?? null, row.note ?? null, this.now());
+				row.issue, row.epoch, n, row.tier, row.model ?? null, row.approach ?? null, row.verdict, pack('before', row.before), pack('after', row.after), row.sha ?? null, row.note?.length > 0 ? JSON.stringify(row.note) : null, this.now());
 			return n;
 		});
 	}
@@ -532,6 +573,9 @@ export class Hub {
 		return this.tx(() => Number(this.#run("insert into runs(issue,epoch,role,member,model,kind,steps,input,output,cached,ms,outcome,at) values(?,?,?,?,?,?,0,0,0,0,0,'running',?)",
 			row.issue ?? null, row.issue ? this.issue(row.issue)?.epoch ?? 0 : 0, row.role, row.member, row.model ?? null, row.kind, this.now()).lastInsertRowid));
 	}
+	/** 每个成员正在跑的会话和最近的一次，都是新的在前。宿主拿它显示谁在忙，点开看做了什么。 */
+	sessions() { return this.all("select member, ref, outcome='running' running from runs where ref is not null and (outcome='running' or id in (select max(id) from runs where ref is not null group by member)) order by id desc"); }
+	get busy() { return this.count("select count(*) n from runs where outcome='running'"); }
 	recordRef(id, ref) { this.tx(() => this.#run('update runs set ref=? where id=?', ref, id)); }
 	recordEnd(id, row) {
 		this.tx(() => this.#run('update runs set steps=?,input=?,output=?,cached=?,ms=?,outcome=?,text=? where id=?', row.steps ?? 0, row.input ?? 0, row.output ?? 0, row.cached ?? 0, row.ms, row.outcome, textOf(row.text) || null, id));
@@ -563,17 +607,17 @@ export class Hub {
 	verdict(qa, id, { head, pass, note = '', problems = '', conflict = '', checks = [], agreed = null }) {
 		this.tx(() => {
 			const issue = this.need(id);
-			if (this.paused) refuse('系统已暂停');
-			if (issue.status !== 'in_review' || issue.reviewer !== qa || issue.head !== head) refuse('结论已过期');
-			if (textOf(conflict)) { this.say(id, 'QA', `规则互相矛盾，没法判断对错：${textOf(conflict)}`, qa); this.#stuck(id); return; }      // 打回也没用：工程师改成哪一种，都会有一条不符合
-			if (!pass && !textOf(problems)) refuse('打回必须附问题');
+			if (this.paused) refuse('Work is paused');
+			if (issue.status !== 'in_review' || issue.reviewer !== qa || issue.head !== head) refuse('This verdict is out of date');
+			if (textOf(conflict)) { this.say(id, 'qa', msg('no_verdict', { what: textOf(conflict) }), qa); this.#stuck(id); return; }      // 打回也没用：工程师改成哪一种，都会有一条不符合
+			if (!pass && (typeof problems === 'string' ? !textOf(problems) : !problems)) refuse('Say what the problems are');
 			this.#update(id, { reviewer: null });
 			if (!pass) {
 				if (checks.length > 0) this.#update(id, { checks: [...new Set([...issue.checks, ...checks])] });
 				this.sendBack(id, problems, true, qa);
 				return;
 			}
-			if (textOf(note)) this.say(id, 'QA', `审查通过：${textOf(note)}`, qa);
+			if (textOf(note)) this.say(id, 'qa', msg('approved', { note: textOf(note) }), qa);
 			if (this.#held(id, agreed)) return;
 			this.#update(id, { agreed });
 			if (issue.mode === 'code') this.#update(id, { status: 'merging' });
@@ -585,31 +629,32 @@ export class Hub {
 		this.tx(() => {
 			const issue = this.issue(id), round = issue.round + (count ? 1 : 0);
 			this.#update(id, { round, best: null, best_score: null, base_score: null });
-			this.say(id, count ? 'QA' : '系统', why, qa);
+			this.say(id, count ? 'qa' : 'system', why, qa);
 			this.#update(id, { status: 'changes_requested', lease: this.now() + this.config.lease_minutes * 60_000 });
 		});
 	}
-	merged(id, sha) { this.tx(() => { this.say(id, '系统', `已合并到主分支，提交 ${sha.slice(0, 10)}`); this.#close(id, 'done'); }); }
+	merged(id, sha) { this.tx(() => { this.say(id, 'system', msg('merged', { sha: sha.slice(0, 10) })); this.#close(id, 'done'); }); }
 	#close(id, result) {
 		this.#update(id, { status: 'closed', result, reviewer: null, closed_at: this.now() });
 		this.#run('update wbs set state=? where id=?', result, this.issue(id).leaf);
-		for (const row of this.drafts(id)) if (result === 'done') this.#activate(row.id); else this.#run("update consensus set state='void' where id=?", row.id);
+		for (const row of this.drafts(id)) if (result === 'done') this.#activate(row.id); else this.#run("update agreements set state='void' where id=?", row.id);
 		this.#emit('closed', id);
 	}
 
 	// ---------------------------------------------------------------- 对话
 	/** files 是随这句话发来的图片和文件（宿主附件存储里的引用，不是内容）。 */
-	hear(text, state = 'new', files = []) { return this.tx(() => Number(this.#run('insert into chat(who,text,state,at,files) values(?,?,?,?,?)', '人类', text, state, this.now(), files.length > 0 ? pack('files', files) : null).lastInsertRowid)); }
+	hear(text, state = 'new', files = []) { return this.tx(() => Number(this.#run('insert into chat(who,text,state,at,files) values(?,?,?,?,?)', 'human', text, state, this.now(), files.length > 0 ? pack('files', files) : null).lastInsertRowid)); }
 	/** 接管时带进来的旧对话。写明是谁说的：团队以前的回复不能算成人类的话，不然能拿它当“人类定的”。 */
 	recall(who, text, files = [], at = this.now()) { this.tx(() => this.#run("insert into chat(who,text,state,at,files) values(?,?,'done',?,?)", who, text, at, files?.length > 0 ? pack('files', files) : null)); }
-	reply(text) { this.tx(() => { this.#run("insert into chat(who,text,state,at) values('PMO',?,'done',?)", text, this.now()); this.#run('insert into notices(kind,text,at) values(?,?,?)', 'reply', text, this.now()); }); }
+	/** 以 PMO 的名义回话。what 是 PMO 写的文字，或者程序的一句话。 */
+	reply(what) { this.tx(() => { const text = render(what, this.language); this.#run("insert into chat(who,text,state,at) values('pmo',?,'done',?)", text, this.now()); this.#notice('reply', text, null); }); }
 	unheard() { return this.all("select * from chat where state='new' order by id"); }
 	heard(id) { this.tx(() => this.#run("update chat set state='done' where state='new' and id<=?", id)); }
 	/** 人类看到的整个对话：双方说的话，加上提案、提问和程序的提醒。后几样不在 chat 里，不合进来的话，PMO 看得到人类的回答，看不到自己问过什么。 */
 	conversation(limit = -1) {
 		return this.all(`select * from (select id, who, text, at, files, null kind, null state, 0 seq from chat
-			union all select id, 'PMO', text, at, null, 'proposal', state, 1 from proposals
-			union all select id, '程序', text, at, null, kind, null, 2 from notices where kind not in ('reply', 'delivered', 'proposal', 'agreed', 'team')) order by at desc, seq, id desc limit ?`, limit).reverse();
+			union all select id, 'pmo', text, at, null, 'proposal', state, 1 from proposals
+			union all select id, 'program', text, at, null, kind, null, 2 from notices where kind not in ('reply', 'delivered', 'proposal', 'agreed', 'team')) order by at desc, seq, id desc limit ?`, limit).reverse();
 	}
 
 	// ---------------------------------------------------------------- 事件、租约、目标
@@ -632,7 +677,7 @@ export class Hub {
 	sweep() {
 		return this.tx(() => {
 			const rows = this.all(`select id from issues where status in ${BUSY} and lease<?`, this.now()).map((row) => row.id);
-			for (const id of rows) { this.#update(id, { status: 'open', owner: null }); this.say(id, '系统', '负责人失联，任务退回待领取'); }
+			for (const id of rows) { this.#update(id, { status: 'open', owner: null }); this.say(id, 'system', msg('owner_lost')); }
 			return rows;
 		});
 	}

@@ -71,7 +71,9 @@ export function actor(scripts, trace = []) {
 			wait: (ms) => new Promise((resolve, reject) => { const t = setTimeout(resolve, ms); spec.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new End('aborted')); }); }),
 		};
 		let ended = 'done', text = '';
-		try { text = await script?.(s) ?? ''; }
+		const cut = new Promise((resolve, reject) => spec.signal?.addEventListener('abort', () => reject(new End('aborted')), { once: true }));      // 宿主说停就停，不等脚本
+		cut.catch(() => {});
+		try { text = await Promise.race([script?.(s), cut]) ?? ''; }
 		catch (error) { if (error instanceof End) ended = error.kind; else if (error instanceof Down) ended = 'down'; else { row.error = error; ended = 'error'; text = error.message; } }
 		if (spec.signal?.aborted) ended = 'aborted';
 		const handoff = ended === 'steps' && spec.handoff ? await scripts.handoff?.(s) : undefined;
@@ -85,28 +87,28 @@ export const transcriptOf = (trace, steps = {}) => async (ref) => {
 	if (steps[ref]) return steps[ref];
 	const row = trace.find((one) => one.ref === ref);
 	if (!row) throw new Error(`没有会话 ${ref}`);
-	return row.calls.flatMap(([name, args, text]) => [{ at: 1, kind: `用 ${name}`, text: Object.entries(args).map(([key, value]) => `${key}: ${value}`).join('\n') }, { at: 1, kind: '结果', text }]);
+	return row.calls.flatMap(([name, args, text]) => [{ at: 1, kind: `called ${name}`, text: Object.entries(args).map(([key, value]) => `${key}: ${value}`).join('\n') }, { at: 1, kind: 'result', text }]);
 };
 
 export const M = (...names) => names.map((model) => ({ provider: 'test', model }));
 /** 按任务说明里的 JSON 写文件的工程师：detail 是 {files, stuck, answer}。 */
 export const plan = (issue) => { try { return JSON.parse(issue.detail); } catch { return {}; } };
-export const coder = (hub) => async (s) => {
+export const coder = (hub, { approach = '按要求实现', note = '已完成，自测通过' } = {}) => async (s) => {
 	const row = plan(hub().issue(s.issue));
 	if (row.stuck) await s.call('give_up', { kind: 'missing', reason: row.stuck });
 	if (row.answer) await s.call('answer', { text: row.answer });
 	s.put(row.files ?? { [`src/i${s.issue}.mjs`]: `export const v = ${s.issue};\n` });
 	await s.call('check');
-	await s.call('finish', { approach: '按要求实现', note: '已完成，自测通过' });
+	await s.call('finish', { approach, note });
 };
 export const approve = async (s) => { await s.call('verdict', { pass: true }); };
 export const leaf = (id, files, more = {}) => ({ id, goal: 'G1', title: id, accept: '检查全部通过', detail: JSON.stringify(files ? { files } : {}), ...more });
 
-/** 开一个项目。goals/leaves 直接以“人类已确认”的方式写入。 */
-export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock, steps = {}, library = {} } = {}) {
+/** 开一个项目。goals/leaves 直接以“人类已确认”的方式写入。language：人类用的语言，程序说给人类听的话按它来。 */
+export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock, steps = {}, library = {}, language = 'zh', offer = '示例' } = {}) {
 	const trace = [], logs = [], roster = { pmo: { name: 'PMO', models: M('m1') }, agents: agents.map((name) => ({ name, models })), qas: qas.map((name) => ({ name, models: M('m1') })) };
 	const scripts = { pmo, qa, handoff, window };
-	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: { ...DEFAULTS, ...config }, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
+	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: { ...DEFAULTS, ...config }, language, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
 	const { hub } = engine;
 	const p = { engine, hub, root, trace, logs, roster, scripts,
 		id: (name) => p.hub.issueOf(name)?.id, st: (name) => { const row = p.hub.issueOf(name); return row ? row.status : p.hub.leaf(name)?.state; },
@@ -114,10 +116,10 @@ export async function project({ files, root = repo(files), leaves = [], goals = 
 		notices: (kind) => p.hub.all('select * from notices order by id').filter((row) => !kind || row.kind === kind),
 		until: (test, ms = 30_000) => until(p, test, ms), settle: (ms) => until(p, () => p.engine.idle, ms), close: () => p.engine.stop(),
 		/** 停掉再重新打开，相当于断电重启。 */
-		reopen: async () => { await p.engine.stop(); p.engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: engine.config, now: clock?.now ?? Date.now, log: (row) => logs.push(row) }); p.hub = p.engine.hub; p.engine.start(); } };
+		reopen: async () => { await p.engine.stop(); p.engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: engine.config, language, now: clock?.now ?? Date.now, log: (row) => logs.push(row) }); p.hub = p.engine.hub; p.engine.start(); } };
 	scripts.agent = agent ?? coder(() => p.hub);
 	if (commands) { hub.setCommands(commands); if (verified === 'real') { await engine.verifyCommands(); } else if (verified) hub.commandsVerified(true); }
-	if (goals.length > 0 && leaves.length > 0) { const ok = hub.propose('示例', goals); hub.confirm(ok); hub.saveWbs({ goals, leaves, confirm: ok }); }
+	if (goals.length > 0 && leaves.length > 0) { const ok = hub.propose(offer, goals); hub.confirm(ok); hub.saveWbs({ goals, leaves, confirm: ok }); }
 	if (autostart) engine.start();
 	return p;
 }

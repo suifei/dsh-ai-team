@@ -3,9 +3,10 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { msg } from './messages.js';
 import { serial } from './proc.js';
 
 // quotepath 关掉，中文文件名才不会被转义；自动提交不弹签名密码框，也不触发用户的提交钩子。
@@ -27,7 +28,7 @@ export async function git(cwd, args, { ok = true, patience = PATIENCE, ...more }
 	for (const end = Date.now() + patience; ;) {
 		const row = await run(cwd, args, more);
 		if (row.code !== 0 && /index\.lock': File exists/.test(row.stderr) && Date.now() < end) { await sleep(100); continue; }            // 没拿到锁就什么都没做，重来是安全的
-		if (ok && row.code !== 0) throw new Error(`git ${args.join(' ')}：${row.stderr.trim()}`);
+		if (ok && row.code !== 0) throw new Error(`git ${args.join(' ')}: ${row.stderr.trim()}`);
 		return row;
 	}
 }
@@ -35,32 +36,28 @@ export const out = async (cwd, ...args) => (await git(cwd, args)).stdout.trim();
 const split = (text) => text.split('\0').filter(Boolean);
 const list = async (cwd, ...args) => split((await git(cwd, args)).stdout);
 
-/** 启动检查：没有 git、没有仓库、没有提交、没有身份、认不出主分支，分别给出原因。 */
+/** 启动检查：目录、git、仓库、提交、身份、主分支，缺哪样就给出哪样的原因。code 是原因的代号，what 是说给人类听的话。known：配置里写明的主分支。 */
 export async function inspect(root, known) {
-	try { await git(root, ['--version']); } catch { return { ready: false, code: 'NO_GIT', message: '没有安装 git' }; }
+	const no = (code, more = {}, what = msg(code, more)) => ({ ready: false, code, what, ...more });
+	if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) return no('no_folder', { root });      // 目录不在了，git 也起不来，不能说成没装 git
+	try { await git(root, ['--version']); } catch { return no('no_git'); }
 	const top = await git(root, ['rev-parse', '--show-toplevel'], { ok: false });
-	if (top.code !== 0) return { ready: false, code: 'NO_REPO', message: '项目目录不是 git 仓库，需要先创建' };
-	if ((await git(root, ['var', 'GIT_AUTHOR_IDENT'], { ok: false })).code !== 0) {
-		return { ready: false, code: 'NO_IDENTITY', message: 'git 还没有设置提交身份，请先设置 user.name 和 user.email' };
-	}
-	if ((await git(root, ['rev-parse', '-q', '--verify', 'HEAD'], { ok: false })).code !== 0) return { ready: false, code: 'NO_COMMIT', message: '仓库还没有任何提交' };
-	if (resolve(top.stdout.trim()) !== resolve(realpathSync(root))) {
-		return { ready: false, code: 'NOT_TOP', message: `项目目录在仓库 ${top.stdout.trim()} 里面，请把项目目录设为仓库根目录` };
-	}
-	const main = known ?? await detectMain(root);
-	if (main === null) {
-		return { ready: false, code: 'NO_MAIN', message: '认不出哪个是主分支，请指定', branches: (await out(root, 'branch', '--format=%(refname:short)')).split('\n') };
-	}
-	return { ready: true, main };
+	if (top.code !== 0) return [resolve(homedir()), dirname(resolve(root))].includes(resolve(root)) ? no('too_wide', { root }) : no('no_repo');      // 整个用户目录、整个磁盘不能建成仓库
+	if ((await git(root, ['var', 'GIT_AUTHOR_IDENT'], { ok: false })).code !== 0) return no('no_identity');
+	if ((await git(root, ['rev-parse', '-q', '--verify', 'HEAD'], { ok: false })).code !== 0) return no('no_commit');
+	if (resolve(top.stdout.trim()) !== resolve(realpathSync(root))) return no('not_top', { top: top.stdout.trim() });
+	const branches = (await out(root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).split('\n').filter((name) => name && !name.startsWith('issue/'));
+	if (known) return branches.includes(known) ? { ready: true, main: known } : no('no_main', { branches }, msg('main_gone', { name: known }));
+	const main = await detectMain(root, branches);
+	return main === null ? no('no_main', { branches }) : { ready: true, main };
 }
 
 /** 主分支 = git 的默认分支。识别不出来返回 null，由调用方询问人类。 */
-export async function detectMain(root) {
+async function detectMain(root, branches) {
 	const remote = (await git(root, ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], { ok: false })).stdout.trim();
-	const heads = (await out(root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).split('\n').filter((name) => name && !name.startsWith('issue/'));
-	if (remote) { const name = remote.slice(remote.indexOf('/') + 1); if (heads.includes(name)) return name; }
-	const named = heads.filter((name) => name === 'main' || name === 'master');
-	return named.length === 1 ? named[0] : heads.length === 1 ? heads[0] : null;
+	if (remote) { const name = remote.slice(remote.indexOf('/') + 1); if (branches.includes(name)) return name; }
+	const named = branches.filter((name) => name === 'main' || name === 'master');
+	return named.length === 1 ? named[0] : branches.length === 1 ? branches[0] : null;
 }
 
 /** 人类同意创建仓库前，先列出首次提交会包含哪些文件。临时仓库放在系统临时目录：放在项目里，中途断电留下的会混进首次提交，也会干扰同时在跑的 git。 */
@@ -78,7 +75,7 @@ export async function initRepo(root) {
 	const text = existsSync(ignore) ? await readFile(ignore, 'utf8') : '';
 	if (!/^\.ai-team\/?\s*$/m.test(text)) await writeFile(ignore, `${text}${text && !text.endsWith('\n') ? '\n' : ''}.ai-team/\n`);
 	await git(root, ['add', '-A']);
-	await git(root, ['commit', '-q', '-m', '初始化项目']);
+	await git(root, ['commit', '-q', '-m', 'Initial commit']);
 }
 
 /** 当成文档的文件。 */
@@ -159,18 +156,18 @@ export class Repo {
 
 	/** 把最新主分支合进任务分支。有冲突就把标记留在文件里，返回冲突文件。 */
 	async sync(dir, id) {
-		const merged = await git(dir, ['merge', '-q', '--no-edit', '-m', `issue ${id}: 同步主分支`, this.main], { ok: false });
+		const merged = await git(dir, ['merge', '-q', '--no-edit', '-m', `issue ${id}: merge ${this.main}`, this.main], { ok: false });
 		if (merged.code === 0) return [];
 		const files = await list(dir, 'diff', '-z', '--name-only', '--diff-filter=U');
-		if (files.length === 0) throw new Error(`同步主分支失败：${(merged.stderr || merged.stdout).trim()}`);
-		await this.commit(dir, `issue ${id}: 同步主分支，冲突待解决`);
+		if (files.length === 0) throw new Error(`Could not merge ${this.main} into the task: ${(merged.stderr || merged.stdout).trim()}`);
+		await this.commit(dir, `issue ${id}: merge ${this.main}, conflicts to be resolved`);
 		return files;
 	}
 
 	/** 任务被改写：旧内容留在提交历史里，文件从主分支重新开始，不另开分支。 */
 	async restart(dir, id) {
-		await this.commit(dir, `issue ${id}: 保存现场`);
-		const sha = await out(dir, 'commit-tree', `${this.main}^{tree}`, '-p', 'HEAD', '-p', this.main, '-m', `issue ${id}: 从主分支重新开始`);
+		await this.commit(dir, `issue ${id}: save work in progress`);
+		const sha = await out(dir, 'commit-tree', `${this.main}^{tree}`, '-p', 'HEAD', '-p', this.main, '-m', `issue ${id}: start again from ${this.main}`);
 		await this.reset(dir, sha);
 	}
 
@@ -219,7 +216,7 @@ export class Repo {
 		const merged = await git(dir, ['merge', '-q', '--no-ff', '--no-verify', '-m', `issue ${issue.id}: ${issue.title}`, issue.head], { ok: false });
 		if (merged.code === 0) return [];
 		const files = await list(dir, 'diff', '-z', '--name-only', '--diff-filter=U');
-		if (files.length === 0) throw new Error(`试合并失败：${(merged.stderr || merged.stdout).trim()}`);
+		if (files.length === 0) throw new Error(`The trial merge failed: ${(merged.stderr || merged.stdout).trim()}`);
 		return files;
 	}
 	headOf(dir) { return out(dir, 'rev-parse', 'HEAD'); }
@@ -240,7 +237,7 @@ export class Repo {
 	/** 主分支的文档里，包含任意一个词的每一行。 */
 	async grep(words, { regex = false } = {}) {
 		const { code, stdout, stderr } = await git(this.root, ['grep', '-z', '-n', '-I', '--no-color', regex ? '-E' : '-F', '-i', ...words.flatMap((word) => ['-e', word]), this.main, '--', ...DOCS.map((kind) => `:(icase)*.${kind}`)], { ok: false });
-		if (code > 1) throw new Error(`查找文档失败：${stderr.trim()}`);            // 1 是没有找到
+		if (code > 1) throw new Error(`Could not search the documents: ${stderr.trim()}`);            // 1 是没有找到
 		return stdout.split('\n').filter(Boolean).map((row) => row.split('\0')).map(([file, line, ...text]) => ({ file: file.slice(this.main.length + 1), line: Number(line), text: text.join('') }));
 	}
 
@@ -257,7 +254,7 @@ export class Repo {
 	async close(id, { keepBranch = false } = {}) {
 		const dir = this.path(id);
 		if (existsSync(dir)) {
-			if (keepBranch) await this.commit(dir, `issue ${id}: 任务终止，保存现场`).catch(() => {});
+			if (keepBranch) await this.commit(dir, `issue ${id}: task cancelled, save work in progress`).catch(() => {});
 			await this.#drop(dir);
 		}
 		if (keepBranch) return;
@@ -290,7 +287,7 @@ export class Repo {
 		return this.#lock(async () => {
 			const shown = await this.#here() ? await this.#shown() ?? from : null;
 			const { code, stderr } = await git(this.root, ['update-ref', '--stdin'], { ok: false, input: `${shown ? `update ${SHOWN} ${shown}\n` : ''}update refs/heads/${this.main} ${to} ${from}\n` });
-			if (code !== 0 && await this.head() === from) throw new Error(`更新不了主分支：${stderr.trim()}`);
+			if (code !== 0 && await this.head() === from) throw new Error(`Could not update ${this.main}: ${stderr.trim()}`);
 			return code === 0;
 		});
 	}
@@ -350,7 +347,7 @@ export class Repo {
 			const file = join(dir, '.gitignore'), text = existsSync(file) ? await readFile(file, 'utf8') : '';
 			if (/^\/?\.ai-team\/?\s*$/m.test(text)) return null;
 			await writeFile(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}.ai-team/\n`);
-			const to = await this.commit(dir, '忽略 .ai-team/ 目录');
+			const to = await this.commit(dir, 'Ignore .ai-team/');
 			before?.(to);
 			return await this.advance(from, to) ? to : null;
 		});

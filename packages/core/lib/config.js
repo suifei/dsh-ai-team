@@ -1,8 +1,9 @@
 /** 配置：内置默认值 ← 用户级 ~/.ai-team/config.yaml ← 项目级 <项目>/.ai-team/config.yaml，后者逐项覆盖前者。 */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { parse } from 'yaml';
+import { dirname, join } from 'node:path';
+import { parse, parseDocument } from 'yaml';
+import { msg, Problem } from './messages.js';
 
 // 这里只放程序运转要用的数。不放“做到多少次、多少步、多少用量、多长时间就停”的限制：程序不替模型喊停。
 export const DEFAULTS = Object.freeze({
@@ -20,34 +21,42 @@ const isMap = (value) => value !== null && typeof value === 'object' && !Array.i
 const ROLE_KEYS = new Set(['models', 'prompt']);
 
 /** 写错的配置必须报出来，不能悄悄忽略，否则用户以为改了其实没生效。 */
-function apply(base, input, where, path = '') {
-	if (!isMap(input)) throw new Error(`${where}：${path || '顶层'}必须是键值对`);
+function apply(base, input, file, path = '') {
+	const wrong = (say, at) => { throw new Problem(msg(say, { file, at })); };
+	if (!isMap(input)) wrong('config_shape', path);
 	const next = { ...base };
 	for (const [key, value] of Object.entries(input)) {
 		const at = path ? `${path}.${key}` : key;
 		if (path.startsWith('roles.')) {
-			if (!ROLE_KEYS.has(key)) throw new Error(`${where}：不认识的配置项 ${at}`);
-			if (key === 'prompt' && typeof value !== 'string') throw new Error(`${where}：${at} 必须是文字`);
-			if (key === 'models' && !(Array.isArray(value) && value.length > 0 && value.every((row) => isMap(row) && typeof row.provider === 'string' && typeof row.model === 'string'))) {
-				throw new Error(`${where}：${at} 必须是列表，每项写明 provider 和 model，从弱到强排列`);
-			}
+			if (!ROLE_KEYS.has(key)) wrong('config_unknown', at);
+			if (key === 'prompt' && typeof value !== 'string') wrong('config_text', at);
+			if (key === 'models' && !(Array.isArray(value) && value.length > 0 && value.every((row) => isMap(row) && typeof row.provider === 'string' && typeof row.model === 'string'))) wrong('config_models', at);
 			next[key] = value;
-		} else if (!(key in base)) throw new Error(`${where}：不认识的配置项 ${at}`);
-		else if (isMap(base[key])) next[key] = apply(base[key], value, where, at);
-		else if (typeof base[key] === 'string') { if (typeof value !== 'string') throw new Error(`${where}：${at} 必须是文字`); next[key] = value; }
-		else if (!Number.isInteger(value) || value < 1) throw new Error(`${where}：${at} 必须是正整数`);
+		} else if (!(key in base)) wrong('config_unknown', at);
+		else if (isMap(base[key])) next[key] = apply(base[key], value, file, at);
+		else if (typeof base[key] === 'string') { if (typeof value !== 'string') wrong('config_text', at); next[key] = value; }
+		else if (!Number.isInteger(value) || value < 1) wrong('config_number', at);
 		else next[key] = value;
 	}
 	return next;
 }
 
+const fileIn = (root) => join(root, '.ai-team', 'config.yaml');
+const read = (file, how) => { try { return how(readFileSync(file, 'utf8')); } catch (error) { throw new Problem(msg('config_syntax', { file, why: String(error?.message ?? error).split('\n')[0] })); } };
+
 export function loadConfig(project, home = homedir()) {
 	let config = DEFAULTS;
-	for (const root of new Set([home, project])) {
-		const file = join(root, '.ai-team', 'config.yaml');
+	for (const file of new Set([home, project].map(fileIn))) {
 		if (!existsSync(file)) continue;
-		const input = parse(readFileSync(file, 'utf8'));
+		const input = read(file, parse);
 		if (input !== null && input !== undefined) config = apply(config, input, file);
 	}
 	return config;
+}
+/** 把人类选定的主分支写进项目的配置。别的设置和注释都不动。 */
+export function chooseMain(project, name) {
+	const file = fileIn(project), doc = parseDocument(existsSync(file) ? readFileSync(file, 'utf8') : '');
+	doc.set('main', name);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, String(doc));
 }

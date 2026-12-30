@@ -20,7 +20,7 @@ export function fakeHost(brains, sessions = []) {
 				tools: { register: (tool) => { row.tools.set(tool.name, tool); }, restrict: (filter) => { row.allow = filter.allow; }, guard: (check) => { row.guards.push(check); }, getRegistration: (name) => ['bash', 'read', 'write', 'edit', 'glob', 'grep'].includes(name) ? {} : undefined } };
 			const agent = { id: sessionId, session: { id: sessionId }, ctx: scope, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup(message) {
 				done = (async () => {
-					const role = /工程师，一次/.test(row.system) ? 'agent' : /团队里的 QA/.test(row.system) ? 'qa' : 'pmo', brief = message.content[0].text; let concluded = false;
+					const role = /You are an engineer on this team/.test(row.system) ? 'agent' : /You are a QA on this team/.test(row.system) ? 'qa' : 'pmo', brief = message.content[0].text; let concluded = false;
 					row.role = role; row.brief = brief; row.attached = message.content.slice(1);
 					const turn = (content) => { emit('step/start'); emit('assistant/message', { message: { content }, usage: { inputTokens: 100, cacheReadTokens: 400, outputTokens: 20 } }); emit('step/end'); };
 					const s = { brief, cwd: meta.cwd, put: (files) => put(meta.cwd, files), async call(name, args = {}) { turn([]); if (stopped || signal?.aborted) throw new Error('stop'); const text = await row.tools.get(name).execute(args, { concludeTurn: () => { concluded = true; } }); if (concluded) throw new Error('stop'); return text; } };

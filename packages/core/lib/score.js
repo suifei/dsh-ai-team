@@ -1,4 +1,5 @@
 /** 把命令输出变成可以比较的结果。进退由这里判定，不听模型自己说。 */
+import { msg, render } from './messages.js';
 
 const num = (value) => Number.parseInt(value, 10);
 const sum = (output, pattern, pick) => {
@@ -60,11 +61,11 @@ export function parseTests(output) {
 }
 
 /** 输出太长时留头留尾，中间省略。给模型看的内容必须有固定上限。 */
-export function clip(text, max) {
+export function clip(text, max, language) {
 	const value = String(text ?? '').trim();
 	if (value.length <= max) return value;
 	const head = Math.floor(max / 3);
-	return `${value.slice(0, head)}\n…（省略 ${value.length - max} 字）…\n${value.slice(head - max)}`;
+	return `${value.slice(0, head)}\n${render(msg('omitted', { n: value.length - max }), language)}\n${value.slice(head - max)}`;
 }
 
 /**
@@ -75,7 +76,7 @@ export function summarize(rows) {
 	const conflict = rows.find((row) => row.kind === 'conflict');
 	if (conflict) return { pass: false, stage: 0, failed: conflict.names.length, total: null, names: conflict.names, output: conflict.output };
 	const build = rows.find((row) => row.kind === 'build');
-	if (build && !build.ok) return { pass: false, stage: 1, failed: 1, total: null, names: [], output: `构建失败：${build.command}\n${build.output}` };
+	if (build && !build.ok) return { pass: false, stage: 1, failed: 1, total: null, names: [], output: `$ ${build.command}\n${build.output}` };
 	let failed = 0, total = null;
 	const names = [], output = [];
 	for (const row of rows) {
@@ -85,7 +86,7 @@ export function summarize(rows) {
 		if (row.ok) continue;
 		failed += Math.max(1, tests.failed ?? 1);
 		names.push(...(tests.names.length > 0 ? tests.names : [row.command]));
-		output.push(`命令失败：${row.command}\n${row.output}`);
+		output.push(`$ ${row.command}\n${row.output}`);
 	}
 	return { pass: failed === 0, stage: 2, failed, total, names, output: output.join('\n\n') };
 }
@@ -99,10 +100,11 @@ export function compare(now, best) {
 	return 'same';
 }
 
+/** 一次检查的结果，一句话。给谁看，用 render 写成谁的语言。 */
 export function describe(score) {
-	if (!score) return '还没有检查过';
-	if (score.pass) return `全部通过${score.total == null ? '' : `（${score.total} 个测试）`}`;
-	if (score.stage === 0) return `有 ${score.failed} 个文件的冲突没解决`;
-	if (score.stage === 1) return '构建失败';
-	return `失败 ${score.failed} 项`;
+	if (!score) return msg('unchecked');
+	if (score.pass) return msg('passed', { total: score.total });
+	if (score.lost) return msg('tests_fewer', { n: score.lost });
+	if (score.stage === 0) return msg('conflicts', { n: score.failed });
+	return score.stage === 1 ? msg('build_failed') : msg('failing', { n: score.failed });
 }

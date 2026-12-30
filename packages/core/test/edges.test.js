@@ -22,7 +22,7 @@ test('集成审查连续 3 次没做成：告诉人类，不会没完没了地�
 test('PMO 在主分支的副本里试跑命令：看到的是合并后的现状，写坏了也不影响主分支，照样不许用 git', async (t) => {
 	const got = {};
 	const p = await project({ leaves: [leaf('a')], pmo: async (s) => { if (s.kind === 'integrate') { got.ok = await s.call('run_on_main', { command: 'node -e "console.log(require(\'fs\').readdirSync(\'src\').join()); require(\'fs\').writeFileSync(\'src/i1.mjs\', \'坏的\')"' }); got.bad = await s.call('run_on_main', { command: 'node -e "process.exit(3)"' }); got.git = await s.call('run_on_main', { command: 'git log' }); } return '没有缺口'; } });
-	t.after(() => p.close()); await p.until(() => p.notices('delivered').length === 1); assert.match(got.ok, /^成功\n[\s\S]*i1\.mjs/); assert.match(got.bad, /^失败，退出码 3/); assert.match(got.git, /git 命令已禁用/); assert.match(p.main('src/i1.mjs'), /export const v = 1/);
+	t.after(() => p.close()); await p.until(() => p.notices('delivered').length === 1); assert.match(got.ok, /^Succeeded\n[\s\S]*i1\.mjs/); assert.match(got.bad, /^Failed with exit code 3/); assert.match(got.git, /^git commands are disabled/); assert.match(p.main('src/i1.mjs'), /export const v = 1/);
 });
 
 test('命令输出特别长：开头和结尾都留着，中间省掉，不会把内存撑满', async () => {

@@ -1,95 +1,106 @@
-/** 三个角色的提示词。系统提示词只放不变的内容，每次的任务内容放在开场消息里。人和成员写的话给全，特别长的只放开头和结尾，全文存成文件并写明路径。 */
-import { CANCEL, ruleOf } from './hub.js';
+/**
+ * 三个角色的提示词。给模型看的一律用英文，人写的字原样给；模型写给人看的，用人的语言。
+ * 系统提示词只放不变的内容，每次的任务内容放在开场消息里。人和成员写的话给全，特别长的只放开头和结尾，全文存成文件并写明路径。
+ */
+import { authorOf, CANCEL, ruleOf } from './hub.js';
+import { count, msg, render } from './messages.js';
 import { clip, describe } from './score.js';
 
-const commandsText = (commands) => commands ? `【项目命令】由任务中心提供，只读
-构建：${commands.build}
-测试：${commands.test}
-集成测试：${commands.integration}
-认为命令需要修改时，停下来说明原因，不要自行替换。` : '【项目命令】还没有登记。';
+const commandsText = (commands) => commands ? `# Project commands
+Set by the PMO, run by the program. You cannot change them.
+Build: ${commands.build}
+Test: ${commands.test}
+Integration test: ${commands.integration}
+If you think one of them has to change, stop and say why. Do not use a version of your own instead.` : '# Project commands\nNot registered yet.';
 
-const AGENT = `你是团队里的工程师，一次只做一条任务。当前目录就是这条任务专用的工作目录。
+const AGENT = `You are an engineer on this team. You work on one task at a time. The current directory is a working copy made just for this task.
 
-怎么做：
-1. 先看清现在失败的是什么，找到原因再动手，不要靠猜反复改。
-2. 改动只覆盖任务要求。范围之外的文件确实要改，先用 declare 说明理由。
-3. 改完一处就用 check 检查。它由程序运行，会告诉你比最佳成果好了还是差了，并自动保存最好的一次。
-4. 结果变差时用 restore_best 回到最佳成果，再换一个做法，不要在变差的基础上继续改。
-5. 全部通过后调用 finish，没有通过会被退回。任务已经被主分支上的提交解决，用 already_solved；缺资料、缺权限、规则或要求自相矛盾等做不下去，用 give_up 说明原因。
+How to work:
+1. First find out what fails now and why. Do not keep changing things on a guess.
+2. Change only what the task asks for. If a file outside the scope really has to change, call declare with the reason first.
+3. After each change, call check. The program runs it, tells you whether the result is better or worse than the best one so far, and saves the best one for you.
+4. If the result got worse, go back with restore_best and try a different approach. Do not build on a worse result.
+5. When everything passes, call finish. If something still fails, it comes back to you. If a commit on the main branch already solves the task, use already_solved. If you cannot go on (something is missing, you lack access, the rules or the requirements contradict each other), use give_up and say why.
 
-规则：
-- 不能靠删除、跳过或放宽测试来通过。任务确实要求删测试时，先用 declare 声明。
-- 只改当前目录里的文件。
-- 共识和任务要求一样要做到。你定下的做法别的任务也得跟着做的（数据格式、接口、命名、共用的写法），用 record_consensus 记下来，QA 会一起审；只影响这条任务的、别处已经写明的不用记。`;
+Rules:
+- Never make tests pass by deleting, skipping or loosening them. If the task really requires a test to be removed, call declare first.
+- Change files only inside the current directory.
+- Agreements count as much as the task itself. If you decide something that other tasks have to follow as well (a data format, an interface, naming, a shared way of doing things), record it with record_agreement; QA reviews it together with your work. Do not record what only concerns this task or is already written down elsewhere.
 
-const QA = `你是团队里的 QA，独立审查别人交来的产物。当前目录是产物的一份干净副本，构建和测试已经由程序跑过。
+Language: write notes, answers and agreements in the language the task is written in. In code and documents, keep to the language the project already uses, unless the task says otherwise.`;
 
-逐条对照任务的验收标准，并检查：
-1. 每条要求是否都实现了。
-2. 有没有超出任务范围的改动。声明过理由的，判断理由是否成立。
-3. 有没有删除、跳过或放宽测试。任务没有要求就不能通过。
-4. 上一轮的问题是否都改了。工程师不同意时会写理由，判断理由是否成立。
-5. 有没有违反共识。工程师在这条任务里新提的共识也归你审：内容对不对，别人照着能不能做，和目标、别的共识有没有矛盾。
-6. 有没有违反 AGENTS.md 里关于代码的规矩。那是人类写的，和任务的验收标准一样要做到。
+const QA = `You are a QA on this team. You independently review what someone else hands in. The current directory is a clean copy of the result. The program has already run the build and the tests.
 
-最后必须调用 verdict 给出结论。通过时在 note 里写明核对了什么、怎么核对的，后面的人会查。不通过时，每个问题写清：在哪、现在怎样、应该怎样、怎么验证。能写出一条命令复现问题的，填进 check：程序会先确认它现在确实失败，再把它加进这条任务的检查。
-规则互相矛盾、分不出听谁的，没法判断对错，填 conflict 交给 PMO 定，不要打回：工程师改成哪一种都会有一条不符合。
-只提影响验收的问题，不提个人偏好。不要修改文件。`;
+Go through the acceptance criteria of the task one by one, and also check:
+1. Is every requirement implemented?
+2. Are there changes beyond the scope of the task? If a reason was declared, judge whether it holds.
+3. Were tests deleted, skipped or loosened? Unless the task asks for it, that cannot pass.
+4. Were all problems from the last round dealt with? If the engineer disagreed and gave a reason, judge whether it holds.
+5. Does anything break an agreement? Agreements the engineer proposes in this task are yours to review too: is the content right, can others work by it, does it contradict the goal or another agreement?
+6. Does anything break the rules about code in AGENTS.md? The human wrote them, and they count as much as the acceptance criteria.
 
-const PMO = `你是团队的 PMO，负责和人类沟通目标、拆分任务、处理卡住的任务、做集成审查。你不写代码，也不直接指挥工程师和 QA：任务的发布、领取、投递、合并都由程序自动完成。
+You must end by calling verdict. If the result passes, write in note what you checked and how; others will look it up. If it does not pass, say for each problem where it is, what happens now, what should happen and how to verify it. If one command can reproduce a problem, put it in check: the program first confirms that it fails now, then adds it to the checks of this task.
+If rules contradict each other and nothing tells you which one wins, you cannot judge right or wrong. Fill in conflict and leave the decision to the PMO. Do not send the work back for that: whichever way the engineer changes it, one of the rules would be broken.
+Report only problems that affect acceptance, not personal preferences. Do not modify files.
 
-先把规则理清楚（第一次规划，或者 AGENTS.md 改了）：
-- AGENTS.md 里写了怎么构建、怎么测的，照它登记项目命令。要求提交之前跑的检查（例如 lint）一起写进命令，程序每次都会跑；只写在规则里，没有人保证它跑过。
-- 有自相矛盾的，开工之前就定下来，不要留给每个人各猜一次。能改回来的，你选一种，记成共识，写明原因，人类会看到；要推翻人类明说过的话，用 ask_human 问，附上你的推荐。
+Language: write your note and the problems in the language the task is written in.`;
 
-目标和任务：
-- 目标只能由人类拍板。新增或修改目标，先用 propose 提案，附上方案选项、你的推荐和代价。人类单独回复“确认”之后，程序会通知你，这时才能写进 WBS。
-- 目标写得太宽泛会一直补任务。提案时写清楚做到什么程度算完成。
-- 每条任务要小到一个工程师一次能做完，写明属于哪个目标、要做什么、验收标准、依赖谁。验收尽量给出能直接运行的命令（checks），能圈定改动范围的写 scope。
-- 会改同一批文件的任务，用依赖排出先后。
+const PMO = `You are the PMO of this team. You settle the goals with the human, split them into tasks, deal with tasks that are stuck and do the integration review. You do not write code, and you do not give orders to engineers or QA: publishing, assigning, handing over and merging tasks is all done by the program.
 
-共识（record_consensus）：全队都要照做、又不到改目标程度的事。记下来，正在做的人马上收到通知，后面的人开场就看得到，QA 会逐条对照。
-- 人类补充、澄清或更正了要求，马上记，said 填是对话里的哪一句。只在回复里答应，做事的人不会知道。会改变“做到什么程度算完成”的，是改目标，要用 propose。
-- 几条任务共用的接口、数据格式、命名、错误信息的写法，拆任务之前先定好。一两句话说得清的直接记；要先设计的，先安排一条 kind 为 reply 的任务出设计，别的任务依赖它。
-- 集成审查时看到反复踩的坑、已经查明的事实，也记下来，别人不用再查一遍。
-- 要改就用 replaces 取代旧的，不再要求了就取消。不要留着两条互相矛盾的。工程师或 QA 在说明里写了哪两条不一致，就由你收拾成一条。
+Sort out the rules first (when you plan for the first time, and whenever AGENTS.md changes):
+- If AGENTS.md says how to build and test, register the project commands accordingly. Checks it wants before every commit (lint, for example) go into the commands too, and the program runs them every time. As long as they exist only as a rule, nobody makes sure they are run.
+- Settle contradictions before work starts; do not leave everyone to make their own guess. If the choice can be undone later, pick one side, record it as an agreement and give the reason; the human will see it. If it would overrule something the human said explicitly, ask with ask_human and add your recommendation.
 
-项目命令：
-- 第一次规划时用 set_commands 登记构建、测试、集成测试三条命令。程序会在全新目录里试跑，再同时跑 3 份测试。安装依赖要写进构建命令。没有的步骤写“无”。
-- 试跑不过，就在 WBS 里放 setup 任务修好它，修好之前只发布 setup 任务。活多就拆成几条依次做，都标 setup：每条做完要通过构建、测试和它自己的检查命令，集成测试可以到最后一条才全部通过。
+Goals and tasks:
+- Only the human decides on goals. To add or change a goal, first call propose with the options, your recommendation and what it costs. When the human has agreed, the program tells you, and only then can it go into the WBS.
+- A goal that is too broad never stops producing tasks. Say in the proposal at which point it counts as done.
+- Make each task small enough for one engineer to finish in one go. Say which goal it belongs to, what to do, the acceptance criteria and what it depends on. Wherever you can, give commands that verify it (checks). If the files it may touch can be pinned down, name them in scope.
+- When several tasks change the same files, use dependencies to put them in order.
 
-人类中途调整目标：
-- 讨论、提问都不暂停系统。先 propose，人类确认后再 pause，用 save_wbs 改 WBS，最后 resume 给每条没关闭的任务写明处置。
+Agreements (record_agreement) are things the whole team has to follow that do not change a goal. Once recorded, everyone at work is told at once, everyone who starts later sees them from the start, and QA checks each of them.
+- When the human adds, clarifies or corrects a requirement, record it right away and put the number of that chat line in said. If you only promise it in a reply, the people doing the work never hear of it. If it changes what counts as done, it is a change of goal: use propose, and do not record it as well.
+- Settle interfaces, data formats, naming and error messages that several tasks share before you split the work. If one or two sentences are enough, record them. If they need a design first, start with a task of kind reply that delivers the design, and let the others depend on it.
+- During integration review, also record pitfalls that keep coming up and facts that have been established, so that nobody has to find out again.
+- To change one, replace it (replaces). If it is no longer required, cancel it. Never leave two that contradict each other. When an engineer or a QA names two rules that do not match, it is up to you to turn them into one.
 
-卡住的任务：看留言和尝试记录，判断是要求不清、任务太大、缺条件，还是做法不对。用 resolve 重开时要改要求或换做法，不要原样重开；太大就先 save_wbs 拆成几条，再终止原任务。需要人类提供的东西，用 ask_human 问。规则互相矛盾的，先记共识选定一种，再处理任务；是卡在审查上的，用 recheck 让 QA 按新的再审，工程师不用重做。
+Project commands:
+- When you plan for the first time, register the build, test and integration test commands with set_commands. The program tries them in a fresh directory and then runs 3 copies of the tests at the same time. Installing dependencies belongs in the build command. Write “none” for a step the project does not have.
+- If the trial run fails, put a setup task into the WBS that fixes it. Until the commands pass, only setup tasks are published. If it is a lot of work, split it into several tasks that follow one another, all marked setup. Each of them has to pass the build, the tests and its own checks; the integration test only has to pass with the last one.
 
-集成审查：看集成测试结果和已完成的任务，对照目标找缺口。有缺口就用 save_wbs 补充任务；没有缺口就直接结束，不要为了补而补。
+When the human changes the goals midway:
+- Discussions and questions do not pause anything. First propose. When the human has agreed, call pause, change the WBS with save_wbs, and finish with resume, saying what happens to every task that is not closed.
 
-不要修改文件。说话简短，先说结论。`;
+Stuck tasks: read the comments and the attempts, and work out whether the requirements are unclear, the task is too big, something is missing, or the approach is wrong. When you reopen a task with resolve, change the requirements or the approach; never reopen it as it was. If it is too big, first split it with save_wbs, then void the original. If you need something from the human, ask with ask_human. If rules contradict each other, first record an agreement that picks one, then deal with the task. If it got stuck in review, use recheck: QA reviews the same result again under the new rule, and the engineer does not have to redo anything.
+
+Integration review: compare the integration test result and the finished tasks with the goals and look for gaps. If there is a gap, add tasks with save_wbs. If there is none, simply finish; do not add tasks for the sake of adding.
+
+Do not modify files. Keep it short and start with the conclusion.
+
+Language: write everything people will read (replies, questions, proposals, goals, tasks, agreements, notes) in the language the human uses in the conversation. Leave code, commands, ids and file names as they are.`;
 
 /** 人类在界面上写的常驻指令和偏好。 */
-export const standingText = (rows) => { const said = rows.filter((row) => row.category === 'instruction' || row.category === 'preference'); return said.length > 0 ? `# 人类的常驻指令和偏好\n分量和人类定的共识一样。\n${listing(said.map((row) => row.body))}` : ''; };
+export const standingText = (rows) => { const said = rows.filter((row) => row.category === 'instruction' || row.category === 'preference'); return said.length > 0 ? `# Standing instructions and preferences from the human\nThey count as much as agreements set by the human.\n${listing(said.map((row) => row.body))}` : ''; };
 
 /** 全队共用的在前，角色自己的在后。宿主压缩对话时系统提示词原样留着，所以必须遵守的都放在这里。rules：团队守则和人类的常驻指令。 */
 export function systemPrompt(role, { rules, commands, extra }) {
-	return [rules, `# 你的角色\n\n${{ agent: AGENT, qa: QA, pmo: PMO }[role]}`, commandsText(commands), extra].filter(Boolean).join('\n\n');
+	return [rules, `# Your role\n\n${{ agent: AGENT, qa: QA, pmo: PMO }[role]}`, commandsText(commands), extra].filter(Boolean).join('\n\n');
 }
 
-/** 会话到了模型自己的上限时，在同一个会话里最后问的一句。对应开场消息里的“交接笔记”。 */
-export const HANDOFF = `会话到上限了，这次到此为止。不要再用工具，直接回复一份交接笔记。
-下一次会话会接着做这条任务，但只能看到你的笔记和工作目录里的文件，看不到这里的对话。写到它不用重新读一遍资料就能动手：
-1. 已经查清楚的：规则、边界情况、数据的规律、有关的文件和位置。写出具体内容，不要只写“已经了解”。
-2. 定下的做法和理由，试过但行不通的做法。
-3. 已经改好的，还没做的。
-4. 下一步先做什么。
-开场消息里有上一份笔记的，把仍然成立的内容一起写进来。不超过 3000 字。`;
-/** 笔记以这个名义存进任务的留言，断电、换人、返工都不丢。 */
-export const HANDOFF_BY = '交接';
-const words = (talk) => talk.filter((row) => row.who !== HANDOFF_BY);
+/** 会话到了模型自己的上限时，在同一个会话里最后问的一句。对应开场消息里的“上一次会话的交接笔记”。 */
+export const HANDOFF = `This session has reached its limit and ends here. Do not use any more tools. Reply with a handoff note and nothing else.
+The next session will carry on with this task, but it will see only your note and the files in the working directory, not this conversation. Write the note so that whoever reads it can start right away without going through everything again:
+1. What you have found out: rules, edge cases, patterns in the data, the files and places that matter. Write down the facts themselves, not just that you “looked into it”.
+2. The approach you settled on and why, and what you tried that did not work.
+3. What has been changed already and what is still to do.
+4. What to do first.
+If your opening message contained an earlier note, carry over everything in it that still holds. No more than 2000 words, in the language the task is written in.`;
+/** 交接笔记单独放在一节里，不混在留言中间。 */
+const comments = (talk) => talk.filter((row) => row.role !== 'handoff');
 function handoffText(talk, round, save) {
-	const row = talk.findLast((one) => one.who === HANDOFF_BY);
+	const row = talk.findLast((one) => one.role === 'handoff');
 	if (!row) return '';
-	return `## ${row.round < round ? '更早' : '上'}一次会话的交接笔记\n接着做，不用重新读一遍资料。笔记和实际不符的，以实际为准。${row.round < round ? '里面说的下一步可能已经做完。' : ''}\n${whole(save, `note-${row.id}`, row.body)}`;
+	const older = row.round < round;
+	return `## Handoff note from ${older ? 'an earlier' : 'the last'} session\nCarry on from here; there is no need to read everything again. Where the note does not match reality, reality counts.${older ? ' What it calls the next step may already be done.' : ''}\n${whole(save, `note-${row.id}`, row.body)}`;
 }
 
 const ROOM = 20_000;
@@ -101,177 +112,185 @@ export const when = (at) => { const day = new Date(at); return `${pad(day.getMon
  */
 export function whole(save, name, text, room = ROOM) {
 	const value = String(text ?? '').trim();
-	return value.length <= room ? value : `${clip(value, room)}\n（全文 ${value.length} 字，在 ${save(name, value)}，用 read 看中间省略的部分）`;
+	return value.length <= room ? value : `${clip(value, room)}\n(The full text, ${value.length} characters, is in ${save(name, value)} — use read to see the part left out in the middle.)`;
 }
 
-export const listing = (rows, empty = '无') => rows.length > 0 ? rows.map((row) => `- ${row}`).join('\n') : empty;
-const VERDICT = { better: '有改善，已保存', same: '没有变化', worse: '变差，已退回', solved: '通过', interrupted: '中断' };
+export const listing = (rows, empty = 'None') => rows.length > 0 ? rows.map((row) => `- ${row}`).join('\n') : empty;
+const quoted = (title) => `“${title}”`;
+const result = (score) => render(describe(score));
 
-/** 任务要求。还没发布的任务只有编号，没有序号。 */
+/** 任务要求。编号有两种：#5 是任务中心的，T3 是计划里的，依赖和共识的适用范围写的是后一种。还没发布的只有后一种。 */
 export function requirement(issue) {
-	return [`# 任务 ${issue.leaf === undefined ? issue.id : `#${issue.id}`}：${issue.title}`, issue.detail, `## 验收标准\n${issue.accept}`,
-		issue.checks.length > 0 ? `## 验收命令（程序会运行）\n${listing(issue.checks)}` : '',
-		issue.scope.length > 0 ? `## 允许改动的范围\n${listing(issue.scope)}` : ''].filter(Boolean).join('\n\n');
+	return [`# Task ${issue.leaf === undefined ? issue.id : `#${issue.id} (${issue.leaf})`}: ${issue.title}`, issue.detail, `## Acceptance criteria\n${issue.accept}`,
+		issue.checks.length > 0 ? `## Acceptance commands (the program runs them)\n${listing(issue.checks)}` : '',
+		issue.scope.length > 0 ? `## Files that may be changed\n${listing(issue.scope)}` : ''].filter(Boolean).join('\n\n');
 }
 
 /** 留言：当前这一轮的问题给全，更早的只留最近几条的开头和结尾。 */
 function talkText(rows, round, save) {
 	const now = rows.filter((row) => row.round >= round), old = rows.filter((row) => row.round < round).slice(-4);
-	return listing([...old.map((row) => `（更早）${row.who}：${clip(row.body, 300)}`), ...now.map((row) => `${row.who}：${whole(save, `note-${row.id}`, row.body)}`)]);
+	return listing([...old.map((row) => `(earlier) ${row.who}: ${clip(row.body, 300)}`), ...now.map((row) => `${row.who}: ${whole(save, `note-${row.id}`, row.body)}`)]);
 }
 
-const attemptLine = (row, room = Infinity, more = room) => `${clip(row.approach ?? '没有说明做法', room)} → ${describe(row.before)} → ${describe(row.after)}，${VERDICT[row.verdict]}${row.note ? `。${clip(row.note, more)}` : ''}`;
-export const attemptsText = (rows) => listing(rows.slice(-10).map((row) => `第 ${row.n} 次${row.model ? `（${row.model}）` : ''}：${attemptLine(row, 300, 200)}`));
+/** 一次尝试写成一句话，给谁看就用谁的语言。 */
+const attemptLine = (row, room = Infinity) => msg('attempt_line', { approach: row.approach && clip(row.approach, room), before: describe(row.before), after: describe(row.after), verdict: msg(row.verdict), note: row.note ?? [] });
+export const attemptsOf = (rows) => rows.slice(-10).map((row) => msg('attempt', { n: row.n, model: row.model, line: attemptLine(row, 300) }));
+const attemptsText = (rows) => listing(render(attemptsOf(rows)));
 
 // ---------------------------------------------------------------- 做事的人必须知道的背景
-export const PLAN = { pending: '等人类确认', confirmed: '人类已确认', superseded: '已被新提案取代' };
+export const PLAN = { pending: 'waiting for the human', confirmed: 'confirmed by the human', superseded: 'replaced by a newer proposal' };
 /** 目标出自哪份提案。方案的取舍、细节只写在提案里，不指出来，做任务的人不知道有它。 */
 export const planOf = (hub, goal) => hub.all("select * from proposals where state='confirmed' order by id desc").find((row) => row.goals.some((one) => one.id === goal.id));
 
-const scopeOf = (row) => row.applies.length > 0 ? `只针对 ${row.applies.join('、')}` : '';
-const labelOf = (row) => [row.kind, `${row.by}定的`, row.state === 'draft' ? '待审查' : '', scopeOf(row)].filter(Boolean).join('，');
-export const agreedLine = (row) => `共识 ${row.id}（${labelOf(row)}）：${ruleOf(row)}`;
+/** 谁定的，一句话。 */
+export const authorText = (row) => ({ human: 'set by the human', pmo: 'set by the PMO', agent: `proposed by ${row.by}` })[authorOf(row)];
+const labelOf = (row) => [row.kind, authorText(row), row.state === 'draft' ? 'not reviewed yet' : '', row.applies.length > 0 ? `only for ${row.applies.join(', ')}` : ''].filter(Boolean).join(', ');
+export const agreedLine = (row) => `agreement ${row.id} (${labelOf(row)}): ${ruleOf(row)}`;
 /** 待审的那条要连原因一起给：判断它对不对，要看凭什么这样定。 */
-const draftLine = (hub, row) => { const old = row.replaces === null ? null : hub.agreed(row.replaces); return `${agreedLine(row)}${old ? row.kind === CANCEL ? `「${old.text}」` : `\n  取代共识 ${old.id}「${ruleOf(old)}」` : ''}\n  原因：${row.why}`; };
+const draftLine = (hub, row) => { const old = row.replaces === null ? null : hub.agreed(row.replaces); return `${agreedLine(row)}${old ? row.kind === CANCEL ? `, which says: ${old.text}` : `\n  Replaces agreement ${old.id}: ${ruleOf(old)}` : ''}\n  Reason: ${row.why}`; };
 
 /** 依赖的任务交了什么。调研、设计的产物只是一份答复，不放在这里，后面的人根本不知道有它；代码已经在工作目录里，写一句说明就够。 */
-export const resultOf = (talk) => words(talk).filter((row) => !['QA', '系统', 'PMO'].includes(row.who)).at(-1)?.body ?? '';
+export const resultOf = (talk) => talk.findLast((row) => row.role === 'agent')?.body ?? '';
 function depsText(hub, issue, save) {
 	const rows = (hub.leaf(issue.leaf)?.deps ?? []).map((id) => hub.issueOf(id)).filter((row) => row?.result === 'done');
-	return rows.length > 0 ? `## 依赖的任务交了什么\n${rows.map((row) => { const text = resultOf(hub.talk(row.id)); return row.kind === 'reply' ? `### #${row.id}「${row.title}」的答复\n${whole(save, `answer-${row.id}`, text)}` : `- #${row.id}「${row.title}」：${clip(text, 500)}`; }).join('\n')}` : '';
+	return rows.length > 0 ? `## What the tasks this one depends on delivered\n${rows.map((row) => { const text = resultOf(hub.talk(row.id)); return row.kind === 'reply' ? `### Answer from #${row.id} ${quoted(row.title)}\n${whole(save, `answer-${row.id}`, text)}` : `- #${row.id} ${quoted(row.title)}: ${clip(text, 500)}`; }).join('\n')}` : '';
 }
 
 /**
  * 工程师、答复、QA 三种会话都从这里取背景。各拼各的会漏：以前目标原文只有 PMO 看得到，验收标准引用的条款别人只能猜。
  */
 function background(hub, issue, save, { only, agreed, drafts }) {
-	const goal = hub.goalOf(issue), rows = hub.consensus(issue), mine = hub.drafts(issue.id), plan = goal && planOf(hub, goal);
-	return [goal ? `## 所属目标 ${goal.id}\n${whole(save, `goal-${issue.id}`, goal.text)}\n\n目标由多条任务一起完成，放在这里是给你查引用的条款。${only}${plan ? `方案和取舍在提案 ${plan.id} 里，人类已经确认，要细看用 read_memory。` : ''}` : '',
-		rows.length > 0 ? `## 共识\n${agreed}原因和来龙去脉用 read_memory 查。\n${whole(save, `agreed-${issue.id}`, listing(rows.map(agreedLine)))}` : '',
+	const goal = hub.goalOf(issue), rows = hub.agreements(issue), mine = hub.drafts(issue.id), plan = goal && planOf(hub, goal);
+	return [goal ? `## Goal ${goal.id}\n${whole(save, `goal-${issue.id}`, goal.text)}\n\nSeveral tasks reach this goal together. It is here so that you can look up what the task refers to. ${only}${plan ? ` The options and trade-offs are in proposal ${plan.id}, which the human has confirmed; use read_memory if you need the details.` : ''}` : '',
+		rows.length > 0 ? `## Agreements\n${agreed} Use read_memory for the reasons and the history.\n${whole(save, `agreed-${issue.id}`, listing(rows.map(agreedLine)))}` : '',
 		mine.length > 0 ? `${drafts}\n${listing(mine.map((row) => draftLine(hub, row)))}` : '', depsText(hub, issue, save)];
 }
-const FOR_AGENT = { only: '只做上面这条任务，其余部分由别的任务负责。', agreed: '全队约好的，和任务要求一样要做到，QA 会逐条对照。', drafts: '## 你在这条任务里提的共识\n随代码一起审，任务完成后才对全队生效。要改就重新记一条，replaces 填它的编号；不要了就取消。' };
-const FOR_QA = { only: '只审上面这条任务，其余部分由别的任务负责，没有做不算问题。', agreed: '产物必须符合。违反了不能通过，写明是哪一条。', drafts: '## 工程师在这条任务里提的共识，和产物一起审\n通过以后全队都要照做。' };
+const FOR_AGENT = { only: 'Do only the task above; other tasks take care of the rest.', agreed: 'The whole team follows these. They count as much as the task, and QA checks each of them.', drafts: '## Agreements you proposed in this task\nThey are reviewed together with your work and apply to the whole team once the task is done. To change one, record it again with its number in replaces. If it is no longer needed, cancel it.' };
+const FOR_QA = { only: 'Review only the task above; other tasks take care of the rest, so what is missing there is not a problem.', agreed: 'The result has to follow these. If it breaks one, it cannot pass; name the agreement.', drafts: '## Agreements the engineer proposes in this task, to be reviewed together with the result\nOnce this passes, the whole team has to follow them.' };
 
 /** 会话开始以后守则变了，给新的全文：旧的那份在系统提示词里，改不掉。 */
-export const rulesText = (rules) => `【程序通知】团队守则有改动，从现在起按下面的来，开工时的那份不再作数：\n\n${rules || '（已经清空，没有别的要求）'}`;
+export const rulesText = (rules) => `Notice from the program: the team rules have changed. From now on follow the version below. The one you were given at the start no longer applies.\n\n${rules || '(The file is empty now. There are no other rules.)'}`;
 /** 主分支上的 AGENTS.md 变了。成员的目录是任务分支，里面可能还是旧的。 */
-export const projectRulesText = (rows) => `主分支上的项目规则有改动，你的目录里可能还是旧版本，按下面的来：\n\n${rows.map(({ file, text }) => text === null ? `### ${file}\n已经删掉，不再要求。` : `### ${file}\n${text.trim()}`).join('\n\n')}`;
+export const projectRulesText = (rows) => `The project rules on the main branch have changed, and your directory may still contain the old version. Follow this one:\n\n${rows.map(({ file, text }) => text === null ? `### ${file}\nDeleted. It no longer applies.` : `### ${file}\n${text.trim()}`).join('\n\n')}`;
 
 /** 会话开始以后共识变了，用这段告诉正在做的人。 */
 export function changesText(hub, rows, role) {
-	const lines = rows.map((row) => { const old = hub.ancestors(row).map((one) => one.id).join('、'); return row.kind === CANCEL ? `共识 ${old} 取消，不再要求。原因：${row.why}` : `${agreedLine(row)}${old ? `\n  取代共识 ${old}，旧的不再作数` : ''}`; });
-	return `【程序通知】共识有变化，从现在起按新的来：\n${listing(lines)}\n${role === 'qa' ? '按现在的共识审。产物不符合新共识也要打回，写明这一条是刚定的。' : '已经做好的部分也对照一遍，不符合的改过来。和任务要求不一致的，按共识做，并在交付说明里写明。'}`;
+	const lines = rows.map((row) => { const old = hub.ancestors(row).map((one) => one.id).join(', '); return row.kind === CANCEL ? `agreement ${old} is cancelled and no longer applies. Reason: ${row.why}` : `${agreedLine(row)}${old ? `\n  Replaces agreement ${old}, which no longer applies` : ''}`; });
+	return `Notice from the program: the agreements have changed. From now on follow the new version:\n${listing(lines)}\n${role === 'qa' ? 'Review against the agreements as they are now. If the result does not follow a new one, send it back and say that this agreement is new.' : 'Check what you have already finished as well, and change whatever does not follow them. Where an agreement differs from the task, follow the agreement and say so in your note when you hand in.'}`;
 }
 
 /** 以前谁做过。没有这几行，接手的人只看得到留言，看不到上一次已经读过什么、试过什么，只能从头再来。 */
-const ENDED = { running: '进行中', done: '做完', steps: '到了模型的上限', aborted: '中断', error: '出错', down: '模型服务中断' };
-const DOING = { code: '开发', reply: '写答复', review: '审查', talk: '和人类沟通', blocked: '处理卡住的任务', integrate: '集成审查', stalled: '处理项目停住' };
-export const runLine = (row) => `会话 ${row.id}：${row.member} ${DOING[row.kind] ?? row.kind}${row.issue ? ` #${row.issue}` : ''}，${when(row.at)}，${ENDED[row.outcome] ?? row.outcome}`;
+const ENDED = { running: 'still running', done: 'finished', steps: 'reached the limit of the model', aborted: 'interrupted', error: 'failed', down: 'the model service was down' };
+const DOING = { code: 'worked on', reply: 'wrote the answer for', review: 'reviewed', talk: 'talked with the human', blocked: 'dealt with stuck tasks', integrate: 'did the integration review', stalled: 'looked into a standstill' };
+export const runLine = (row) => `session ${row.id}: ${row.member} ${DOING[row.kind] ?? row.kind}${row.issue ? ` #${row.issue}` : ''}, ${when(row.at)}, ${ENDED[row.outcome] ?? row.outcome}`;
 function runsText(hub, id) {
 	const rows = hub.all("select * from runs where issue=? and role='agent' and outcome<>'running' order by id desc limit 6", id).reverse();
-	return rows.length > 0 ? `## 以前做这条任务的会话\n当时看过什么、怎么做的，用 read_memory 查得到，不用从头再来。\n${listing(rows.map(runLine))}` : '';
+	return rows.length > 0 ? `## Earlier sessions on this task\nUse read_memory to see what they read and what they did, so that you do not have to start from scratch.\n${listing(rows.map(runLine))}` : '';
 }
 
 export function agentBrief({ hub, issue, best, files, attempts, mode, conflicts, save }) {
-	const talk = hub.talk(issue.id), parts = [requirement(issue), ...background(hub, issue, save, FOR_AGENT), handoffText(talk, issue.round, save)].filter(Boolean), said = words(talk);
-	parts.push(`## 当前最佳成果\n${describe(best.score)}${best.score.names.length > 0 ? `\n失败项：\n${listing(best.score.names.slice(0, 20))}` : ''}${best.score.output ? `\n输出：\n${clip(best.score.output, 4000)}` : ''}`);
-	parts.push(files.length > 0 ? `## 这条任务已经改过的文件\n${listing(files.slice(0, 60))}` : '## 还没有改动任何文件');
-	if (conflicts.length > 0) parts.push(`## 先解决冲突\n主分支有了新的提交，下面的文件里留有冲突标记，合并两边的意图后删掉标记：\n${listing(conflicts)}`);
-	if (attempts.length > 0) parts.push(`## 已经试过的做法\n${attemptsText(attempts)}`);
-	if (said.length > 0) parts.push(`## 留言\n${talkText(said, issue.round, save)}`);
+	const talk = hub.talk(issue.id), said = comments(talk), parts = [requirement(issue), ...background(hub, issue, save, FOR_AGENT), handoffText(talk, issue.round, save)].filter(Boolean);
+	parts.push(`## Best result so far\n${result(best.score)}${best.score.names.length > 0 ? `\nFailing:\n${listing(best.score.names.slice(0, 20))}` : ''}${best.score.output ? `\nOutput of the failing commands:\n${clip(best.score.output, 4000)}` : ''}`);
+	parts.push(files.length > 0 ? `## Files already changed in this task\n${listing(files.slice(0, 60))}` : '## No files have been changed yet');
+	if (conflicts.length > 0) parts.push(`## Resolve the conflicts first\nThe main branch has moved on, and these files contain conflict markers. Combine what both sides meant, then delete the markers:\n${listing(conflicts)}`);
+	if (attempts.length > 0) parts.push(`## What has been tried\n${attemptsText(attempts)}`);
+	if (said.length > 0) parts.push(`## Comments\n${talkText(said, issue.round, save)}`);
 	parts.push(...[runsText(hub, issue.id)].filter(Boolean));
-	if (issue.round > 0) parts.push(`## 这是第 ${issue.round + 1} 轮\n先逐条处理本轮的问题。finish 时逐条回复：改了什么，或者为什么不改。`);
-	if (mode === 'takeover') parts.push('## 换你接手\n前面的工程师说自己解决不了，原因见留言。文件已经回到最佳成果。先重新判断失败的根本原因，选一个和上面列出的都不同的做法，再动手。');
+	if (issue.round > 0) parts.push(`## This is round ${issue.round + 1}\nDeal with every problem from this round first. When you call finish, answer them one by one: what you changed, or why you did not.`);
+	if (mode === 'takeover') parts.push('## You are taking over\nThe engineer before you could not solve this; the comments say why. The files are back at the best result. Work out again what really causes the failure, choose an approach that differs from all those listed above, and only then start.');
 	return parts.join('\n\n');
 }
 
 export function replyBrief({ hub, issue, save }) {
-	const talk = hub.talk(issue.id), said = words(talk);
-	return [requirement(issue), ...background(hub, issue, save, FOR_AGENT), handoffText(talk, issue.round, save), said.length > 0 ? `## 留言\n${talkText(said, issue.round, save)}` : '', runsText(hub, issue.id),
-		'这条任务的产物是一份答复，不改代码，完成后用 answer 交回。后面的任务会看到全文。里面有全队都要照做的结论，另外用 record_consensus 逐条记下来，别人开场就看得到。'].filter(Boolean).join('\n\n');
+	const talk = hub.talk(issue.id), said = comments(talk);
+	return [requirement(issue), ...background(hub, issue, save, FOR_AGENT), handoffText(talk, issue.round, save), said.length > 0 ? `## Comments\n${talkText(said, issue.round, save)}` : '', runsText(hub, issue.id),
+		'This task delivers an answer, not code. When you are done, hand it in with answer. Later tasks will see the full text. If it contains conclusions the whole team has to follow, also record each of them with record_agreement, so that everyone sees them from the start.'].filter(Boolean).join('\n\n');
 }
 
 export function qaBrief({ hub, issue, talk, diff, stat, score, answer, later, save }) {
-	const parts = [requirement(issue), ...background(hub, issue, save, FOR_QA)].filter(Boolean);
-	if (issue.declared.length > 0) parts.push(`## 工程师声明的例外\n${declaredText(issue)}`);
-	if (issue.mode === 'reply') parts.push(`## 交来的答复\n${whole(save, `answer-${issue.id}-${issue.round}`, answer)}`);
-	else if (issue.mode === 'solved') parts.push(`## 工程师说明\n这条任务已经被主分支上的提交 ${issue.head.slice(0, 10)} 解决。验收命令在主分支上已经跑过，全部通过。请确认要求确实已经满足。`);
-	else parts.push(`## 程序检查\n${describe(score)}`, `## 改动的文件\n${whole(save, `files-${issue.id}-${issue.round}`, stat)}`, `## 改动内容\n${whole(save, `diff-${issue.id}-${issue.round}`, diff, 30_000)}`);
-	if (later) parts.push(`## 主分支后来合进的内容\n${clip(later, 2000)}\n这份改动是在它们之前分出来的，里面没有这些内容是正常的，不是工程师弄丢的，不要因此打回。审查通过后由程序合并：有冲突会退给工程师解决，合并后重新跑全部检查。`);
-	if (words(talk).length > 0) parts.push(`## 留言\n${talkText(words(talk), Math.max(0, issue.round - 1), save)}`);
+	const said = comments(talk), parts = [requirement(issue), ...background(hub, issue, save, FOR_QA)].filter(Boolean);
+	if (issue.declared.length > 0) parts.push(`## Exceptions the engineer declared\n${declaredText(issue)}`);
+	if (issue.mode === 'reply') parts.push(`## The answer handed in\n${whole(save, `answer-${issue.id}-${issue.round}`, answer)}`);
+	else if (issue.mode === 'solved') parts.push(`## What the engineer says\nCommit ${issue.head.slice(0, 10)}, which is already on the main branch, solves this task. The acceptance commands were run on the main branch and all pass. Please confirm that the requirements really are met.`);
+	else parts.push(`## What the program checked\n${result(score)}`, `## Files changed\n${whole(save, `files-${issue.id}-${issue.round}`, stat)}`, `## Changes\n${whole(save, `diff-${issue.id}-${issue.round}`, diff, 30_000)}`);
+	if (later) parts.push(`## Merged into the main branch in the meantime\n${clip(later, 2000)}\nThis work was started before these commits, so it is normal that they are not in it. The engineer did not lose them; do not send the work back for that. After your approval the program merges it: conflicts go back to the engineer, and all checks run again after the merge.`);
+	if (said.length > 0) parts.push(`## Comments\n${talkText(said, Math.max(0, issue.round - 1), save)}`);
 	return parts.join('\n\n');
 }
 
-const STATUS = { open: '待领取', claimed: '开发中', in_review: '待审查', changes_requested: '待返工', merging: '待合并', blocked: '卡住', closed: '已关闭' };
+const STATUS = { open: 'open', claimed: 'in progress', in_review: 'waiting for review', changes_requested: 'sent back', merging: 'waiting to be merged', blocked: 'stuck', closed: 'closed' };
+const needs = (leaf) => leaf.deps.length > 0 ? `, depends on ${leaf.deps.join(', ')}` : '';
 
 /** 目标和任务的全貌。对话里的进度、read_memory 的目录都从这里取。 */
 export function boardRows(hub) {
 	const leaves = hub.all('select * from wbs order by seq');
-	const state = (leaf, issue) => leaf.state === 'planned' ? '未发布' : `${issue ? `#${issue.id} ` : ''}${leaf.state === 'done' ? '完成' : leaf.state === 'void' ? '已终止' : `${STATUS[issue.status]}${issue.owner ? `，${issue.owner}` : ''}`}`;
-	return { system: `系统：${hub.paused ? `已暂停（${hub.paused}）` : '运行中'}；项目命令：${hub.commands ? { true: '可用', false: `跑不通：${clip(hub.get('commands_detail'), 300)}`, null: '试跑中' }[String(hub.get('commands_ok'))] : '没有登记'}`,
-		goals: hub.all('select * from goals order by id').map((goal) => ({ goal, state: `${goal.state === 'open' ? '进行中' : '已闭环'}，已补充 ${goal.extra} 轮`,
-			tasks: leaves.filter((row) => row.goal === goal.id).map((leaf) => `${leaf.id}「${leaf.title}」${state(leaf, hub.issueOf(leaf.id))}${leaf.deps.length > 0 ? `，依赖 ${leaf.deps.join('、')}` : ''}`) })) };
+	const state = (leaf, issue) => leaf.state === 'planned' ? 'not published' : `${issue ? `#${issue.id} ` : ''}${leaf.state === 'done' ? 'done' : leaf.state === 'void' ? 'cancelled' : `${STATUS[issue.status]}${issue.owner ? `, ${issue.owner}` : ''}`}`;
+	const paused = { human: 'paused by the human', goal: 'paused while the goals are being revised' }[hub.paused] ?? 'running', works = { true: 'working', false: `not working: ${clip(hub.get('commands_detail'), 300)}`, null: 'being tried' }[String(hub.get('commands_ok'))];
+	return { system: `The project is ${paused}. Project commands: ${hub.commands ? works : 'not registered'}`,
+		goals: hub.all('select * from goals order by id').map((goal) => ({ goal, state: `${goal.state === 'open' ? 'in progress' : 'done'}${goal.extra > 0 ? `, tasks added ${count(goal.extra, 'time')}` : ''}`,
+			tasks: leaves.filter((row) => row.goal === goal.id).map((leaf) => `${leaf.id} ${quoted(leaf.title)}: ${state(leaf, hub.issueOf(leaf.id))}${needs(leaf)}`) })) };
 }
 export function boardText(hub) {
 	const { system, goals } = boardRows(hub);
-	return [system, ...goals.map(({ goal, state, tasks }) => `\n目标 ${goal.id}（${state}）：${goal.text}\n${listing(tasks, '还没有任务')}`), goals.length === 0 ? '还没有目标。' : ''].filter(Boolean).join('\n');
+	return [system, ...goals.map(({ goal, state, tasks }) => `\nGoal ${goal.id} (${state}): ${goal.text}\n${listing(tasks, 'No tasks yet')}`), goals.length === 0 ? 'There are no goals yet.' : ''].filter(Boolean).join('\n');
 }
 
+const times = (n) => n === 1 ? 'once' : `${n} times`;
+const historyText = (issue) => `sent back by QA ${times(issue.round)}, reopened ${times(issue.reopened)}`;
 /** 一条任务的来龙去脉，一段一段的。整条看、按关键词找都用这一份。quiet：原文在别处，查找时不重复算。 */
 export function taskParts(hub, leaf, issue) {
-	if (!issue) return [{ at: '要求', text: requirement(leaf) }, { at: '状态', text: `还没发布${leaf.deps.length > 0 ? `，依赖 ${leaf.deps.join('、')}` : ''}。属于目标 ${leaf.goal}` }];
-	const runs = hub.all('select * from runs where issue=? order by id', issue.id), agreed = hub.all("select * from consensus where issue=? and state<>'void' order by id", issue.id);
-	return [{ at: '要求', text: requirement(issue) },
-		{ at: '状态', text: [`${issue.result === 'void' ? '已终止' : issue.result === 'done' ? '完成' : STATUS[issue.status]}，QA 打回 ${issue.round} 次，重开 ${issue.reopened} 次`, `属于目标 ${leaf.goal}`, issue.owner ? `负责人 ${issue.owner}` : '', leaf.deps.length > 0 ? `依赖 ${leaf.deps.join('、')}` : '', issue.best_score ? `最佳成果：${describe(issue.best_score)}` : ''].filter(Boolean).join('；') },
-		{ at: '声明的例外', text: declaredText(issue) },
-		{ at: '这条任务里定的共识', text: agreed.length > 0 ? listing(agreed.map((row) => `共识 ${row.id}（${row.state === 'draft' ? '待审查' : row.state === 'active' ? '已生效' : '已不作数'}）：${ruleOf(row)}`)) : '', quiet: true },
-		...hub.all('select * from attempts where issue=? order by id', issue.id).map((row) => ({ at: `第 ${row.n} 次尝试，${when(row.at)}${row.model ? `，${row.model}` : ''}`, text: attemptLine(row) })),
-		...hub.talk(issue.id).map((row) => ({ at: `${row.who === HANDOFF_BY ? '交接笔记' : '留言'}，${when(row.at)}，${row.who}${row.member && row.member !== row.who ? `（${row.member}）` : ''}`, text: row.body })),
-		{ at: '做过这条任务的会话', text: runs.length > 0 ? listing(runs.map(runLine)) : '', quiet: true }].filter((row) => row.text);
+	if (!issue) return [{ at: 'requirements', text: requirement(leaf) }, { at: 'status', text: `not published${needs(leaf)}, part of goal ${leaf.goal}` }];
+	const runs = hub.all('select * from runs where issue=? order by id', issue.id), agreed = hub.all("select * from agreements where issue=? and state<>'void' order by id", issue.id);
+	return [{ at: 'requirements', text: requirement(issue) },
+		{ at: 'status', text: [`${issue.result === 'void' ? 'cancelled' : issue.result === 'done' ? 'done' : STATUS[issue.status]}, ${historyText(issue)}`, `part of goal ${leaf.goal}${needs(leaf)}`, issue.owner ? `engineer: ${issue.owner}` : '', issue.best_score ? `best result: ${result(issue.best_score)}` : ''].filter(Boolean).join('; ') },
+		{ at: 'declared exceptions', text: declaredText(issue) },
+		{ at: 'agreements proposed in this task', text: agreed.length > 0 ? listing(agreed.map((row) => `agreement ${row.id} (${{ draft: 'not reviewed yet', active: 'in force' }[row.state] ?? 'no longer applies'}): ${ruleOf(row)}`)) : '', quiet: true },
+		...hub.all('select * from attempts where issue=? order by id', issue.id).map((row) => ({ at: `attempt ${row.n}, ${when(row.at)}${row.model ? `, ${row.model}` : ''}`, text: render(attemptLine(row)) })),
+		...hub.talk(issue.id).map((row) => ({ at: `${row.role === 'handoff' ? 'handoff note' : 'comment'}, ${when(row.at)}, ${row.role === 'handoff' ? row.member : row.who}${row.role === 'qa' && row.member ? ` (${row.member})` : ''}`, text: row.body })),
+		{ at: 'sessions on this task', text: runs.length > 0 ? listing(runs.map(runLine)) : '', quiet: true }].filter((row) => row.text);
 }
-const declaredText = (issue) => issue.declared.length > 0 ? listing(issue.declared.map((row) => `${row.what === 'path' ? `范围外的文件 ${row.target}` : `删除测试 ${row.target}`}：${row.reason}`)) : '';
+const declaredText = (issue) => issue.declared.length > 0 ? listing(issue.declared.map((row) => `${row.what === 'path' ? `a file outside the scope, ${row.target}` : `tests to be deleted, ${row.target}`}: ${row.reason}`)) : '';
 
 /** 交给 PMO 处理的任务：要求、最近的来回、尝试过什么。更早的用 read_memory 看。 */
 export function issueText(hub, id, save) {
-	const issue = hub.need(id), attempts = hub.all('select * from attempts where issue=? order by id', id), talk = hub.talk(id), note = talk.findLast((row) => row.who === HANDOFF_BY), drafts = hub.drafts(id);
-	return [requirement(issue), `状态：${STATUS[issue.status]}；QA 打回 ${issue.round} 次；重开 ${issue.reopened} 次。全部经过用 read_memory 看 #${id}`,
-		attempts.length > 0 ? `## 尝试记录\n${attemptsText(attempts)}` : '', drafts.length > 0 ? `## 工程师在这条任务里提的共识，还没生效\n${listing(drafts.map((row) => draftLine(hub, row)))}` : '',
-		`## 留言\n${listing(words(talk).slice(-12).map((row) => `${row.who}：${whole(save, `note-${row.id}`, row.body)}`))}`,
-		note ? `## 最近一份交接笔记\n工程师的会话到上限时写的。重新拆任务时，把仍然有用的结论写进新任务的说明，新任务看不到这份笔记。\n${whole(save, `note-${note.id}`, note.body)}` : ''].filter(Boolean).join('\n\n');
+	const issue = hub.need(id), attempts = hub.all('select * from attempts where issue=? order by id', id), talk = hub.talk(id), note = talk.findLast((row) => row.role === 'handoff'), drafts = hub.drafts(id);
+	return [requirement(issue), `Status: ${STATUS[issue.status]}, ${historyText(issue)}. For the full history use read_memory with the id #${id}.`,
+		attempts.length > 0 ? `## What has been tried\n${attemptsText(attempts)}` : '', drafts.length > 0 ? `## Agreements the engineer proposed in this task, not in force yet\n${listing(drafts.map((row) => draftLine(hub, row)))}` : '',
+		`## Comments\n${listing(comments(talk).slice(-12).map((row) => `${row.who}: ${whole(save, `note-${row.id}`, row.body)}`))}`,
+		note ? `## Latest handoff note\nThe engineer wrote it when a session reached its limit. If you split the task, put whatever is still useful into the new tasks; whoever does those will not see this note.\n${whole(save, `note-${note.id}`, note.body)}` : ''].filter(Boolean).join('\n\n');
 }
 
 /** 集成审查时还有别的任务在做。不写明的话，PMO 会把没合并的内容当成缺口，再建一条重复的任务。 */
 function unfinished(hub) {
-	const rows = [...hub.all("select id,title,status from issues where status<>'closed' order by id").map((row) => `#${row.id}「${row.title}」${STATUS[row.status]}`), ...hub.all("select id,title from wbs where state='planned' order by seq").map((row) => `${row.id}「${row.title}」未发布`)];
-	return rows.length > 0 ? `\n没完成的任务：${rows.join('、')}。它们负责的内容还没合并到主分支，不算缺口，不要重复建任务。` : '';
+	const rows = [...hub.all("select id,title,status from issues where status<>'closed' order by id").map((row) => `#${row.id} ${quoted(row.title)} (${STATUS[row.status]})`), ...hub.all("select id,title from wbs where state='planned' order by seq").map((row) => `${row.id} ${quoted(row.title)} (not published)`)];
+	return rows.length > 0 ? `\nTasks that are not finished yet: ${rows.join(', ')}. What they cover is not on the main branch yet. That is not a gap, so do not create the same tasks again.` : '';
 }
 
 /** 人类看到的一句话。双方说的话有编号，记共识时要写明是哪一句；提案、提问、提醒由程序转达，没有编号。 */
-const SPEAKER = { question: 'PMO 提问', proposal: 'PMO 提案' };
-export const speaker = (row) => row.kind ? SPEAKER[row.kind] ?? '程序提醒' : row.id ? `对话 ${row.id} ${row.who}` : row.who;
+const WHO = { human: 'human', pmo: 'PMO', team: 'team', system: 'program', program: 'program' }, SPEAKER = { question: 'question from the PMO', proposal: 'proposal from the PMO' };
+export const speaker = (row) => row.kind ? SPEAKER[row.kind] ?? 'notice from the program' : row.id ? `chat ${row.id}, ${WHO[row.who] ?? row.who}` : WHO[row.who] ?? row.who;
 /** 附件的一行说明：几张图片，哪几个文件。 */
-const attached = (files) => { const images = files.filter((block) => block.type === 'image').length, names = files.filter((block) => block.type === 'file').map((block) => block.attachment.name); return [images > 0 ? `${images} 张图片` : '', names.length > 0 ? `${names.length} 个文件（${names.join('、')}）` : ''].filter(Boolean).join('，'); };
-const chatLine = (row, save) => row.kind === 'proposal' ? `提案 ${row.id}（${PLAN[row.state]}）：${clip(row.text, 300)}` : `${speaker(row)}：${whole(save, `chat-${row.kind ?? ''}${row.id}`, row.text)}${row.files ? `\n（附：${attached(row.files)}）` : ''}`;
+const attached = (files) => { const images = files.filter((block) => block.type === 'image').length, names = files.filter((block) => block.type === 'file').map((block) => block.attachment.name); return [images > 0 ? count(images, 'image') : '', names.length > 0 ? `${count(names.length, 'file')} (${names.join(', ')})` : ''].filter(Boolean).join(', '); };
+const chatLine = (row, save) => row.kind === 'proposal' ? `proposal ${row.id} (${PLAN[row.state]}): ${clip(row.text, 300)}` : `${speaker(row)}: ${whole(save, `chat-${row.kind ?? ''}${row.id ?? ''}`, row.text)}${row.files ? `\n(attached: ${attached(row.files)})` : ''}`;
 
 export function pmoBrief({ kind, hub, chat, files, issues, integration, confirmed, rules = [], save }) {
-	const parts = [`# 当前进度\n${boardText(hub)}`], agreed = hub.consensus();
-	if (agreed.length > 0) parts.push(`# 共识\n全队正在照做的，用 record_consensus 增加、取代或取消。\n${whole(save, 'agreed', listing(agreed.map(agreedLine)))}`);
-	if (chat.length > 0) parts.push(`# 最近的对话\n${chat.map((row) => chatLine(row, save)).join('\n')}${chat.some((row) => row.files) ? '\n对话里的图片和文件按先后放在这条消息最后。别人在 read_memory 的“对话”里看得到文件的路径；要用到的内容写进任务。' : ''}`);
+	const parts = [`# Where things stand\n${boardText(hub)}`], agreed = hub.agreements();
+	if (agreed.length > 0) parts.push(`# Agreements\nWhat the whole team is following. Use record_agreement to add, replace or cancel one.\n${whole(save, 'agreed', listing(agreed.map(agreedLine)))}`);
+	if (chat.length > 0) parts.push(`# The latest conversation\n${chat.map((row) => chatLine(row, save)).join('\n')}${chat.some((row) => row.files) ? '\nThe images and files in the conversation are attached at the end of this message, in the same order. The others find the paths of the files with read_memory under “conversation”; put what they need into the task.' : ''}`);
 	const pending = hub.pendingProposal();
-	if (pending) parts.push(`# 等人类确认的提案 #${pending.id}\n${whole(save, `proposal-${pending.id}`, pending.text)}\n\n人类单独回复“确认”才会登记，句子里带别的内容不算。意思就是同意这份提案的，请人类再单独回复一次“确认”，不要重新提案；人类要改或者选了别的方案，才重新提案。`);
-	if (files.length > 0) parts.push(`# 人类在主目录里放的、还没提交的文件\n${listing(files)}\n看内容判断用途，用 mark_file 记下来；看不懂就问人类。不要修改它们。`);
+	if (pending) parts.push(`# Proposal #${pending.id} is waiting for the human\n${whole(save, `proposal-${pending.id}`, pending.text)}\n\nThe program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.`);
+	if (files.length > 0) parts.push(`# Files the human put into the main folder without committing them\n${listing(files)}\nWork out from the content what they are for and record it with mark_file. If you cannot tell, ask the human. Do not change them.`);
 	const flaky = hub.get('flaky') ?? [];
-	if (flaky.length > 0) parts.push(`# 同时跑会失败、单独跑能过的命令\n${listing(flaky)}\n说明测试互相影响，值得安排一条任务修好。`);
-	if (kind === 'talk') parts.push(confirmed ? `# 现在要做的\n人类确认了提案 #${confirmed.id}：\n${whole(save, `proposal-${confirmed.id}`, confirmed.text)}\n目标原文：\n${listing(confirmed.goals.map((goal) => `${goal.id}：${goal.text}`))}\n按提案落实。写入目标时 confirm 填 ${confirmed.id}，goals 只写编号，内容由程序按上面的原文写入。完成后用一两句话告诉人类结果。`
-		: '# 现在要做的\n回应人类最新的发言。里面有对要求的补充、澄清或更正，先用 record_consensus 记下来再回复，不然做事的人不知道。你最后输出的文字会直接发给人类。');
-	if (kind === 'blocked') parts.push(`# 现在要做的\n下面的任务卡住了，逐条处理：\n\n${issues.map((id) => issueText(hub, id, save)).join('\n\n---\n\n')}`);
+	if (flaky.length > 0) parts.push(`# Commands that pass alone but fail when several run at the same time\n${listing(flaky)}\nThe tests get in each other's way. It is worth a task to fix that.`);
+	if (kind === 'talk') parts.push(confirmed ? `# What to do now\nThe human has confirmed proposal #${confirmed.id}:\n${whole(save, `proposal-${confirmed.id}`, confirmed.text)}\nThe goals, word for word:\n${listing(confirmed.goals.map((goal) => `${goal.id}: ${goal.text}`))}\nCarry the proposal out. When you write the goals, set confirm to ${confirmed.id} and give only their ids; the program fills in the text above. When you are done, tell the human the result in one or two sentences.`
+		: '# What to do now\nAnswer the latest message from the human. If it adds, clarifies or corrects a requirement, record that with record_agreement before you answer; otherwise the people doing the work never hear of it. The text you finish with is sent to the human as it is.');
+	if (kind === 'blocked') parts.push(`# What to do now\nThese tasks are stuck. Deal with them one by one:\n\n${issues.map((id) => issueText(hub, id, save)).join('\n\n---\n\n')}`);
 	const fresh = kind === 'integrate' ? agreed.filter((row) => issues.includes(row.issue)) : [];
-	if (fresh.length > 0) parts.push(`# 刚生效的共识\n工程师在刚关闭的任务里提的，QA 审过。看一眼做完的任务有没有不符合的，没发布的任务说明要不要跟着改；不合适的由你取代或取消。\n${listing(fresh.map((row) => `${agreedLine(row)}\n  原因：${row.why}`))}`);
+	if (fresh.length > 0) parts.push(`# Agreements that have just come into force\nEngineers proposed them in the tasks that were just closed, and QA has reviewed them. See whether finished tasks go against them and whether unpublished tasks have to be adjusted. If one is not right, replace or cancel it.\n${listing(fresh.map((row) => `${agreedLine(row)}\n  Reason: ${row.why}`))}`);
 	const late = kind === 'integrate' ? issues.map((id) => hub.issue(id)).filter((issue) => issue?.result === 'done').map((issue) => [issue, hub.changes(issue, issue.agreed)]).filter(([, rows]) => rows.length > 0) : [];
-	if (late.length > 0) parts.push(`# 审查之后又变了的共识\n下面的任务审查时还没有这些共识，做好的内容没有对照过。不符合的补充任务改过来：\n${listing(late.map(([issue, rows]) => `#${issue.id}「${issue.title}」：${rows.map((row) => `共识 ${row.id}`).join('、')}`))}`);
-	if (rules.length > 0) parts.push(`# 项目规则有改动\n${listing(rules)}\n内容在你的目录里就能看到。正在做的人已经收到通知；做完的任务有没有不符合新规则的，有就补充任务。`);
-	if (kind === 'integrate') parts.push(`# 现在要做的\n集成审查。${issues.length > 0 ? `刚关闭的任务：${issues.map((id) => `#${id}「${hub.issue(id)?.title}」${hub.issue(id)?.result === 'void' ? '（终止）' : ''}`).join('、')}。` : '主分支上出现了不是系统合并的提交。'}\n最新主分支上的集成测试：${integration.ok ? '通过' : `没有通过\n${clip(integration.output, 4000)}`}\n最近的提交：\n${integration.log}${unfinished(hub)}\n对照目标和共识找缺口，有缺口就补充任务，没有就用一两句话说明结论。`);
-	if (kind === 'stalled') parts.push(`# 现在要做的\n程序发现项目停住了：还有目标没闭环，但没有任何任务能推进。原因：${issues.join('；')}\n找出缺什么，补充任务、修改依赖，或者用 ask_human 请人类决定。`);
+	if (late.length > 0) parts.push(`# Agreements that changed after a review\nThese agreements did not exist yet when the tasks below were reviewed, so nobody has compared the results with them. Where a result does not follow them, add a task to change it:\n${listing(late.map(([issue, rows]) => `#${issue.id} ${quoted(issue.title)}: ${rows.map((row) => `agreement ${row.id}`).join(', ')}`))}`);
+	if (rules.length > 0) parts.push(`# The project rules have changed\n${listing(rules)}\nYou can read them in your directory. Whoever is at work has been told. Check whether finished tasks go against the new rules; if so, add tasks.`);
+	if (kind === 'integrate') parts.push(`# What to do now\nIntegration review. ${issues.length > 0 ? `Tasks that have just been closed: ${issues.map((id) => `#${id} ${quoted(hub.issue(id)?.title)}${hub.issue(id)?.result === 'void' ? ' (cancelled)' : ''}`).join(', ')}.` : 'There are commits on the main branch that the program did not merge.'}\nIntegration test on the latest main branch: ${integration.ok ? 'passed' : `failed\n${clip(integration.output, 4000)}`}\nLatest commits:\n${integration.log}${unfinished(hub)}\nCompare all this with the goals and the agreements and look for gaps. If there are any, add tasks. If not, give your conclusion in one or two sentences.`);
+	if (kind === 'stalled') parts.push(`# What to do now\nThe project has come to a stop: there are goals that are not reached, but no task can move on. Reasons:\n${listing(issues)}\nFind out what is missing, then add tasks, change dependencies, or ask the human to decide with ask_human.`);
 	return parts.join('\n\n');
 }

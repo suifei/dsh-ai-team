@@ -22,7 +22,7 @@ test('一次会话 100 步、一条任务试 15 次、处理几千万 token，�
 	const all = sessions(p), id = p.id('大任务');
 	assert.equal(all.length, 16); assert.ok(all.every((row) => row.ended === 'done')); assert.ok(all[0].steps > 100);
 	assert.ok(p.hub.one("select sum(input+output) n from runs where role='agent'").n > 40_000_000);
-	assert.ok(all.every((row) => !/必须换思路|会话上限/.test(row.brief))); assert.equal(p.hub.issue(id).tier, 0);
+	assert.ok(all.every((row) => !/You are taking over|limit/.test(row.brief))); assert.equal(p.hub.issue(id).tier, 0);
 });
 
 test('QA 打回多少次都接着返工，不转给 PMO', async (t) => {
@@ -35,7 +35,7 @@ test('QA 打回多少次都接着返工，不转给 PMO', async (t) => {
 
 for (const [name, broken, why] of [
 	['会话报错', async () => { throw new Error('模型返回了看不懂的内容'); }, /模型返回了看不懂的内容/],
-	['会话什么都没做就结束', async () => '我看完了', /没有改动任何文件，也没有说明原因就结束了/],
+	['会话什么都没做就结束', async () => '我看完了', /the session ended without changing any file or giving a reason/],
 ]) test(`${name}：歇一会儿再试，不会马上重来空转；连续 3 次带着原因交给 PMO`, async (t) => {
 	const clock = ticker(), p = await project({ clock, leaves: [leaf('a')], agent: broken });
 	t.after(p.close);
@@ -72,7 +72,7 @@ test('审查报错或没给结论：歇一会儿再审；连续 3 次带着原�
 	const clock = ticker(), p = await project({ clock, leaves: [leaf('a')], qa: async () => { n += 1; if (n === 2) throw new Error('审查会话断了'); return '忘了给结论'; } });
 	t.after(p.close);
 	assert.deepEqual(await rounds(p, clock, 'qa', 3), [1, 2, 3]);
-	assert.equal(p.st('a'), 'blocked'); assert.ok(p.hub.talk(1).some((row) => /审查连续 3 次出错：.*没有给出结论/.test(row.body)));
+	assert.equal(p.st('a'), 'blocked'); assert.ok(p.hub.talk(1).some((row) => /The review went wrong 3 times in a row: the QA session ended without a verdict/.test(row.body)));
 });
 
 test('工程师说解决不了：先换更强的模型；没有更强的才交给 PMO。分支上留的是最佳成果，不是最后那版', async (t) => {
@@ -87,14 +87,14 @@ test('工程师说解决不了：先换更强的模型；没有更强的才交�
 	const id = p.id('a'); assert.deepEqual(sessions(p).map((row) => row.model), ['弱', '强']);
 	assert.equal(git(p.root, 'show', `issue/${id}:src/n.mjs`), 'export const n = 6;');
 	const report = p.hub.talk(id).filter((row) => row.who === 'A').at(-1).body;
-	assert.match(report, /最佳成果：失败 3 项/); assert.match(report, /第 1 次（弱）[\s\S]*第 2 次（强）/, '两次都记在案');
+	assert.match(report, /Best result so far: 3 failing\./); assert.match(report, /Attempt 1 \(弱\)[\s\S]*Attempt 2 \(强\)/, '两次都记在案');
 	assert.equal(p.hub.all('select verdict from attempts').length, 2);
 });
 
 test('配置里只剩程序运转要用的数；写了已经取消的限制会报错，不会悄悄忽略', () => {
 	const home = repo(BASE), config = (text) => loadConfig(repo({ ...BASE, '.ai-team/config.yaml': text }), home);
 	assert.deepEqual(Object.keys(config('quota: 3\n')), ['main', 'quota', 'max_sessions', 'poll_seconds', 'lease_minutes', 'command_minutes', 'retry_minutes', 'roles']);
-	for (const key of ['loop', 'session_minutes', 'review_minutes', 'max_tries', 'max_round', 'max_reopen', 'remind_extra', 'max_extra']) assert.throws(() => config(`${key}: 3\n`), new RegExp(`不认识的配置项 ${key}`));
+	for (const key of ['loop', 'session_minutes', 'review_minutes', 'max_tries', 'max_round', 'max_reopen', 'remind_extra', 'max_extra']) assert.throws(() => config(`${key}: 3\n`), new RegExp(`unknown setting ${key}\\.`));
 });
 
 test('没有全部通过就交付：当场退回，写明差什么；工程师说明做不到就交给 PMO，不会换个会话从头再来', async (t) => {
@@ -107,7 +107,7 @@ test('没有全部通过就交付：当场退回，写明差什么；工程师�
 	t.after(p.close);
 	await p.until(() => p.st('矛盾') === 'blocked', 6000);
 	assert.equal(sessions(p).length, 1, '同一次会话里就说清楚了');
-	assert.match(reply, /不能交付/); assert.match(reply, /一和二不能同时成立/); assert.match(reply, /give_up/);
+	assert.match(reply, /^This cannot be handed in yet/); assert.match(reply, /一和二不能同时成立/); assert.match(reply, /give_up/);
 	assert.match(p.hub.talk(p.id('矛盾')).at(-1).body, /两条要求互相矛盾，怎么改都做不到/);
 });
 
@@ -120,7 +120,7 @@ test('什么都没改就交付：当场退回，写明该用哪个工具；不�
 	t.after(p.close);
 	await p.until(() => p.st('不用改') === 'blocked', 6000);
 	assert.equal(sessions(p).length, 1);
-	assert.match(reply, /没有任何改动/); assert.match(reply, /already_solved/); assert.match(reply, /give_up/);
+	assert.match(reply, /the task has not changed anything/); assert.match(reply, /already_solved/); assert.match(reply, /give_up/);
 });
 
 test('交付被退回后没有接着处理就结束：记录里写明，下一次会话看得到', async (t) => {
@@ -131,5 +131,5 @@ test('交付被退回后没有接着处理就结束：记录里写明，下一�
 	t.after(p.close);
 	await p.until(() => p.st('两步') === 'closed', 15_000);
 	assert.equal(sessions(p).length, 2);
-	assert.match(sessions(p)[1].brief, /自称修好了.*没有变化。.*交付时检查没有通过/);
+	assert.match(sessions(p)[1].brief, /自称修好了.*no change\. handed in while the checks were failing and was sent back/);
 });

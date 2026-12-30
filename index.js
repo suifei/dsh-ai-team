@@ -3520,8 +3520,8 @@ export function apply(ctx, config = {}) {
 		function concurrencySnapshot(runtime) {
 			const id = runtime.id, core = coreHost.get(id);
 			if (core) {
-				const limit = core.engine?.config.max_sessions ?? null;
-				return { limit, configuredLimit: null, running: core.live.size, available: limit === null ? null : Math.max(0, limit - core.live.size), queue: [], paused: core.engine?.hub.paused != null };
+				const { limit, running } = core.load;
+				return { limit, configuredLimit: null, running, available: limit === null ? null : Math.max(0, limit - running), queue: [], paused: core.paused !== null };
 			}
 			const slots = treeCapacity.snapshot(hosts.get(id)?.agent, serviceOf(ctx, 'subagents'));
 			const queue = deferredWakes.memberQueue(id);
@@ -3740,7 +3740,7 @@ export function apply(ctx, config = {}) {
 				for (const runtime of booted.runtimes.values()) {
 					const state = runtime.service.state;
 					if (turnsInFlight.has(state.hostSessionId) || Object.values(state.members).some(m => turnsInFlight.has(m.sessionId))) return true;
-					if (coreHost.get(runtime.id)?.live.size) return true;
+					if (coreHost.get(runtime.id)?.load.running) return true;
 					const slots = concurrencySnapshot(runtime);
 					if (slots.running || (!slots.paused && slots.queue.length)) return true;
 				}
@@ -4883,7 +4883,7 @@ export function apply(ctx, config = {}) {
 								: body.type === 'member.message' && text.body ? `（对 ${runtime.service.state.members?.[text.memberId]?.name ?? '成员'} 说）${text.body}` : null;
 							if (said !== null) {
 								const result = await runtime.service.dispatch({ type: 'stream.post', payload: { body: said }, actor: { kind: 'human', memberId: HUMAN_ID }, projectId: runtime.id });
-								return send(res, { ok: true, forwarded: 'pmo', active: Boolean(core?.engine), ...result });
+								return send(res, { ok: true, forwarded: 'pmo', active: Boolean(core?.ready), ...result });
 							}
 						}
 						if (body.type === 'project.create' || body.type === 'project.blueprint.preview') {

@@ -42,7 +42,7 @@ export function sh(cwd, command, { env = {}, timeoutMs = 30 * 60_000, signal } =
 			settled = true;
 			clearTimeout(timer);
 			signal?.removeEventListener('abort', abort);
-			const output = head + tail + note + (timedOut ? `\n命令超过 ${Math.round(timeoutMs / 60_000)} 分钟没有结束，已停止` : '');
+			const output = head + tail + note + (timedOut ? `\nThe command did not finish within ${Math.round(timeoutMs / 60_000)} minutes and was stopped.` : '');
 			resolve({ ok: code === 0 && !timedOut, code, output, timedOut, ms: Date.now() - started });
 		};
 		child.on('error', (error) => finish(null, String(error.message)));

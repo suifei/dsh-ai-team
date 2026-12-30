@@ -35,8 +35,8 @@ for (const seed of seeds) test(`混乱测试 ${seed}`, { timeout: 170_000 }, asy
 		pmo: async (s) => {
 			s.step();
 			if (chance(0.05)) throw new Down();
-			if (/人类确认了提案 #(\d+)/.test(s.brief) && Number(/人类确认了提案 #(\d+)/.exec(s.brief)[1]) > 1) {
-				const id = Number(/人类确认了提案 #(\d+)/.exec(s.brief)[1]);
+			if (/The human has confirmed proposal #(\d+)/.test(s.brief) && Number(/The human has confirmed proposal #(\d+)/.exec(s.brief)[1]) > 1) {
+				const id = Number(/The human has confirmed proposal #(\d+)/.exec(s.brief)[1]);
 				if (!p.hub.paused) await s.call('pause', { confirm: id });
 				await s.call('save_wbs', { goals: p.hub.one('select * from proposals where id=?', id).goals, confirm: id });
 				await s.call('resume', { changes: p.hub.all("select * from issues where status!='closed'").map((row) => ({ issue: row.id, action: row.id % 3 === 0 ? 'rewrite' : 'keep', note: '调整' })) });
