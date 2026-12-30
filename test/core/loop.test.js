@@ -280,6 +280,17 @@ test('别的任务先合进主分支后，diff 只显示这条任务自己的改
 	assert.match(seen, /\+export const second = 2;/); assert.doesNotMatch(seen, /first/);
 });
 
+test('本来就全部通过的项目：边写边 check 不算没有改善，不会写到一半被结束、把半成品交上去', async (t) => {
+	const p = await project({ leaves: [leaf('a')], agent: async (s) => {
+		for (let n = 1; n <= 6; n += 1) { s.put({ [`src/part${n}.mjs`]: `export const part = ${n};\n` }); assert.match(await s.call('check'), /全部通过/); }
+		await s.call('finish', { approach: '分六步写完', note: '六个部分都写了' });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('a') === 'closed');
+	assert.deepEqual(sessions(p).map((row) => row.ended), ['done']); assert.ok(p.main('src/part6.mjs') !== null);
+	assert.equal(p.hub.attempts(p.id('a'), 0)[0].approach, '分六步写完');
+});
+
 test('检查命令顺手生成、改动的文件不算成果：不进提交，也不留在 QA 的目录里；工程师自己写的照常保存', async (t) => {
 	const said = [];
 	const commands = { ...COMMANDS, build: `node -e "const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/made.js','1');fs.writeFileSync('made.lock',String(Math.random()));fs.appendFileSync('README.md','构建过');fs.rmSync('old.txt',{force:true})"` };
