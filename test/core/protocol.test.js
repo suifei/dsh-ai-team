@@ -703,3 +703,19 @@ test('50 特别长的内容不塞进开场消息，全文存成文件并写明�
 	assert.equal(seen.talk[1], huge); assert.match(seen.qa[1], /改动里要紧的/);
 	for (const [brief] of Object.values(seen)) assert.ok(brief.length < 40_000, `开场消息有 ${brief.length} 字`);
 });
+
+test('51 确认过的目标只写编号就能写入，原文由程序取：不让 PMO 一字不差地抄几百字', async (t) => {
+	const text = `${'每条规则都要落实，'.repeat(60)}以上都做到才算完成`;
+	const p = await project({ goals: [], pmo: async (s) => {
+		if (!/人类确认了提案/.test(s.brief)) { if (s.kind === 'talk') await s.call('propose', { text: '方案', goals: [{ id: 'G1', text }] }); return '好'; }
+		assert.match(s.brief, /goals 只写编号/);
+		assert.equal(s.tools.find((tool) => tool.name === 'save_wbs').parameters.properties.goals.items.type, 'string', '工具里没有写原文的地方');
+		assert.match(await s.call('save_wbs', { goals: ['G2'], leaves: [leaf('a')], confirm: 1 }), /G2 和人类确认过的内容不一致/, '没确认过的目标写不进去');
+		assert.match(await s.call('save_wbs', { goals: ['G1'], leaves: [leaf('a')], confirm: 1 }), /已保存/);
+		return '开工';
+	} });
+	t.after(p.close);
+	p.engine.say('做个工具'); await p.until(() => p.hub.pendingProposal() && p.engine.idle);
+	p.engine.say('确认'); await p.until(() => p.notices('delivered').length === 1);
+	assert.equal(p.hub.one("select text from goals where id='G1'").text, text);
+});
