@@ -111,3 +111,33 @@ test('从插件界面走完全程：建仓库、提案、确认、开发、审�
 	const gone = await send('project.archive', {}); assert.equal(gone.status, 200);
 	now = await state(); assert.equal(now.project?.archived, true); assert.equal(now.tasks.length, 2, '归档后仍能查看任务');
 });
+
+test('新建项目时写的目标，建好仓库后先交给 PMO；“创建仓库”由程序处理，不再转给 PMO', { timeout: 30_000 }, async (t) => {
+	const home = mkdtempSync(join(realpathSync(tmpdir()), 'ai-team-core-')), saved = { ...process.env }, RESTART = Symbol('重启');
+	Object.assign(process.env, { DSH_HOME: home, DSH_PROFILE: 'test', GIT_CONFIG_GLOBAL: join(home, 'gitconfig') });
+	put(home, { gitconfig: '[user]\nname = 张三\nemail = zhang@example.com\n' });
+	const all = []; let host;
+	const boot = async () => { await host?.dispose(); host = fakeHost({ pmo: async () => '收到。' }, all); apply(host.ctx, { diagLevel: 'off', coreHome: home }); await call(host, 'GET', 'health'); };
+	t.after(async () => { await host.dispose(); for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]; Object.assign(process.env, saved); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
+	await boot();
+	/** 建项目，等程序说出 ask，依次发言（中间可以重启），返回 PMO 第一次看到的对话。 */
+	const start = async (name, words, ask = '回复“创建仓库”', prepare = () => {}) => {
+		const root = join(home, name); mkdirSync(root); await prepare(root);
+		assert.equal((await call(host, 'POST', 'projects/prj_main/commands', { type: 'project.create', payload: { name, goal: `目标是${name}`, workspacePath: root } })).status, 200);
+		const { id } = (await call(host, 'GET', 'bootstrap')).body.projects.find((row) => row.name === name), before = all.length;
+		const until = async (check) => { for (let n = 0; n < 500 && !await check(); n += 1) await new Promise((resolve) => setTimeout(resolve, 20)); assert.ok(await check(), `${name}：等不到`); };
+		const stream = async () => (await call(host, 'GET', `bootstrap?project=${id}`)).body.stream, asked = async () => (await stream()).filter((row) => row.body?.includes(ask)).length;
+		await until(asked);
+		for (const body of words) {
+			if (body === RESTART) { const times = await asked(); await boot(); await until(async () => await asked() > times); }
+			else assert.equal((await call(host, 'POST', `projects/${id}/commands`, { type: 'stream.post', payload: { body } })).status, 200);
+		}
+		await until(async () => all[before]?.brief && (await stream()).some((row) => row.body === '收到。'));
+		return /# 最近的对话\n([\s\S]*?)\n\n#/.exec(all[before].brief)?.[1].split('\n');
+	};
+	assert.deepEqual(await start('待办', ['创建仓库']), ['人类：项目目标：目标是待办']);
+	assert.deepEqual(await start('记账', ['数据要能导出', '创建仓库']), ['人类：项目目标：目标是记账', '人类：数据要能导出']);
+	assert.deepEqual(await start('日历', ['要支持农历', RESTART, '创建仓库']), ['人类：项目目标：目标是日历', '人类：要支持农历'], '重启后内存里的话没了，从账本里补回来');
+	assert.deepEqual(await start('相册', ['目标是相册', '创建仓库']), ['人类：目标是相册'], '界面上“创建并开工”会把目标当第一句话再发一遍，不能交给 PMO 两次');
+	assert.deepEqual(await start('地图', ['dev'], '请回复主分支的名字', async (root) => { put(root, BASE); await git(root, 'init', '-q', '-b', 'dev'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始'); await git(root, 'branch', 'next'); }), ['人类：项目目标：目标是地图']);
+});
