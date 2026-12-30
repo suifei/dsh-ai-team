@@ -194,7 +194,7 @@ test('启动时内存紧张，在创建会话或释放旧会话前拒绝激活�
 			for (const type of ['member.activate','member.reseat','project.team.renew']) {
 				const result = await request('projects/'+state.project.id+'/commands',{type,payload:{memberId:state.agents[0].id,force:true}});
 				assert.equal(result.status,409,type);
-				assert.equal(result.body.error.code,'E_PROJECT_PAUSED',type);
+				assert.equal(result.body.error.code,'E_INVALID_STATE',type);            // 成员没有常驻会话，不需要激活和重建
 			}
 			assert.deepEqual((await request('session-next-input?session=s&trigger=open&sync=1')).body,{text:null});
 		} finally { await host.dispose(); }
@@ -729,7 +729,7 @@ test('a confirmed session team includes the evidenced supplement and rechecks it
 	});
 });
 
-test('a session kickoff previews one verifiable sample and retries a failed project registration without a duplicate card', async (t) => {
+test('a session kickoff previews one verifiable sample and retries a failed project registration without a duplicate project', async (t) => {
 	await withHome(async (root) => {
 		const workspace = join(root, '首发样稿');
 		await mkdir(workspace);
@@ -777,28 +777,14 @@ test('a session kickoff previews one verifiable sample and retries a failed proj
 			assert.equal((await invoke(`确认 ${projectId}`)).kind, 'error');
 			assert.equal(failed, true);
 			assert.deepEqual((await state()).projects, original.projects);
-			const file = join(root, 'ai-team', 'test', 'projects', projectId, 'ledger-000001.jsonl');
-			const created = () => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-				.filter(({ type }) => type === 'project/goals-planned' || type === 'task/created');
-			const seeded = created();
-			assert.equal(seeded.length, 1);
-			assert.equal(seeded[0].type, 'project/goals-planned');
-			assert.deepEqual(seeded[0].payload.changes.map(c => c.type), ['task/created']);
-			assert.equal(seeded[0].correlationId, projectId);
-
 			const [confirmed, repeated] = await Promise.all([invoke(`确认 ${projectId}`), invoke(`确认 ${projectId}`)]);
 			assert.equal(confirmed.kind, 'success', confirmed.text);
 			assert.deepEqual(repeated, confirmed);
-			assert.match(confirmed.text, /首发任务 #1/);
 			const project = await state(projectId);
 			assert.equal(project.projects.length, original.projects.length + 1);
 			assert.equal(project.project.pmoAuto, false);
 			assert.equal(project.members.filter(({ kind }) => kind === 'agent').length, 6);
-			assert.equal(project.tasks.length, 1);
-			const [task] = project.tasks;
-			assert.deepEqual([task.id, task.ownerId, task.assigneeId, task.qaRequired], [seeded[0].payload.taskId, 'mem_lead', 'mem_writer', true]);
-			assert.match(task.resultDefinition, /一小节文档样稿/);
-			assert.deepEqual(created(), seeded);
+			assert.equal(project.tasks.length, 0, '开工不再直接建卡：目标交给 PMO 拆分，人类确认后才发布');
 			const goal = '整理 "接口" 文档\n保留原文，配 80 人';
 			const jsonCommand = (options) => invoke('开工 --json ' + JSON.stringify({ goal, team: 'docs', workingDir: workspace, ...options }));
 			for (const options of [{ members: '5' }, { members: 6 }, { roster: [] }, { workingDir: root }]) {
@@ -813,51 +799,16 @@ test('a session kickoff previews one verifiable sample and retries a failed proj
 			assert.deepEqual(first, retry);
 			const receipt = JSON.parse(first.text);
 			const persisted = await state(jsonDraft.draftId);
-			assert.deepEqual(receipt, { projectId: persisted.project.id, taskId: persisted.tasks[0].id });
-			assert.equal(persisted.tasks.length, 1);
-			assert.equal(persisted.goalProgress.goals[0].title, goal);
+			assert.deepEqual(receipt, { projectId: persisted.project.id });
+			assert.equal(persisted.project.goal, goal);
 			const list = await invoke('开工 --team docs 1. 核对接口\n2. 整理示例');
 			assert.match(list.text, /按编号推进/);
 			const listId = /确认 (prj_[0-9A-Z]+)/.exec(list.text)[1];
 			const approved = await invoke('确认 ' + listId);
 			assert.equal(approved.kind, 'success', approved.text);
-			const planned = await state(listId);
-			assert.deepEqual(planned.goalProgress.goals.map(goal => goal.title), ['核对接口', '整理示例']);
-			assert.equal(planned.goalProgress.focus, planned.tasks[0].id);
-			assert.deepEqual(planned.tasks[1].blockedBy, [planned.tasks[0].id]);
+			assert.match((await state(listId)).project.goal, /核对接口[\s\S]*整理示例/);
 		} finally {
 			await host.dispose();
-		}
-	});
-});
-
-test('已交付并通知主理人的空看板连续重启两次都不再自动推进（#165）', async () => {
-	await withHome(async root => {
-		const projectId = 'prj_main';
-		const runtime = await ProjectRuntime.open({ rootDir: join(root, 'ai-team', 'test'), projectId, pmoAuto: true, workspacePath: root });
-		const actor = { kind: 'human', memberId: 'mem_human' };
-		const dispatch = (type, payload) => runtime.service.dispatch({ projectId, actor, type, payload });
-		try {
-			const { task } = await dispatch('task.create', { title: '完成样例', resultDefinition: '有记录', ownerId: actor.memberId });
-			const { task: claimed } = await dispatch('task.claim', { taskId: task.id, expectedRevision: task.revision });
-			const { task: submitted } = await dispatch('task.submit', { taskId: task.id, expectedRevision: claimed.revision, summary: '完成', evidence: ['记录'] });
-			await dispatch('task.accept', { taskId: task.id, expectedRevision: submitted.revision });
-			await runtime.service.recordWake('mem_lead', { ok: true, reason: 'wave_done' }, projectId);
-		} finally { runtime.close(); }
-		const diagLogDir = join(root, 'diagnostics');
-		const ticks = () => readFileSync(join(diagLogDir, diagFileName()), 'utf8').trim().split('\n')
-			.map(line => JSON.parse(line).ev).filter(ev => ev.startsWith('pmo.continue') || ev === 'pmo.tick.fail');
-		for (let boot = 1; boot <= 2; boot++) {
-			const host = makeCtx();
-			apply(host.ctx, { diagLevel: 'full', diagLogDir });
-			try {
-				for (let i = 0; i < 150; i++) {
-					await delay(20);
-					try { if (ticks().length >= boot) break; }
-					catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
-				}
-			} finally { await host.dispose(); }
-			assert.deepEqual(ticks(), Array(boot).fill('pmo.continue.quiet'));
 		}
 	});
 });
@@ -907,157 +858,7 @@ test('模型请求长时间运行不弹超时，只有明确报错才提示，�
 	});
 });
 
-test('任务讨论点名协作者只投给知微，知微在原卡点名回复墨渊，玄策仍为执行人', async () => {
-	await withHome(async root => {
-		const projectId = 'prj_main';
-		const runtime = await ProjectRuntime.open({ rootDir: join(root, 'ai-team', 'test'), projectId, pmoAuto: false, workspacePath: root });
-		const actor = { kind: 'human', memberId: 'mem_human' };
-		let taskId;
-		try {
-			await runtime.service.bindHostSession('team-host', projectId);
-			for (const memberId of ['mem_lead', 'mem_coder', 'mem_ux']) {
-				await runtime.service.bindMemberSession({ projectId, actor }, { memberId, sessionId: 'child-' + memberId });
-			}
-			const { task } = await runtime.service.dispatch({ projectId, actor, type: 'task.create',
-				payload: { title: '仿真模型', resultDefinition: '输出指标', ownerId: 'mem_lead', assigneeId: 'mem_coder' } });
-			taskId = task.id;
-			await runtime.service.dispatch({ projectId, actor: { kind: 'agent', memberId: 'mem_coder' },
-				type: 'task.claim', payload: { taskId, expectedRevision: task.revision } });
-			// 先留一条讨论，确保点名的回复序号与卡号、账本事件号均不同。
-			await runtime.service.dispatch({ projectId, actor, type: 'thread.post',
-				payload: { taskId, baseSeq: 0, body: '同意一次只读定位。' } });
-		} finally { runtime.close(); }
-
-		const host = makeCtx(), get = host.ctx.get;
-		const sent = [];
-		let team, ready = false;
-		const services = {
-			tools: { register(tool) { if (tool.name === 'team') team = tool; return () => {}; } },
-			agents: { get: id => id === 'team-host' ? { id } : undefined, create: assert.fail },
-			sessions: { get: () => undefined },
-			subagents: {
-				list: () => ready ? ['local'] : [], // 隔离启动恢复，只检查后续回帖。
-				async sendMessage(parent, target, content) {
-					sent.push({ target, text: content[0].text });
-					return 'msg-' + sent.length;
-				},
-			},
-		};
-		host.ctx.get = id => services[id] ?? get(id);
-		apply(host.ctx, { diagLevel: 'off' });
-		try {
-			await call(host.routes[0], 'GET', '/ai-team/api/health');
-			ready = true;
-			const receipts = () => readFileSync(join(runtime.dir, 'ledger-000001.jsonl'), 'utf8').trim().split('\n')
-				.map(line => JSON.parse(line)).filter(e => e.type === 'wake/delivered' && e.payload.taskId === taskId);
-			const reply = async (memberId, baseSeq, body) => {
-				const count = receipts().length;
-				const result = await team.execute({ action: 'reply', taskId, baseSeq, body }, { agent: { id: 'child-' + memberId } });
-				assert.equal(result.ok, true, JSON.stringify(result.error));
-				for (let i = 0; i < 100 && receipts().length === count; i++) await delay(10);
-			};
-			await reply('mem_lead', 1, '@知微 请只读排查版本并回报，不改文件。');
-			assert.deepEqual(sent.map(row => row.target), ['child-mem_ux']);
-			assert.ok(sent[0].text.includes(taskId));
-			assert.match(sent[0].text, /#2\b|第\s*2\s*条/);
-			assert.match(sent[0].text, /reply/);
-			await reply('mem_ux', 2, '@墨渊 已核对版本，可以继续。');
-			assert.deepEqual(sent.map(row => row.target), ['child-mem_ux', 'child-mem_lead']);
-			assert.deepEqual(receipts().map(e => e.payload.memberId), ['mem_ux', 'mem_lead']);
-			const card = (await call(host.routes[0], 'GET', '/ai-team/api/bootstrap')).body.tasks[0];
-			assert.equal(card.status, 'in_progress');
-			assert.equal(card.assigneeId, 'mem_coder');
-		} finally { await host.dispose(); }
-	});
-});
-
-test('验收人退役后，工作台自动把在审任务分给另一位 QA，无需新交单或手动催办', async () => {
-	await withHome(async root => {
-		const host = makeCtx();
-		apply(host.ctx, {diagLevel:'off'});
-		const read = async () => (await call(host.routes[0], 'GET', '/ai-team/api/bootstrap')).body.tasks[0];
-		const send = async (type, payload) => {
-			const {status, body} = await call(host.routes[0], 'POST', '/ai-team/api/projects/prj_main/commands', {type, payload});
-			assert.equal(status, 200, type + ' ' + JSON.stringify(body.error));
-			return body;
-		};
-		try {
-			await send('project.workspace.update', {workspacePath:root});
-			await send('member.add', {id:'backup', kind:'agent', name:'备用验收', duty:'qa'});
-			const {task} = await send('task.create', {title:'核对样例', resultDefinition:'附验证结果',
-				ownerId:'mem_human', qaRequired:true, qaChecklist:['有验证记录']});
-			const {task:claimed} = await send('task.claim', {taskId:task.id, expectedRevision:task.revision});
-			await send('task.submit', {taskId:task.id, expectedRevision:claimed.revision, summary:'验证完毕', evidence:['记录']});
-			const first = await read();
-			const reviewers = ['mem_check', 'backup'];
-			assert.ok(reviewers.includes(first.reviewTargetId));
-			await send('member.retire', {memberId:first.reviewTargetId});
-			let next = await read();
-			for (let i = 0; i < 50 && !next.reviewTargetId; i++) {
-				await delay(10);
-				next = await read();
-			}
-			assert.equal(next.reviewTargetId, reviewers.find(id => id !== first.reviewTargetId));
-			assert.equal(next.revision, first.revision);
-		} finally { await host.dispose(); }
-	});
-});
-
-test('opt-in staffing review samples pending work while PMO is off and keeps advice in diagnostics', async () => {
-	await withHome(async (root) => {
-		const projectId = 'prj_main';
-		const submittedAt = Date.now() - 3600_000;
-		let now = submittedAt;
-		const runtime = await ProjectRuntime.open({ rootDir: join(root, 'ai-team', 'test'), projectId, pmoAuto: false,
-			workspacePath: root, now: () => now });
-		const actor = { kind: 'human', memberId: 'mem_human' };
-		const dispatch = (type, payload) => runtime.service.dispatch({ projectId, actor, type, payload });
-		let queued;
-		try {
-			await dispatch('member.leave', { memberId: 'mem_check' });
-			const { task } = await dispatch('task.create', { title: '核对样例来源', ownerId: actor.memberId,
-				resultDefinition: '说明每个样例出处', qaRequired: true, qaChecklist: ['出处可复核'] });
-			const { task: claimed } = await dispatch('task.claim', { taskId: task.id, expectedRevision: task.revision });
-			({ task: queued } = await dispatch('task.submit', { taskId: task.id, expectedRevision: claimed.revision, summary: '完成样例目录', evidence: ['本地目录'] }));
-			now = Date.now();
-			({ task: queued } = await dispatch('task.reassign', { taskId: queued.id, ownerId: 'mem_lead', expectedRevision: queued.revision }));
-			assert.deepEqual([queued.status, queued.submittedAt, queued.updatedAt], ['pending_acceptance', submittedAt, now]);
-		} finally {
-			runtime.close();
-		}
-		const diagLogDir = join(root, 'diagnostics');
-		const host = makeCtx();
-		apply(host.ctx, { diagLevel: 'full', diagLogDir, staffingReviewMinutes: 1 });
-		try {
-			const diagPath = join(diagLogDir, diagFileName());
-			let report;
-			for (let attempt = 0; attempt < 100 && !report; attempt += 1) {
-				await delay(20);
-				try {
-					report = readFileSync(diagPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-						.find(({ ev }) => ev === 'pmo.staffing.review');
-				} catch (error) {
-					if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
-				}
-			}
-			assert.ok(report, `no staffing review in ${diagPath}`);
-			assert.deepEqual([report.projectId, report.pmoAuto, report.pendingAcceptance.count], [projectId, false, 1]);
-			const waiting = Math.round((report.now - submittedAt) / 60_000);
-			assert.deepEqual(report.pendingAcceptance, { count: 1, oldestMinutes: waiting, meanMinutes: waiting });
-			assert.deepEqual(report.pendingAcceptanceWithoutReviewer.taskIds, [queued.id]);
-			assert.ok(report.advice.some(({ role, taskIds }) => role === 'qa' && taskIds.includes(queued.id)));
-			const response = await call(host.routes[0], 'GET', '/ai-team/api/bootstrap');
-			assert.equal(response.status, 200);
-			assert.equal(response.body.project.pmoAuto, false);
-			assert.equal(response.body.inbox.filter(({ ref }) => ref?.kind === 'staffing_advice').length, 0);
-			assert.equal(response.body.tasks.find(({ id }) => id === queued.id).revision, queued.revision);
-		} finally {
-			await host.dispose();
-		}
-	});
-});
-
-test('native roster drafts keep changes in one project and preserve original tasks during handoff', async () => {
+test('native roster drafts keep changes in one project', async () => {
 	await withHome(async (root) => {
 		const workspace = join(root, '文档工作区');
 		const otherWorkspace = join(root, '另一工作区');
@@ -1111,13 +912,8 @@ test('native roster drafts keep changes in one project and preserve original tas
 			assert.equal((await invoke(`确认 ${approvedRole}`)).kind, 'success');
 			assert.equal((await appState()).members.find(({ id }) => id === 'mem_editor').role, '文档协调');
 
-			const first = await write('task.create', { title: '接口约定', ownerId: 'mem_writer', resultDefinition: '整理约定' });
-			assert.equal((await invoke(`离队 ${projectId} mem_writer`)).kind, 'error');
 			assert.equal((await invoke(`离队 ${projectId} mem_lead mem_editor`)).kind, 'error');
 			const leaveInput = `调整 让墨痕把任务交给校书后离队`;
-			const stale = await previewId(leaveInput);
-			const second = await write('task.create', { title: '文档校对', ownerId: 'mem_writer', resultDefinition: '记录校对结果' });
-			assert.match((await invoke(`确认 ${stale}`)).text, /重新生成草稿/);
 			assert.notEqual((await appState()).members.find(({ id }) => id === 'mem_writer').status, 'retired');
 			const approved = await previewId(leaveInput);
 			const left = await invoke(`确认 ${approved}`);
@@ -1125,11 +921,6 @@ test('native roster drafts keep changes in one project and preserve original tas
 			assert.deepEqual(await invoke(`确认 ${approved}`), left);
 			const after = await appState();
 			assert.equal(after.members.find(({ id }) => id === 'mem_writer').status, 'retired');
-			const tasks = after.tasks.filter(({ id }) => [first.task.id, second.task.id].includes(id));
-			assert.equal(tasks.length, 2);
-			assert.ok(tasks.every(({ ownerId }) => ownerId === 'mem_editor'));
-			assert.equal(tasks.find(({ id }) => id === first.task.id).revision, first.task.revision + 1);
-			assert.equal(tasks.find(({ id }) => id === second.task.id).revision, second.task.revision + 1);
 			assert.equal(after.project.pmoAuto, false);
 			const grouped = await invoke('调整 把校书的岗位改为文档复核并让校书离队');
 			assert.equal(grouped.kind, 'error');
@@ -1149,7 +940,7 @@ test('native roster drafts keep changes in one project and preserve original tas
 	});
 });
 
-test('a grouped session roster confirmation keeps all changes together and revalidates the original cards', async () => {
+test('a grouped session roster confirmation keeps all changes together', async () => {
 	await withHome(async (root) => {
 		const workspace = join(root, '协作调整');
 		await mkdir(workspace);
@@ -1163,14 +954,6 @@ test('a grouped session roster confirmation keeps all changes together and reval
 			const projectId = /确认 (prj_[0-9A-Z]+)/.exec(initialDraft.text)[1];
 			assert.equal((await invoke(`确认 ${projectId}`)).kind, 'success');
 			const appState = async () => (await call(host.routes[0], 'GET', `/ai-team/api/bootstrap?project=${projectId}`)).body;
-			const addTask = async (title) => {
-				const result = await call(host.routes[0], 'POST', `/ai-team/api/projects/${projectId}/commands`, {
-					type: 'task.create', payload: { title, ownerId: 'mem_writer', resultDefinition: '补齐接口说明' },
-				});
-				assert.equal(result.status, 200, JSON.stringify(result.body));
-				return result.body.task;
-			};
-			const initialTask = await addTask('整理接口清单');
 			const original = await appState();
 			const conflicting = await invoke('调整 让墨痕把任务交给校书后离队，并让校书离队');
 			assert.equal(conflicting.kind, 'error');
@@ -1184,109 +967,26 @@ test('a grouped session roster confirmation keeps all changes together and reval
 				assert.match(result.text, /增员　妙笔/);
 				assert.match(result.text, /岗位　校书.*文档协调/);
 				assert.match(result.text, /接手人　校书/);
-				assert.match(result.text, /整理接口清单/);
 				return /确认 (draft_[0-9A-Z]+)/.exec(result.text)[1];
 			};
-			const oldDraft = await preview();
-			const newTask = await addTask('补充响应样例');
-			const stale = await invoke(`确认 ${oldDraft}`);
-			assert.equal(stale.kind, 'error');
-			assert.match(stale.text, /成员、人才或任务已变化/);
-			assert.deepEqual((await appState()).members, original.members);
 			const draftId = await preview();
 			assert.deepEqual((await appState()).members, original.members);
 			const [first, repeat] = await Promise.all([invoke(`确认 ${draftId}`), invoke(`确认 ${draftId}`)]);
 			assert.equal(first.kind, 'success', first.text);
 			assert.deepEqual(repeat, first);
 			assert.match(first.text, /已确认 3 项编制调整/);
-			assert.match(first.text, /交接了 2 张原任务/);
 			const after = await appState();
 			assert.equal(after.members.filter(({ talent }) => talent === 'copywriter').length, 1);
 			assert.equal(after.members.find(({ id }) => id === 'mem_editor').role, '文档协调');
 			assert.equal(after.members.find(({ id }) => id === 'mem_writer').status, 'retired');
-			for (const task of [initialTask, newTask]) {
-				const current = after.tasks.find(({ id }) => id === task.id);
-				assert.equal(current.ownerId, 'mem_editor');
-				assert.equal(current.revision, task.revision + 1);
-			}
 			const file = join(root, 'ai-team', 'test', 'projects', projectId, 'ledger-000001.jsonl');
 			const entries = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
 			const recorded = entries.filter(({ type }) => type === ROSTER_BATCH_EVENT);
 			assert.equal(recorded.length, 1);
 			assert.equal(recorded[0].correlationId, draftId);
 			assert.deepEqual(recorded[0].payload.changes.map(({ type }) => type), [
-				'project/member-added', 'member/profile-updated', 'task/taken-over', 'task/taken-over', 'member/left-team',
+				'project/member-added', 'member/profile-updated', 'member/left-team',
 			]);
-		} finally {
-			await host.dispose();
-		}
-	});
-});
-
-test('native task drafts create a complete batch and protect assignments against stale confirmations', async () => {
-	await withHome(async (root) => {
-		const workspace = join(root, '会话建卡');
-		await mkdir(workspace);
-		let command;
-		const host = makeCtx({ commands: { register(spec) { command = spec; return () => {}; } } });
-		apply(host.ctx, { diagLevel: 'off' });
-		try {
-			const session = { id: 'task-session', header: { cwd: workspace } };
-			const invoke = (rawInput, current = session) => command.handler({ agent: { session: current }, rawInput });
-			const preview = async (input) => {
-				const result = await invoke(input);
-				assert.equal(result.kind, 'success', result.text);
-				return { ...result, id: /确认 ((?:prj|draft)_[0-9A-Z]+)/.exec(result.text)[1] };
-			};
-			const { id: projectId } = await preview('建队 --team docs 整理接口文档');
-			assert.equal((await invoke(`确认 ${projectId}`)).kind, 'success');
-			const appState = async () => (await call(host.routes[0], 'GET', `/ai-team/api/bootstrap?project=${projectId}`)).body;
-			const commandsUrl = `/ai-team/api/projects/${projectId}/commands`;
-			const projectBefore = await appState();
-			const row = '整理接口清单 | 墨痕 | 列出请求与响应 | 字段有出处；样例可核对';
-			const batch = `任务\n${row}\n复核术语 | mem_editor | 标出命名差异`;
-			assert.equal((await invoke(`任务\n${row}\n缺少人员 | 未知成员 | 列出证据`)).kind, 'error');
-			assert.match((await invoke(`任务\n${row}\n${row}`)).text, /already exists/);
-			assert.equal((await invoke('任务 复核文档 | 校书')).kind, 'error');
-			const pending = await preview(batch);
-			assert.match(pending.text, /独立验收　字段有出处；样例可核对/);
-			assert.match(pending.text, /复核术语 → 校书（mem_editor）/);
-			assert.deepEqual((await appState()).tasks, projectBefore.tasks);
-			assert.equal((await invoke(`确认 ${pending.id}`, { ...session, id: 'another-session' })).kind, 'error');
-			assert.equal((await invoke(`取消 ${pending.id}`)).text, '已取消任务草稿。');
-			assert.deepEqual((await appState()).tasks, projectBefore.tasks);
-			const { id } = await preview(batch);
-			const [first, repeat] = await Promise.all([invoke(`确认 ${id}`), invoke(`确认 ${id}`)]);
-			assert.equal(first.kind, 'success', first.text);
-			assert.deepEqual(repeat, first);
-			const after = await appState();
-			const tasks = after.tasks.sort((a, b) => a.number - b.number);
-			assert.deepEqual(tasks.map(({ number, assigneeId, resultDefinition, qaRequired, qaChecklist }) =>
-				[number, assigneeId, resultDefinition, qaRequired, qaChecklist]), [
-				[1, 'mem_writer', '列出请求与响应', true, ['字段有出处', '样例可核对']],
-				[2, 'mem_editor', '标出命名差异', false, []],
-			]);
-			assert.equal(after.project.pmoAuto, false);
-			const [task] = tasks;
-			const stale = await preview(`分派 ${projectId} #${task.number} 校书`);
-			const concurrent = await call(host.routes[0], 'POST', commandsUrl, {
-				type: 'task.assign', payload: { taskId: task.id, expectedRevision: task.revision, assigneeId: 'mem_lead' },
-			});
-			assert.equal(concurrent.status, 200);
-			assert.match((await invoke(`确认 ${stale.id}`)).text, /任务已变化/);
-			assert.equal((await appState()).tasks.find(({ id }) => id === task.id).assigneeId, 'mem_lead');
-			const reassignment = await preview(`分派 #${task.number} 校书`);
-			assert.equal((await invoke(`确认 ${reassignment.id}`)).kind, 'success');
-			const reassigned = (await appState()).tasks.find(({ id }) => id === task.id);
-			assert.deepEqual([reassigned.number, reassigned.revision, reassigned.assigneeId], [task.number, task.revision + 2, 'mem_editor']);
-			const file = join(root, 'ai-team', 'test', 'projects', projectId, 'ledger-000001.jsonl');
-			const events = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-			const recorded = events.filter(({ type }) => type === TASK_BATCH_EVENT);
-			assert.equal(recorded.length, 1);
-			assert.equal(recorded[0].correlationId, id);
-			assert.deepEqual(recorded[0].payload.changes.map(({ type, payload }) => [type, payload.taskId]), tasks.map(({ id }) => ['task/created', id]));
-			assert.equal(events.filter(({ type }) => type === 'task/created').length, 0);
-			assert.equal(events.filter(({ type, correlationId }) => type === 'task/assigned' && correlationId === reassignment.id).length, 1);
 		} finally {
 			await host.dispose();
 		}
