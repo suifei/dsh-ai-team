@@ -528,3 +528,26 @@ test('40 每个会话都带项目命令，用量按角色记录', async (t) => {
 	const rows = p.hub.all('select role,sum(input+output) used from runs group by role');
 	assert.deepEqual(rows.map((row) => row.role).sort(), ['agent', 'pmo', 'qa']); assert.ok(rows.every((row) => row.used > 0));
 });
+
+run('42 命令跑不通时，setup 任务不能排在普通任务后面：两边会互相等，保存时就退回并说明怎么改', { autostart: false, leaves: [leaf('修好命令', null, { setup: true })] }, async (p) => {
+	const { hub } = p, save = (leaves, more = {}) => refused(() => hub.saveWbs({ leaves, ...more }));
+	hub.commandsVerified(false, '集成测试没有通过'); hub.myWork('A'); const [id] = hub.claim('A'); hub.block('A', id, '太大');
+	// 原任务太大，拆成一串：只有最后收口的那条标了 setup
+	const chain = (...setup) => ['解析', '匹配', '收口'].map((name, n, all) => leaf(name, null, { deps: n > 0 ? [all[n - 1]] : [], setup: setup.includes(name) }));
+	assert.match(save(chain('收口')), /项目命令跑通之前只发布 setup 任务，而「收口」要等「解析」，「解析」没有标记 setup/);
+	assert.match(save(chain('解析', '收口')), /「收口」要等「匹配」/, '只标第一条，做完它又会停住');
+	assert.equal(save(chain('解析', '匹配', '收口')), null);
+	assert.equal(refused(() => hub.resolve(id, { action: 'void', note: '拆小' })), null); hub.publish(); assert.equal(p.st('解析'), 'open');
+	assert.equal(save([leaf('文档', null, { deps: ['收口'] })]), null, '普通任务排在 setup 后面没有问题');
+	// 已有的任务也能补标，不用删掉重建
+	assert.equal(save([], { change: { 文档: { setup: true } } }), null); assert.equal(hub.leaf('文档').setup, 1);
+	hub.commandsVerified(true); assert.equal(save([leaf('清理'), leaf('打包', null, { setup: true, deps: ['清理'] })]), null, '命令跑通之后不拦');
+});
+
+run('43 拆分卡住的 setup 任务：新计划还没理顺，不能先把原任务终止', { autostart: false, leaves: [leaf('修好命令', null, { setup: true })] }, async (p) => {
+	const { hub } = p; hub.saveWbs({ leaves: [leaf('解析'), leaf('收口', null, { deps: ['解析'] })] });
+	hub.commandsVerified(false, '集成测试没有通过'); hub.myWork('A'); const [id] = hub.claim('A'); hub.block('A', id, '太大');
+	assert.match(refused(() => hub.resolve(id, { action: 'void', note: '拆小' })), /必须有一条标记为 setup 的任务/); assert.equal(hub.issue(id).status, 'blocked');
+	hub.saveWbs({ change: { 解析: { setup: true } } });
+	assert.equal(refused(() => hub.resolve(id, { action: 'void', note: '拆小' })), null); hub.publish(); assert.equal(p.st('解析'), 'open');
+});
