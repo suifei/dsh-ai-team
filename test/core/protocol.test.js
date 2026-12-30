@@ -449,6 +449,17 @@ test('28 人类直接叫停：立刻停止发新活，PMO 不能替人类恢复�
 	await p.until(() => p.notices('delivered').length === 1);
 });
 
+test('28b 审查到一半人类叫停：这次审查作废，回复里要说清楚，人类说继续以后重审', async (t) => {
+	let first = true;
+	const p = await project({ leaves: [leaf('a')], qa: async (s) => { if (first) { first = false; p.engine.say('停'); await s.wait(20_000); } await approve(s); } });
+	t.after(p.close);
+	await p.until(() => p.hub.paused === '人类叫停' && p.engine.idle);
+	assert.equal(p.st('a'), 'in_review'); assert.equal(sessions(p, 'qa').length, 1);
+	assert.match(p.notices('reply').at(-1).text, /正在审的作废，恢复后重审/);
+	p.engine.say('继续'); await p.until(() => p.notices('delivered').length === 1);
+	assert.equal(sessions(p, 'qa').length, 2);
+});
+
 test('29 配置分两级，项目级覆盖用户级；写错的配置直接报出来', () => {
 	const home = mkdtempSync(join(tmpdir(), 'ai-team-core-')), root = mkdtempSync(join(tmpdir(), 'ai-team-core-'));
 	put(home, { '.ai-team/config.yaml': 'quota: 2\nretry_minutes: 50\nroles:\n  agent:\n    models: [{provider: p, model: 用户级}]\n  qa:\n    prompt: 严格一点\n' });
