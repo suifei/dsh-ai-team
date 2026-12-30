@@ -562,3 +562,55 @@ test('44 修命令的活可以拆成几条 setup 依次做：前面几条不要�
 	assert.deepEqual(seen, [['甲', false], ['乙', false], ['丙', true]]);
 	assert.match(p.trace.find((row) => row.role === 'pmo').system, /拆成几条依次做，都标 setup/);
 });
+
+/** 集成测试要等 src/b.mjs 出现才通过：只做完 a 的话，项目会停住。 */
+const needsB = { files: { ...BASE, 'accept/all.mjs': "import { existsSync } from 'node:fs';\nprocess.exit(existsSync('src/b.mjs') ? 0 : 1);\n" }, commands: { ...COMMANDS, integration: 'node accept/all.mjs' }, leaves: [leaf('a')] };
+const quiet = async (p) => { for (let k = 0; k < 3; k += 1) { p.engine.kick(); await p.settle(); } };
+
+test('45 PMO 问了人类，人类也回答了，项目还停着：算新情况，接着催，不会从此没人管', async (t) => {
+	let stalled = 0;
+	const p = await project({ ...needsB, pmo: async (s) => {
+		if (s.kind === 'talk') return '好的，已经安排';                       // 嘴上答应，计划没有动
+		if (s.kind !== 'stalled') { s.step(); return '没有缺口'; }
+		stalled += 1;
+		if (stalled === 1) await s.call('ask_human', { question: '补一条任务，还是改验收？' });
+		else await s.call('save_wbs', { leaves: [leaf('b', { 'src/b.mjs': 'export {};\n' })] });
+		return '处理了';
+	} });
+	t.after(p.close);
+	await p.until(() => p.notices('question').length === 1 && p.engine.idle);
+	await quiet(p); assert.equal(stalled, 1, '等人类回答的时候不催');
+	p.engine.say('补一条任务');
+	await p.until(() => p.notices('delivered').length === 1, 20_000);
+	assert.equal(stalled, 2);
+});
+
+test('46 告诉过人类项目停住了，人类发话后 PMO 改了计划但没改对：接着催；计划没动就不再说第二遍', async (t) => {
+	let fix = false, seen = 0;
+	const p = await project({ ...needsB, pmo: async (s) => {
+		if (s.kind === 'talk' && fix) { await s.call('set_commands', { ...needsB.commands, build: 'node -e 0' }); return '计划改好了'; }
+		if (s.kind === 'stalled') { seen += 1; if (fix) { await s.call('save_wbs', { leaves: [leaf('b', { 'src/b.mjs': 'export {};\n' }, { setup: true })] }); return '补上了'; } }
+		s.step(); return '没有缺口';
+	} });
+	t.after(p.close);
+	await p.until(() => p.notices('stalled').length === 1 && p.engine.idle); assert.equal(seen, 2);
+	p.engine.say('进展如何？'); await quiet(p); assert.equal(seen, 2); assert.equal(p.notices('stalled').length, 1);
+	fix = true; p.engine.say('按你的想法改');
+	await p.until(() => p.notices('delivered').length === 1, 20_000);
+	assert.equal(seen, 3);
+});
+
+test('47 卡住的任务问过人类，人类回答后 PMO 没有处理：接着催，不会一直挂着', async (t) => {
+	const kinds = [], p = await project({ leaves: [leaf('a', null, { detail: JSON.stringify({ stuck: '缺密钥' }) })], pmo: async (s) => {
+		kinds.push(s.kind);
+		if (s.kind === 'blocked') await s.call('ask_human', { question: '密钥放在哪？' });
+		if (s.kind === 'stalled') await s.call('resolve', { issue: 1, action: 'reopen', note: '密钥有了', set: { detail: '{}' } });
+		s.step(); return '收到';
+	} });
+	t.after(p.close);
+	await p.until(() => p.notices('question').length === 1 && p.engine.idle);
+	await quiet(p); assert.deepEqual(kinds, ['blocked'], '等人类回答的时候不催');
+	p.engine.say('放在 .env 里了');
+	await p.until(() => p.notices('delivered').length === 1, 20_000);
+	assert.deepEqual(kinds.slice(0, 3), ['blocked', 'talk', 'stalled']);
+});
