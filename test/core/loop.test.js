@@ -240,6 +240,18 @@ test('上下文滚大了就收场换新会话，进度不丢', async (t) => {
 	assert.ok(sessions(p).every((row) => /最多 40 步，或者上下文到 2 万 token，这次会话就会结束/.test(row.brief)), '工程师事先知道会话有上限');
 });
 
+test('上下文默认不设上限：资料再长也在同一次会话里做完，只受步数限制', async (t) => {
+	const p = await project({ leaves: [leaf('a')], agent: async (s) => {
+		for (let n = 0; n < 30; n += 1) s.step(20_000);                      // 30 步，上下文滚到约 30 万 token
+		s.put({ 'src/a.mjs': 'export {};\n' }); await s.call('finish', { approach: '读完再写', note: '好了' });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('a') === 'closed');
+	const [only, ...more] = sessions(p);
+	assert.equal(more.length, 0); assert.ok(Math.max(...only.contexts) / 2 > 290_000);
+	assert.match(only.brief, /## 会话上限\n最多 40 步，这次会话就会结束。/); assert.doesNotMatch(only.brief, /万 token/);
+});
+
 test('资料太长，一次会话读不完：到上限时写下交接笔记，下一次会话照笔记接着做，不用从头再读', async (t) => {
 	let reads = 0, reviews = 0;
 	const p = await project({ leaves: [leaf('a')], config: { loop: { context: 20_000 } }, handoff: () => '规则：围栏里的不算点名', agent: async (s) => {

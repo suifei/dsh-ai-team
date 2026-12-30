@@ -454,7 +454,9 @@ test('29 配置分两级，项目级覆盖用户级；写错的配置直接报�
 	const c = loadConfig(root, home);
 	assert.deepEqual([c.quota, c.max_extra, c.remind_extra, c.lease_minutes, c.loop.attempts, c.loop.steps, c.roles.agent.models[0].model, c.roles.qa.prompt], [2, 20, 10, 5, 5, 40, '项目级', '严格一点']);
 	assert.equal(loadConfig(mkdtempSync(join(tmpdir(), 'ai-team-core-')), root).max_extra, 20);
-	for (const [text, want] of [['quote: 3', /不认识的配置项 quote/], ['quota: 0', /quota 必须是正整数/], ['quota: "3"', /必须是正整数/], ['roles: {agent: {models: []}}', /必须是列表/], ['loop: 3', /loop必须是键值对|loop 必须/]]) { put(root, { '.ai-team/config.yaml': text }); assert.throws(() => loadConfig(root, home), want); }
+	const limited = repo({ ...BASE, '.ai-team/config.yaml': 'loop: {context: 90000}\n' }), free = repo({ ...BASE, '.ai-team/config.yaml': 'loop: {context: 0}\n' });
+	assert.deepEqual([c.loop.context, loadConfig(limited, home).loop.context, loadConfig(free, limited).loop.context], [0, 90_000, 0], '上下文默认不限；可以自己设，也可以在项目里写 0 解除');
+	for (const [text, want] of [['quote: 3', /不认识的配置项 quote/], ['quota: 0', /quota 必须是正整数/], ['loop: {context: -1}', /loop.context 必须是正整数/], ['loop: {steps: 0}', /loop.steps 必须是正整数/], ['quota: "3"', /必须是正整数/], ['roles: {agent: {models: []}}', /必须是列表/], ['loop: 3', /loop必须是键值对|loop 必须/]]) { put(root, { '.ai-team/config.yaml': text }); assert.throws(() => loadConfig(root, home), want); }
 });
 
 test('30 提交用用户自己的身份，不出现任何 Agent 标识；不触发用户的提交钩子', async (t) => {

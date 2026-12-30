@@ -45,7 +45,7 @@ export function actor(scripts, trace = []) {
 		let steps = 0, input = 0, output = 0, context = spec.system.length + spec.brief.length;
 		const row = { role: spec.role, kind: spec.kind, member: spec.member, issue: spec.issue, model: spec.model?.model, brief: spec.brief, system: spec.system, calls: [], contexts: [] };
 		trace.push(row);
-		const step = (out = 200) => { if (spec.signal?.aborted) throw new End('aborted'); steps += 1; input += context; output += out; row.contexts.push(context); context += out; if (steps > spec.maxSteps || context / 2 > (spec.maxContext ?? Infinity)) throw new End('steps'); };
+		const step = (out = 200) => { if (spec.signal?.aborted) throw new End('aborted'); steps += 1; input += context; output += out; row.contexts.push(context); context += out; if (steps > spec.maxSteps || context / 2 > (spec.maxContext || Infinity)) throw new End('steps'); };
 		const s = {
 			...spec, step,
 			put: (files) => { for (const file of Object.keys(files)) { const no = spec.guard('write', { file_path: join(spec.cwd, file) }); if (no) throw new Error(no); } step(); put(spec.cwd, files); },
