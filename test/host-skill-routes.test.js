@@ -20,7 +20,7 @@ test('host skills are scoped to the member workspace and survive saving as a tal
 	let server;
 	t.after(async () => {
 		if (server) await new Promise((done) => server.close(done));
-		dispose?.();
+		await dispose?.();                                                     // 关闭时还要写完账本，不等它就删目录会撞上
 		if (oldHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldHome;
 		if (oldProfile === undefined) delete process.env.DSH_PROFILE; else process.env.DSH_PROFILE = oldProfile;
 		await rm(home, { recursive: true, force: true });

@@ -262,8 +262,9 @@ test('GET /ai-team/api/avatar/meta and avatar.svg: the plugin fetches the librar
 	process.env.DSH_HOME = root;
 	process.env.DSH_AI_TEAM_CATALOG_MIRROR = registry.base;
 	useAvatarLib(null);
+	let dispose;
 	const ctx = {
-		effect(fn) { fn(); },
+		effect(fn) { dispose = fn(); },
 		on() { return () => {}; },
 		get(id) {
 			if (id === 'connection') return { requestRejection: () => undefined };
@@ -280,6 +281,7 @@ test('GET /ai-team/api/avatar/meta and avatar.svg: the plugin fetches the librar
 		useAvatarLib(null);
 		await new Promise((r) => server.close(r));
 		await registry.close();
+		await dispose?.();                                                     // 插件还开着就删它的目录，会撞上它在写文件
 		for (const [key, value] of [['DSH_HOME', prev.home], ['DSH_AI_TEAM_CATALOG_MIRROR', prev.mirror]]) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 		rmSync(root, { recursive: true, force: true });
 	});

@@ -193,7 +193,7 @@ test('workspace-less projects, activation gate and the global people pool', asyn
 		assert.deepEqual(runtimeErrors, [], 'plugin must not log runtime errors during a healthy flow');
 	} finally {
 		server?.close();
-		try { disposeEffect?.(); } catch { /* already disposed */ }
+		try { await disposeEffect?.(); } catch { /* already disposed */ }
 		process.env.DSH_HOME = previousHome;
 		process.env.DSH_PROFILE = previousProfile;
 		await rm(root, { recursive: true, force: true });

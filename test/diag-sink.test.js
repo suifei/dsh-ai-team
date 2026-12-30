@@ -91,7 +91,7 @@ test('a corrupt projects.json lands in the diagnostic log as registry.corrupt.fa
 		assert.match(String(corrupt.kept ?? ''), /projects\.json/);
 	} finally {
 		server?.close();
-		try { disposeEffect?.(); } catch { /* already disposed */ }
+		try { await disposeEffect?.(); } catch { /* already disposed */ }
 	}
 });
 
@@ -151,7 +151,7 @@ async function bootRows(t, preset) {
 		}
 		return rows.map((row) => row.ev);
 	} finally {
-		try { disposeEffect?.(); } catch { /* already disposed */ }
+		try { await disposeEffect?.(); } catch { /* already disposed */ }
 	}
 }
 
