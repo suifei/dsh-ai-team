@@ -82,3 +82,41 @@ test('做到一半模型服务报 5xx：算服务中断，不算工程师做不�
 	assert.equal(await ends({ code: 'PI_AI_ERROR', message: '参数不对', status: 503 }), 'down');
 	assert.equal(await ends({ code: 'PI_AI_ERROR', message: 'tool call is malformed' }), 'error');
 });
+
+/** 开场后一直干活，直到被叫停；之后再来的消息交给 later 回复。 */
+function closing(later, limits = {}) {
+	const asked = [], denied = [], log = [];
+	const agents = { create: async ({ sessionId, setup }) => {
+		const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
+		let guard, stopped = false, done = Promise.resolve();
+		await setup({ tools: { getRegistration: () => undefined, register() {}, restrict() {}, guard: (check) => { guard = check; } }, systemPrompt: { section() {} } }, {});
+		const step = (text, n, call) => { emit('step/start'); if (call) denied.push(guard(call)); emit('assistant/message', { message: { content: [{ type: 'text', text }] }, ...cachedStep(n) }); emit('step/end'); };
+		const agent = { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() { stopped = true; }, whenIdle: () => done, followup(message) {
+			asked.push(message.content[0].text); stopped = false;
+			done = (async () => {
+				if (asked.length === 1) for (let n = 0; !stopped && n < (limits.working ?? 40); n += 1) step(`干活 ${n}`, n);
+				else await later(step, () => stopped);
+				emit('turn/end', { reason: { kind: stopped ? 'aborted' : 'completed' } });
+			})();
+		} };
+		return { agent, dispose: async () => {} };
+	} };
+	const session = createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) });
+	return session({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], guard: () => undefined, brief: '开场', system: '', timeoutMs: 5000, maxSteps: 40, maxContext: 60_000, handoff: '写交接笔记', ...limits }).then((result) => ({ result, asked, denied, log }));
+}
+const ls = { name: 'bash', arguments: { command: 'ls' } };
+
+test('会话到上限：在同一个会话里再问一次，不给工具，只要交接笔记，单独带回', async () => {
+	const { result, asked, denied, log } = await closing((step) => { step('', 13, ls); step('规则：围栏里的不算点名', 13); });
+	assert.deepEqual(asked, ['开场', '写交接笔记']); assert.match(denied[0], /不能再用工具/);
+	assert.deepEqual([result.ended, result.handoff, result.text, result.steps], ['steps', '规则：围栏里的不算点名', '干活 12', 13], '笔记不算干活的步数，也不顶替最后一句话');
+	assert.equal(result.output, 15 * 200, '写笔记用掉的也计入用量'); assert.deepEqual(log, []);
+});
+
+test('交接笔记写不出来也不会拖住：最多 3 步就收场，诊断日志里查得到；正常做完的会话不问', async () => {
+	const { result, log } = await closing((step, stopped) => { for (let n = 0; n < 50 && !stopped(); n += 1) step('', 13, ls); });
+	assert.deepEqual([result.ended, result.handoff, result.steps], ['steps', undefined, 13]); assert.equal(result.output, 16 * 200);
+	assert.deepEqual(log.map((row) => [row.ev, row.role, row.issue]), [['core.handoff.missing', 'agent', 1]]);
+	assert.deepEqual((await closing(() => {}, { working: 3 })).asked, ['开场']);
+	assert.deepEqual((await closing(() => {}, { handoff: undefined })).asked, ['开场']);
+});

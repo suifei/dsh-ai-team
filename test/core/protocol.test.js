@@ -352,6 +352,16 @@ test('22 非编程任务：答复写进任务，QA 审过就关闭，没有分�
 	assert.equal(git(p.root, 'branch', '--list', 'issue/*'), ''); assert.equal(p.hub.issue(1).result, 'done');
 });
 
+test('22b 答复类任务到了会话上限：笔记留给下一次会话，QA 审的是答复，不是笔记', async (t) => {
+	const p = await project({ config: { loop: { steps: 3 } }, leaves: [leaf('日期', null, { kind: 'reply', title: '调研日期格式' })], handoff: () => '笔记：资料在 docs/a.md 第 3 节', agent: async (s) => {
+		if (!/笔记：资料在 docs\/a.md 第 3 节/.test(s.brief)) for (;;) s.step();
+		await s.call('answer', { text: '用 ISO 8601' });
+	}, qa: async (s) => { assert.match(s.brief, /交来的答复\n用 ISO 8601/); assert.doesNotMatch(s.brief, /资料在 docs/); await approve(s); } });
+	t.after(p.close);
+	await p.until(() => p.st('日期') === 'closed');
+	assert.equal(sessions(p, 'agent').length, 2);
+});
+
 run('23 按产能发布：在线工程师数 × 配额，待审的不占', { leaves: Array.from({ length: 20 }, (_, k) => leaf(`L${k}`, null, { prio: k === 19 ? 9 : 0 })), autostart: false }, async (p) => {
 	const total = () => p.hub.count('select count(*) n from issues'), head = git(p.root, 'rev-parse', 'HEAD');
 	assert.equal(total(), 0); p.hub.myWork('A'); assert.equal(total(), 3); p.hub.myWork('B'); assert.equal(total(), 6);

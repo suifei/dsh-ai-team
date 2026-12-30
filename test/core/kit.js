@@ -67,8 +67,9 @@ export function actor(scripts, trace = []) {
 		try { text = await script?.(s) ?? ''; }
 		catch (error) { if (error instanceof End) ended = error.kind; else if (error instanceof Down) ended = 'down'; else { row.error = error; ended = 'error'; text = error.message; } }
 		if (spec.signal?.aborted) ended = 'aborted';
+		const handoff = ended === 'steps' && spec.handoff ? await scripts.handoff?.(s) : undefined;
 		row.ended = ended; row.steps = steps; row.input = input; row.output = output;
-		return { ended, text, steps, input, output, error: ended === 'error' ? text : undefined };
+		return { ended, text, steps, input, output, handoff, error: ended === 'error' ? text : undefined };
 	};
 }
 
@@ -87,9 +88,9 @@ export const approve = async (s) => { await s.call('verdict', { pass: true }); }
 export const leaf = (id, files, more = {}) => ({ id, goal: 'G1', title: id, accept: '检查全部通过', detail: JSON.stringify(files ? { files } : {}), ...more });
 
 /** 开一个项目。goals/leaves 直接以“人类已确认”的方式写入。 */
-export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock } = {}) {
+export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock } = {}) {
 	const trace = [], logs = [], roster = { pmo: { name: 'PMO', models: M('m1') }, agents: agents.map((name) => ({ name, models })), qas: qas.map((name) => ({ name, models: M('m1') })) };
-	const scripts = { pmo, qa };
+	const scripts = { pmo, qa, handoff };
 	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), config: { ...DEFAULTS, ...config, loop: { ...DEFAULTS.loop, ...config.loop } }, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
 	const { hub } = engine;
 		const p = { engine, hub, root, trace, logs, roster, scripts,

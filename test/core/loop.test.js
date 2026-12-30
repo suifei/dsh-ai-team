@@ -237,7 +237,33 @@ test('上下文滚大了就收场换新会话，进度不丢', async (t) => {
 	t.after(p.close);
 	await p.until(() => p.st('a') === 'closed');
 	assert.equal(sessions(p).length, 3); assert.ok(Math.max(...sessions(p).flatMap((row) => row.contexts)) / 2 <= 25_000); assert.ok(p.main('src/p0.mjs') !== null);
-	assert.ok(sessions(p).every((row) => /最多 40 步，或者上下文到 2 万 token，程序就会结束这次会话/.test(row.brief)), '工程师事先知道会话有上限');
+	assert.ok(sessions(p).every((row) => /最多 40 步，或者上下文到 2 万 token，这次会话就会结束/.test(row.brief)), '工程师事先知道会话有上限');
+});
+
+test('资料太长，一次会话读不完：到上限时写下交接笔记，下一次会话照笔记接着做，不用从头再读', async (t) => {
+	let reads = 0, reviews = 0;
+	const p = await project({ leaves: [leaf('a')], config: { loop: { context: 20_000 } }, handoff: () => '规则：围栏里的不算点名', agent: async (s) => {
+		if (!/规则：围栏里的不算点名/.test(s.brief)) { reads += 1; for (;;) s.step(9000); }        // 没有笔记，只能从头读资料，读到上限
+		s.put({ [`src/a${s.issue}${reviews}.mjs`]: 'export {};\n' }); await s.call('finish', { approach: '照笔记写', note: '好了' });
+	}, qa: async (s) => { reviews += 1; if (reviews === 1) await s.call('verdict', { pass: false, problems: [{ where: '全部', now: '缺一个文件', expect: '补上', verify: '看代码' }] }); else await approve(s); } });
+	t.after(p.close);
+	await p.until(() => p.st('a') === 'closed');
+	assert.equal(reads, 1); const [, second, third] = sessions(p), id = p.id('a');
+	assert.match(second.brief, /## 上一次会话的交接笔记\n[\s\S]*规则：围栏里的不算点名/); assert.doesNotMatch(second.brief, /## 留言/, '笔记单独成段，不和留言混在一起');
+	assert.match(p.hub.attempts(id, 0)[0].note, /会话的上下文到了上限，没做完就结束了；留下了交接笔记；没有留下任何改动/);
+	assert.match(third.brief, /## 更早一次会话的交接笔记\n[\s\S]*规则：围栏里的不算点名/, '返工时还在，并说明是之前写的');
+	assert.deepEqual(p.hub.talk(id).filter((row) => row.who === '交接').map((row) => row.body), ['规则：围栏里的不算点名'], '任务的留言里看得到');
+	for (const row of p.trace.filter((one) => one.role === 'qa')) assert.doesNotMatch(row.brief, /围栏里的不算点名/, 'QA 独立审查，不看工程师的笔记');
+});
+
+test('做不成转给 PMO 时，只带最近一份交接笔记，留言里不混着旧笔记', async (t) => {
+	let n = 0, seen = '';
+	const p = await project({ files: EIGHT, leaves: [eight()], config: { loop: { context: 20_000, attempts: 3 } }, handoff: () => `笔记${n += 1}：已查明第 ${n} 节`, agent: async (s) => { for (;;) s.step(9000); },
+		pmo: async (s) => { if (s.kind === 'blocked') seen = s.brief; return '好'; } });
+	t.after(p.close);
+	await p.until(() => seen !== '');
+	assert.match(seen, /## 最近一份交接笔记\n[\s\S]*笔记3：已查明第 3 节/); assert.doesNotMatch(seen, /笔记[12]：/);
+	assert.match(seen, /## 留言\n[\s\S]*## 最近一份交接笔记/); assert.equal(seen.split('笔记3：').length, 2);
 });
 
 test('会话只读资料、没动手就到了上限：记录写明是到上限结束的，下一次会话和 PMO 都看得到', async (t) => {
