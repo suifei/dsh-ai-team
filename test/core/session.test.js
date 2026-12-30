@@ -8,8 +8,10 @@ function hostOf(usages) {
 	return { create: async ({ sessionId }) => {
 		const listeners = []; let stopped = null, done = Promise.resolve();
 		const emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
-		const agent = { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup() {
+		const agent = { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup(message) {
 			done = (async () => {
+				// 真实宿主会解析人类输入里的会话链接，找不到那个会话就直接结束这一轮
+				if (message.source.kind === 'user' && message.content[0].text.includes('dsh-session:')) { emit('turn/end', { reason: { kind: 'error', error: { code: 'SESSION_REFERENCE_READ_FAILED', message: 'failed to read referenced session' } } }); return; }
 				for (const row of usages) {
 					if (stopped) break;
 					emit('step/start');
@@ -46,4 +48,20 @@ test('模型服务不报用量时写进诊断日志，步数上限仍然生效',
 	const result = await run(Array.from({ length: 9 }, () => ({})), { maxSteps: 5 });
 	assert.equal(result.ended, 'steps'); assert.equal(result.steps, 5);
 	assert.deepEqual(result.log.map((row) => [row.ev, row.calls, row.steps]), [['core.usage.missing', 5, 5]]);
+});
+
+test('任务内容里写着会话链接也能开工：开场消息是程序写的，宿主不能当成人类输入去解析', async () => {
+	const result = await run([cachedStep(0)], { brief: '把 `@[甲](dsh-session:InMyIg)` 当成普通文字，不算点名' });
+	assert.equal(result.ended, 'done', result.error); assert.equal(result.steps, 1);
+});
+
+test('会话因为出错结束，诊断日志里查得到原因', async () => {
+	const log = [], agents = { create: async ({ sessionId }) => {
+		const listeners = [], emit = (type, data) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
+		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup: () => emit('turn/end', { reason: { kind: 'error', error: { code: 'SERVER', message: '网关返回 502' } } }) } };
+	} };
+	const session = createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) });
+	const result = await session({ role: 'qa', issue: 7, cwd: '/', model: { provider: 'p', model: 'm' }, baseTools: [], tools: [], brief: '', system: '', timeoutMs: 5000, maxSteps: 40 });
+	assert.equal(result.ended, 'down');
+	assert.deepEqual(log.map((row) => [row.ev, row.role, row.issue, row.ended, row.message]), [['core.session.fail', 'qa', 7, 'down', '网关返回 502']]);
 });

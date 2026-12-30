@@ -184,3 +184,11 @@ test('私信从首次激活到原生回复只出现一次，回执不跨成员�
 	host.events.length = 0;
 	assert.deepEqual((await host.read()).messages, []);
 });
+
+test('新核心的会话：程序写的任务说明照常显示，旧会话里自动注入的内容仍然不显示', async () => {
+	const host = fixture(user('运行上下文', { kind: 'runtime-context' }), user('任务 #1：写两个文件', { kind: 'ai-team' }), answer('做好了'));
+	const shown = async () => (await host.read()).messages.map((row) => [row.role, row.text]);
+	assert.deepEqual(await shown(), [['assistant', '做好了']]);
+	host.member.coreSessionId = 'child';
+	assert.deepEqual(await shown(), [['user', '任务 #1：写两个文件'], ['assistant', '做好了']]);
+});
