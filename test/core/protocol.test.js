@@ -787,3 +787,18 @@ test('54 对话太长被宿主换成摘要以后，任务原文还找得回来�
 	for (const role of ['pmo', 'agent', 'qa']) assert.ok([...seen.keys()].some((key) => key.startsWith(role)), role);
 	for (const [name, [text, brief]] of seen) assert.equal(text, brief, name);
 });
+
+test('55 任务的验收标准引用了目标：工程师和 QA 都看得到目标原文，并且知道只做、只验自己这一条', async (t) => {
+	const text = '交付时长工具。第一节 单位：支持 ms、s、m。第二节 错误信息：空串报“时长不能为空”。', briefs = new Map();
+	const keep = (s) => briefs.set(`${s.role} ${s.kind}`, s.brief);
+	const p = await project({ goals: [{ id: 'G1', text }], leaves: [leaf('a', null, { accept: '错误信息符合 G1 第二节' }), leaf('b', null, { kind: 'reply', detail: JSON.stringify({ answer: '用毫秒' }) })],
+		agent: async (s) => { keep(s); await coder(() => p.hub)(s); }, qa: async (s) => { keep(s); await approve(s); } });
+	t.after(p.close);
+	await p.until(() => p.notices('delivered').length === 1);
+	assert.deepEqual([...briefs.keys()].sort(), ['agent code', 'agent reply', 'qa review']);
+	for (const [name, brief] of briefs) {
+		assert.ok(brief.includes(text), `${name} 看不到目标原文`);
+		assert.match(brief, /只(做|审)上面这条任务/, `${name} 会以为要把整个目标做完`);
+		assert.ok(brief.indexOf('## 验收标准') < brief.indexOf(text), `${name}：先是自己的任务，目标放在后面作参考`);
+	}
+});
