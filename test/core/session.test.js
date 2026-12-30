@@ -122,3 +122,24 @@ test('交接笔记写不出来也不会拖住：最多 3 步就收场，诊断�
 	assert.deepEqual((await closing(() => {}, { reason: 'completed' })).asked, ['开场']);
 	assert.deepEqual((await closing(() => {}, { handoff: undefined })).asked, ['开场']);
 });
+
+/** 开一次最小的会话：宿主认识 read 和 bash，返回拦截函数和模型收到的第一条消息。 */
+async function opened(spec) {
+	let guard; const asked = [];
+	const agents = { create: async ({ sessionId, setup }) => {
+		const listeners = [];
+		await setup({ tools: { getRegistration: (name) => ['read', 'bash'].includes(name) ? {} : undefined, register() {}, restrict() {}, guard: (check) => { guard = check; } }, systemPrompt: { section() {} } }, {});
+		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup(message) {
+			asked.push(message.content); for (const listen of listeners) listen({ id: sessionId }, { type: 'turn/end', data: { reason: { kind: 'completed' } }, time: 1 });
+		} } };
+	} };
+	await createDshSession({ service: (name) => name === 'agents' ? agents : undefined })({ role: 'pmo', cwd: '/', model: {}, baseTools: [], tools: [], guard: () => undefined, brief: '开场', system: '', ...spec });
+	return { asked, ask: (name) => guard({ name, arguments: {} }) };
+}
+
+test('会话里只有给这个角色的工具能用。别的插件直接加进会话的（比如电脑操控），宿主的白名单拦不住，由程序拒绝', async () => {
+	const { ask } = await opened({ baseTools: ['read', 'web_search'], tools: [{ name: 'read_board', description: '', parameters: {}, run: () => '' }], guard: (name) => name === 'read' ? '角色自己的规则' : undefined });
+	assert.equal(ask('read_board'), undefined); assert.equal(ask('read'), '角色自己的规则', '名单里的照样要过角色自己的规则');
+	for (const name of ['cua_run_code', 'cua', 'bash', 'web_search', 'task']) assert.match(ask(name) ?? '', /没有给你/, name);
+	assert.equal(ask('run_code'), undefined, '成员选了 PTC 预设时，这是它唯一的入口，程序里的每次工具调用另外检查');
+});
