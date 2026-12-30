@@ -191,6 +191,19 @@ test('10 人类一直讨论、没有确认：系统不停，照常交付', async
 	assert.equal(p.hub.paused, null); assert.ok(p.notices('reply').length >= 2);
 });
 
+test('11b 集成审查时还有任务没合并：开场消息写明它们不算缺口，PMO 不用再补一条重复的', async (t) => {
+	let release; const hold = new Promise((resolve) => { release = resolve; }), briefs = [];
+	const p = await project({ agents: ['A', 'B'], leaves: [leaf('先', null, { title: '优先级' }), leaf('后', null, { title: '截止日期' }), leaf('再后', null, { title: '状态筛选', deps: ['后'] })], pmo: async (s) => { s.step(); if (s.kind === 'integrate') briefs.push(s.brief); return '没有缺口'; }, agent: async (s) => {
+		if (s.issue === p.id('后')) await hold;
+		s.put({ [`src/i${s.issue}.mjs`]: 'export {};\n' }); await s.call('finish', { approach: '写', note: '好了' });
+	} });
+	t.after(() => { release(); return p.close(); });
+	await p.until(() => briefs.length === 1);
+	assert.match(briefs[0], /没完成的任务：#2「截止日期」开发中、再后「状态筛选」未发布。它们负责的内容还没合并到主分支，不算缺口，不要重复建任务/);
+	release(); await p.until(() => p.notices('delivered').length === 1);
+	assert.doesNotMatch(briefs.at(-1), /没完成的任务/, '全部关闭以后不再提');
+});
+
 test('11 集成审查被人类打断：先回应人类，审查稍后重做，不漏', async (t) => {
 	let reviews = 0;
 	const p = await project({ leaves: [leaf('a')], pmo: async (s) => {
