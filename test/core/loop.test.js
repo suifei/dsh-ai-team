@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { approve, BASE, git, leaf, M, project, put, read, repo } from './kit.js';
+import { approve, BASE, COMMANDS, git, leaf, M, project, put, read, repo } from './kit.js';
 
 /** 8 个函数各有一个错误，8 个用例各测一个。写 bad(n) 就能精确得到 n 个失败。 */
 const N = 8;
@@ -264,6 +264,26 @@ test('做不成转给 PMO 时，只带最近一份交接笔记，留言里不混
 	await p.until(() => seen !== '');
 	assert.match(seen, /## 最近一份交接笔记\n[\s\S]*笔记3：已查明第 3 节/); assert.doesNotMatch(seen, /笔记[12]：/);
 	assert.match(seen, /## 留言\n[\s\S]*## 最近一份交接笔记/); assert.equal(seen.split('笔记3：').length, 2);
+});
+
+test('检查命令顺手生成、改动的文件不算成果：不进提交，也不留在 QA 的目录里；工程师自己写的照常保存', async (t) => {
+	const said = [];
+	const commands = { ...COMMANDS, build: `node -e "const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/made.js','1');fs.writeFileSync('made.lock',String(Math.random()));fs.appendFileSync('README.md','构建过');fs.rmSync('old.txt',{force:true})"` };
+	const p = await project({ files: { ...BASE, 'old.txt': '留着' }, commands, leaves: [leaf('a', null, { scope: ['src/', 'tests/'] })], agent: async (s) => {
+		assert.deepEqual([s.read('made.lock'), s.read('old.txt')], [null, '留着'], '量基线时生成的也不留下');
+		s.put({ 'src/a.mjs': 'export {};\n', 'tests/a.t.mjs': 'export default { a() {} };\n' });
+		said.push(await s.call('check'), await s.call('check'), await s.call('diff'));
+		await s.call('finish', { approach: '写了一个模块', note: '好了' });
+	}, qa: async (s) => { said.push(['made.lock', 'dist/made.js', 'old.txt'].map((file) => existsSync(join(s.cwd, file))), runs()); await approve(s); } });
+	t.after(p.close);
+	const runs = () => p.logs.filter((row) => row.ev === 'core.command' && row.command === commands.test).length, readme = p.main('README.md');
+	await p.until(() => p.st('a') === 'closed');
+	assert.deepEqual([p.main('made.lock'), p.main('dist/made.js'), p.main('README.md'), p.main('old.txt')], [null, null, readme, '留着']); assert.ok(p.main('src/a.mjs') !== null);
+	assert.deepEqual(git(p.root, 'diff', '--name-only', `${p.hub.issue(p.id('a')).head}~1`, p.hub.issue(p.id('a')).head).split('\n').filter((file) => !/^(src|tests)\//.test(file)), []);
+	const [first, second, diff, qa, count] = said;
+	assert.match(first, /检查命令还生成或改动了 4 个文件，没有保存：README\.md、dist\/、made\.lock、old\.txt/); assert.doesNotMatch(second, /没有运行/, '不会反过来怪工程师改了范围外的文件');
+	assert.doesNotMatch(diff, /made|构建过/); assert.deepEqual(qa, [false, false, true]);
+	assert.equal(count, 3, '到 QA 审查为止只量了三次：基线、第一次检查、QA 把关。内容没变就不重复量');
 });
 
 test('会话只读资料、没动手就到了上限：记录写明是到上限结束的，下一次会话和 PMO 都看得到', async (t) => {
