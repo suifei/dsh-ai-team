@@ -123,26 +123,30 @@ test('交接笔记写不出来也不会拖住：最多 3 步就收场，诊断�
 	assert.deepEqual((await closing(() => {}, { handoff: undefined })).asked, ['开场']);
 });
 
-/** 开一次最小的会话：宿主认识 read 和 bash，返回模型收到的消息、工具拦截（ask）、一次请求出错后的处理（finish）。 */
+/** 开一次最小的会话：宿主认识 read 和 bash，返回模型收到的消息、工具拦截（ask）、一次请求出错后的处理（finish）、最后留下哪些系统提示词（prompt）。 */
 async function opened(spec) {
-	let guard, finish, emit; const asked = [], log = [];
+	let guard, finish, emit, section, assemble; const asked = [], log = [];
 	const agents = { create: async ({ sessionId, setup }) => {
 		const listeners = [];
-		await setup({ tools: { getRegistration: (name) => ['read', 'bash'].includes(name) ? {} : undefined, register() {}, restrict() {}, guard: (check) => { guard = check; } }, systemPrompt: { section() {} } }, {});
+		await setup({ on: (name, listen) => { if (name === 'system-prompt/assemble') assemble = listen; }, systemPrompt: { section: (part) => { section = part; } }, tools: {
+			getRegistration: (name) => ['read', 'bash'].includes(name) ? {} : undefined, get: (name) => name === 'run_code' && spec.preset === 'ptc' ? {} : undefined, register() {}, restrict() {}, guard: (check) => { guard = check; },
+		} }, {});
 		emit = (type, data) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
 		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); else if (name === 'agent/request-finish') finish = listen; } }, cancel() {}, whenIdle: async () => {}, followup(message) {
 			asked.push(message.content); emit('turn/end', { reason: { kind: 'completed' } });
 		} } };
 	} };
 	await createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) })({ role: 'pmo', cwd: '/', model: {}, baseTools: [], tools: [], guard: () => undefined, brief: '开场', system: '', ...spec });
-	return { asked, log, emit, ask: (name) => guard({ name, arguments: {} }), finish: (failure, next = async () => undefined, signal = new AbortController().signal) => finish({ reason: { kind: 'error', failure }, signal }, next) };
+	/** 宿主的规则：有独占的段就只留它，否则留下 assemble 返回的。 */
+	const prompt = async (names) => section.complete ? [section.name] : (await (assemble ?? ((_a, _b, next) => next()))({}, {}, async () => ({ sections: [section.name, ...names].map((name) => ({ name })), variables: {} }))).sections.map((row) => row.name);
+	return { asked, log, emit, prompt, ask: (name) => guard({ name, arguments: {} }), finish: (failure, next = async () => undefined, signal = new AbortController().signal) => finish({ reason: { kind: 'error', failure }, signal }, next) };
 }
 
 test('会话里只有给这个角色的工具能用。别的插件直接加进会话的（比如电脑操控），宿主的白名单拦不住，由程序拒绝', async () => {
 	const { ask } = await opened({ baseTools: ['read', 'web_search'], tools: [{ name: 'read_board', description: '', parameters: {}, run: () => '' }], guard: (name) => name === 'read' ? '角色自己的规则' : undefined });
 	assert.equal(ask('read_board'), undefined); assert.equal(ask('read'), '角色自己的规则', '名单里的照样要过角色自己的规则');
 	for (const name of ['cua_run_code', 'cua', 'bash', 'web_search', 'task']) assert.match(ask(name) ?? '', /没有给你/, name);
-	assert.equal(ask('run_code'), undefined, '成员选了 PTC 预设时，这是它唯一的入口，程序里的每次工具调用另外检查');
+	assert.match(ask('run_code') ?? '', /没有给你/);
 });
 
 test('人类发的图片和文件跟在开场消息后面，一起交给模型', async () => {
@@ -171,4 +175,12 @@ test('模型服务临时出错（502、断线）：原地等一等再发，会�
 	assert.equal(await wait(bad, async () => ({ kind: 'retry' })), 0, '宿主自己已经决定重试，不重复等');
 	const stop = new AbortController(), pending = finish(bad, undefined, stop.signal); await flush(); stop.abort(); assert.equal(await pending, undefined, '人类叫停时不再等');
 	assert.ok(log.some((row) => row.ev === 'core.model.wait' && row.ms === 60_000), '诊断日志里查得到');
+});
+
+/** PTC 模式下模型只有 run_code 一个入口，能调用哪些工具写在系统提示词里。 */
+test('成员选了 PTC 模式：run_code 能用，工具说明留得住；别的插件的提示词照样不要', async () => {
+	const others = ['persona', 'tools:ptc-only', 'tools:sdk', 'computer-use:dsh-cua'], ptc = await opened({ preset: 'ptc', baseTools: ['read'] });
+	assert.equal(ptc.ask('run_code'), undefined, '程序里的每次工具调用另外检查'); assert.match(ptc.ask('cua') ?? '', /没有给你/);
+	assert.deepEqual(await ptc.prompt(others), ['ai-team', 'tools:ptc-only', 'tools:sdk']);
+	assert.deepEqual(await (await opened({})).prompt(others), ['ai-team'], '普通模式下系统提示词由程序独占');
 });
