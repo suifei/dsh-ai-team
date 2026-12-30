@@ -239,6 +239,19 @@ test('上下文滚大了就收场换新会话，进度不丢', async (t) => {
 	assert.equal(sessions(p).length, 3); assert.ok(Math.max(...sessions(p).flatMap((row) => row.contexts)) / 2 <= 25_000); assert.ok(p.main('src/p0.mjs') !== null);
 });
 
+test('会话只读资料、没动手就到了上限：记录写明是到上限结束的，下一次会话和 PMO 都看得到', async (t) => {
+	const p = await project({ files: EIGHT, leaves: [eight()], config: { loop: { context: 20_000, steps: 6, attempts: 3 } }, agent: async (s) => {
+		if (p.hub.attempts(s.issue, 0).length === 1) for (;;) s.step();                 // 这一次是步数先到
+		for (;;) s.step(9000);
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('fix') === 'blocked' && p.engine.idle);
+	const id = p.id('fix'), notes = p.hub.attempts(id, 0).map((row) => row.note);
+	assert.deepEqual(notes, ['会话的上下文到了上限，没做完就结束了；没有留下任何改动', '会话到了 6 步上限，没做完就结束了；没有留下任何改动', '会话的上下文到了上限，没做完就结束了；没有留下任何改动']);
+	assert.match(sessions(p)[1].brief, /没有变化。会话的上下文到了上限/, '下一次会话知道上一次为什么没成果');
+	assert.match(p.hub.talk(id).at(-1).body, /会话的上下文到了上限，没做完就结束了；没有留下任何改动/, '交给 PMO 的记录写明原因');
+});
+
 test('开场内容长度固定：试了十几次、输出很长，也不会越滚越长', async (t) => {
 	const noisy = { ...EIGHT, 'accept/eight.mjs': `${EIGHT['accept/eight.mjs']}\nconsole.log('噪音'.repeat(50000));` };
 	const p = await project({ files: noisy, models: M('a', 'b', 'c', 'd'), leaves: [eight()], agent: async (s) => {
