@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openLedger } from '../lib/ledger/writer.js';
 import { FOLD_STATE_VERSION } from '../lib/ledger/fold.js';
+import { relatedDecisionTaskId, requiresHumanDecision } from '../lib/domain/inbox.js';
 import { TeamService } from '../lib/host/service.js';
 import { collectDueWork } from '../lib/host/always-on.js';
 import { describeWake, canDeliverWake } from '../lib/host/waker.js';
@@ -85,6 +86,7 @@ test('目标清单只等用户尚未回答的问题，不等成员回报、通�
 	assert.equal(blocker(), undefined, '自动处理中的问题不要求用户操作');
 	assert.deepEqual(view().quadrants.q1.inboxIds, []);
 	await f.command('project.pmo.update', { pmoAuto:false });
+	assert.deepEqual(await f.service.autoAnswerDecisions('project-a'), []);
 	const expected = itemId => ({ kind:'decision', itemId, detail:'确认排查分工' });
 	assert.deepEqual(blocker(), expected(original));
 	await f.command('inbox.ack', { itemId:original, disposition:'read' });
@@ -112,6 +114,93 @@ test('目标清单只等用户尚未回答的问题，不等成员回报、通�
 	assert.equal(blocker(), undefined);
 	assert.equal(f.service.state.inbox[reopened].decision.auto, true);
 	assert.equal(f.service.state.inbox[original].decision.answers[0].value, '同意只读');
+});
+
+test('普通项目的人工提问和不可逆卡保留给用户，PMO 仍能处理日常分工', async t => {
+	const f = await fixture(t);
+	const { task } = await f.command('task.create', {
+		title:'确认交付', resultDefinition:'核实交付状态', ownerId:'owner', assigneeId:'worker', irreversible:true,
+	});
+	const ask = (extra) => f.member('owner', { action:'askHuman', questions:['由哪位成员核对记录？'], ...extra });
+	const manual = (await ask({ decisionType:'human' })).item;
+	const routine = (await ask({ decisionType:'routine' })).item;
+	const linked = (await ask({ taskId:task.id, decisionType:'routine' })).item;
+	assert.equal(manual.ref.humanOnly, true);
+	assert.notEqual(manual.id, routine.id);
+	assert.equal(linked.ref.humanOnly, true);
+	f.restart();
+	assert.equal((await ask({ decisionType:'human' })).item.id, manual.id);
+	assert.deepEqual((await f.service.autoAnswerDecisions()).map(result => result.item.id), [routine.id]);
+	const view = f.service.bootstrap('project-a');
+	assert.deepEqual(new Set(view.quadrants.q1.inboxIds), new Set([manual.id, linked.id]));
+	assert.equal(view.goalProgress.goals[0].blocker.itemId, linked.id);
+});
+
+test('旧账本中缺少人工标记的操作请求也不能被巡检或锁内复核代答', async t => {
+	const f = await fixture(t);
+	const { task } = await f.command('task.create', {
+		title:'交付', resultDefinition:'复核', ownerId:'owner', assigneeId:'worker', irreversible:true,
+	});
+	const refs = [
+		{ taskId:null, questions:[{ text:'如何继续？', options:['重开 #41', '暂停'] }] },
+		{ taskId:null, questions:[{ text:'请给出 #43 的执行结果，或指定人员实际推送到仓库。' }] },
+		{ taskId:null, questions:[{ text:'请提供远端更新的回执。' }] },
+		{ taskId:null, questions:[{ text:'目标通过哪个已授权入口盘点？', options:['提供 SSH 主机别名','由运维采样'] }] },
+		{ taskId:null, questions:[{ text:'是否授权重写已发布的 Git 历史？', options:['采用带租约的强制推送','暂缓'] }] },
+		{ taskId:null, questions:[{ text:'正式环境是否配置了自动部署？', options:['手动发布','持续部署'] }] },
+		{ taskId:null, questions:[{ text:'Which SSH host should I use?' }] },
+		{ taskId:task.id, questions:[{ text:'是否继续？' }] },
+	];
+	const ids = [];
+	for (const ref of refs) {
+		const item = await f.service.notify({ memberId:'h1', type:'decision_required', requiresDecision:true, ref });
+		ids.push(item.id);
+	}
+	f.restart();
+	assert.deepEqual(await f.service.autoAnswerDecisions(), []);
+	for (const id of ids) assert.equal(await f.service.autoAnswerDecision(f.service.state.inbox[id], []), null);
+	const view = f.service.bootstrap('project-a');
+	assert.deepEqual(new Set(view.quadrants.q1.inboxIds), new Set(ids));
+	assert.equal(view.goalProgress.goals[0].blocker.itemId, ids.at(-1));
+	assert.equal(requiresHumanDecision({ questions:['是否授权只读排查？', '谁来核对远端推送记录？'] }), false);
+	assert.equal(requiresHumanDecision({ questions:['请分配一人只读核对现有部署记录。', '是否并行验证两个配置文件？'] }), false);
+});
+
+test('项目级人工求助只关联唯一在办卡，答复只回到提问人', async t => {
+	const f = await fixture(t);
+	const { task } = await f.command('task.create', {
+		title:'核对交付', resultDefinition:'复核记录', ownerId:'owner', assigneeId:'worker',
+	});
+	await f.command('task.claim', { taskId:task.id, expectedRevision:task.revision }, { kind:'agent', memberId:'worker' });
+	const { item } = await f.member('owner', {
+		action:'askHuman', title:'等待处理', questions:[{ text:`请提供 #${task.number} 推送回执。` }],
+	});
+	assert.equal(item.ref.taskId, null);
+	assert.equal(item.ref.relatedTaskId, task.id);
+	f.restart();
+	const view = f.service.bootstrap('project-a');
+	assert.equal(view.goalProgress.goals[0].blocker.itemId, item.id);
+	assert.equal(view.quadrants.q1.items.find(row => row.id === item.id).taskId, task.id);
+	const answer = await f.command('decision.answer', { itemId:item.id, answers:[{ id:'q1', value:'仅给提问人' }] });
+	assert.equal(answer.entry, null);
+	assert.deepEqual((await f.tick()).map(plan => [plan.memberId, plan.taskId]), [['owner', null]]);
+	assert.equal(f.service.bootstrap('project-a').goalProgress.goals[0].blocker, undefined);
+});
+
+test('求助引用多张卡时只关联唯一进行中的卡，多个在办目标或缺少编号时不推断', () => {
+	const tasks = {
+		a:{ id:'a', number:41, status:'done' },
+		b:{ id:'b', number:42, status:'in_progress' },
+		c:{ id:'c', number:43, status:'pending' },
+	};
+	const ref = { title:'解除阻塞', questions:[{ text:'重开 #41，保留 #42 的进度', blocking:'#43 依赖 #42' }] };
+	assert.equal(relatedDecisionTaskId(ref, tasks), 'b');
+	assert.equal(relatedDecisionTaskId({ title:'请指定人员实际推送' }, tasks), null);
+	assert.equal(relatedDecisionTaskId({ title:'请查看 Thread #42、消息 #42 和 PR #42' }, tasks), null);
+	tasks.c.status = 'in_progress';
+	assert.equal(relatedDecisionTaskId(ref, tasks), null);
+	tasks.b.tombstone = true;
+	assert.equal(relatedDecisionTaskId(ref, tasks), 'c');
 });
 
 test('auto answer returns through the same route, existing thread recipients get no extra wake', async t => {

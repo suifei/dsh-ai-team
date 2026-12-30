@@ -157,8 +157,10 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 				};
 			}
 			if (id === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p1', model: 'm1' }) };
-			if (id === 'skills') return { list: async () => [
-				{ name: 'selected-pack', description: '已安装的技能包' },
+			if (id === 'skills') return { snapshot: () => ({}), list: async () => [
+				{ name: 'selected-pack', source: 'bundled', description: '已分配的内置技能' },
+				{ name: 'extra-pack', source: 'bundled', description: '未分配的内置技能' },
+				{ name: 'user-pack', source: 'user-dsh', description: '用户自定技能' },
 				{ name: 'human-only-pack', description: '仅供人类调用', invocation: { modelInvocable: false } },
 				{ name: 'delivery-checklist', description: '与人才自带技能同名' },
 			] };
@@ -347,6 +349,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		assert.equal(afterStream.stream.at(-1).delivery, 'delivered');
 		assert.equal(activationCounter, 1);
 		assert.match(activationSpecs[0].prompt[0].text, /先做第一件事/);
+		assert.match(activationSpecs[0].prompt[0].text, /extra-pack/, '主理人保留完整目录');
 
 		// 项目开关只停新派发，已取得的成员回合和 activation 均可继续。
 		const leadSession = afterStream.agents.find((agent) => agent.id === 'mem_lead').sessionId;
@@ -424,6 +427,8 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 				method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ all: true }),
 			})).json();
 			assert.equal((await post('member.fail', { reason: '模型请求失败' })).status, 200);
+			const missed = await post('stream.post',{body:'重试时核对第一个样本'});
+			assert.equal(missed.status,200);
 			assert.equal((await post('member.retry')).member.status, 'provisioning');
 			const originalGet = ctx.get;
 			let duplicate, reset, retried;
@@ -432,7 +437,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 				reset = await post('member.activate', { force: true });
 				return originalGet(id).sendMessage(...args);
 			} };
-			try { retried = await post('member.activate', { prompt: '核对原卡后继续' }); }
+			try { retried = await post('member.activate', { prompt: '核对原卡后继续', resumeFailedInput:true }); }
 			finally { ctx.get = originalGet; }
 			assert.equal(duplicate.status, 409);
 			assert.equal(reset.status, 409);
@@ -441,6 +446,9 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 			assert.equal(retried.member.status, 'running');
 			assert.equal(wakeCalls.at(-1).targetId, leadSession);
 			assert.match(wakeCalls.at(-1).content[0].text, /核对原卡后继续/);
+			assert.match(wakeCalls.at(-1).content[0].text, /重试时核对第一个样本/);
+			const afterRetry = await (await fetch(base + '/ai-team/api/bootstrap')).json();
+			assert.equal(afterRetry.stream.find(row=>row.body==='重试时核对第一个样本')?.delivery,'delivered');
 			assert.doesNotMatch(section.text({ agent: oldChild }), ownerPrompt);
 			assert.equal((await toolRegistration.definition.execute({ action: 'members' }, { agent: oldChild })).ok, false);
 			assert.equal((await post('member.fail')).status, 200);
@@ -803,16 +811,17 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		assert.equal(settled.agents.find(agent => agent.id === 'a1').status, 'running', '实时回合不写回或篡改账本状态');
 		controller.abort();
 
+		const projectCommand = projectId => async (type, payload) => {
+			const res = await fetch(`${base}/ai-team/api/projects/${projectId}/commands`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, payload }),
+			});
+			assert.equal(res.status, 200, await res.clone().text());
+			return res.json();
+		};
 		// 首次激活还在准备技能时，用户又发私信并撤销了原任务。私信必须独立投递一次。
 		{
 			const memberId = 'mem_coder', body = '保留这条独立私信';
-			const command = async (type, payload) => {
-				const res = await fetch(`${base}/ai-team/api/projects/prj_main/commands`, {
-					method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({type, payload}),
-				});
-				assert.equal(res.status, 200);
-				return res.json();
-			};
+			const command = projectCommand('prj_main');
 			const waitFor = async predicate => {
 				for (let n=0; n<100; n++) {
 					if (await predicate()) return;
@@ -861,12 +870,49 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		assert.equal(healthWithTwo.projects.length, 2);
 		assert.equal(healthWithTwo.projects.filter((project) => project.active).length, 1);
 
-		const secondTask = await fetch(`${base}/ai-team/api/projects/${secondProject}/commands`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ type: 'task.create', payload: { title: 'P2 任务', resultDefinition: 'done', ownerId: 'mem_human' } }),
-		});
-		assert.equal(secondTask.status, 200);
+		// P2 单卡直派。真实激活提示保留用户和已分配技能，绑定后的宿主唤醒在首步前生效。
+		{
+			const command = projectCommand(secondProject);
+			await command('member.skill', { memberId: 'mem_coder', name: 'selected-pack' });
+			const { task } = await command('task.create', {
+				title: '修复 src/parser.ts 的边界错误，补测试', resultDefinition: '跑 npm test', qaRequired: true, qaChecklist: ['保持接口', '运行测试'],
+			});
+			assert.equal(task.assigneeId, 'mem_coder');
+			let id;
+			await waitForWake(async () => {
+				const { agents } = await (await fetch(`${base}/ai-team/api/bootstrap?project=${secondProject}`)).json();
+				id = agents.find(agent => agent.id === task.assigneeId).sessionId;
+				return id;
+			});
+			assert.ok(id);
+			const spec = activationSpecs.find(s => s.prompt[0].text.includes(`Task id: ${task.id}.`));
+			assert.match(spec.prompt[0].text, /selected-pack（已为你配置）/);
+			assert.match(spec.prompt[0].text, /user-pack/);
+			assert.doesNotMatch(spec.prompt[0].text, /extra-pack|human-only-pack/);
+
+			const session = memberSessions.get(id);
+			session.header = { id, origin: 'subagent', parentSession: spec.parent.id };
+			const wake = { source: { kind: 'agent-message', senderSessionId: spec.parent.id }, content: spec.prompt };
+			const inbox = { nextStep: [], nextTurn: [wake] };
+			const calls = [];
+			const restrict = ({ deny }) => {
+				calls.push(deny);
+				return () => calls.push('restored');
+			};
+			memberAgents.set(id, { id, session, inbox, ctx: { tools: { restrict } } });
+			const emit = (type, data = {}) => sessionEventListeners[0](session, { type, data });
+			const started = emit('turn/start', { turn: 1 });
+			assert.ok(calls[0]?.includes('plugin_manager'), '宿主固定首步工具前已经生效');
+			assert.ok(!calls[0].includes('team') && !calls[0].includes('skill'));
+			await started;
+			await emit('step/end', { step: 1 });
+			await emit('turn/end', { reason: { kind: 'completed' } });
+			assert.deepEqual(calls.slice(1), ['restored'], '首步结束没有重复限制，回合结束还原');
+			inbox.nextTurn = [{ ...wake, source: { kind: 'user' } }];
+			await emit('turn/start', { turn: 2 });
+			assert.equal(calls.length, 2, '用户复制同一段文字不会提前限制工具');
+			await emit('turn/end', { reason: { kind: 'completed' } });
+		}
 		const p1Board = await (await fetch(`${base}/ai-team/api/projects/prj_main/board`)).json();
 		const p2Board = await (await fetch(`${base}/ai-team/api/projects/${secondProject}/board`)).json();
 		assert.equal(p1Board.counts.todo, 3);

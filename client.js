@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
 			directSource: '来源', directWhen: '时间', directStatus: '结果', directModel: '模型', directMs: '耗时 (ms)', directCache: '缓存读取',
 			directInput: '未缓存输入', directWrite: '缓存写入',
 			direct_catch_up:'打开会话',direct_live:'回合更新',direct_manual:'手动刷新',direct_pmo:'PMO 评估',direct_board:'成员汇报建议',direct_distill:'个性蒸馏',direct_collaboration:'整理协作问题',
-			direct_prediction:'输入预测',direct_goal:'目标提取',direct_decision:'行动选择',direct_digest:'摘要',direct_review:'复核',direct_draft:'草稿',direct_assessment:'评估',direct_rule:'项目规则',
+			direct_qa_prepare:'QA 用例准备',direct_prediction:'输入预测',direct_goal:'目标提取',direct_decision:'行动选择',direct_digest:'摘要',direct_review:'复核',direct_draft:'草稿',direct_assessment:'评估',direct_rule:'项目规则',
 			preparingNextInput: '正在生成下一步建议…',
 			humanIntentReview:'会话阶段复盘', intentChanges:'调整', intentLimits:'约束', intentOpen:'待确认', intentExtract:'用户原文摘录',
 			panel: '文渊阁',
@@ -127,6 +127,8 @@ window.__ModuleLoader__.load({
 			centerNoRecords:'暂无这类记录', centerUpdated:'最后更新', centerReviewer:'验收人', centerNotChecked:'待核对',
 			centerLatest:'最近更新优先',
 			resultDefinition: '结果定义',
+			focusedRepair: '局部修复 · 工程师直派，独立 QA 复跑',
+			checkedRepair: '加强复核 · 工程师直派，独立 QA 复跑并检查边界',
 			qaProgress: 'QA {done}/{total}',
 			updated: '更新',
 			follow: '关注',
@@ -265,6 +267,9 @@ window.__ModuleLoader__.load({
 			inboxAcked: '已标记处理。',
 			decisionChoose: '请选择…',
 			decisionAnswer: '填写你的决定',
+			decisionCorrect: '更正并复用',
+			decisionExpected: '请输入新的 JSON 返回值，例如 ["名称"]、true 或 null',
+			decisionInvalidExpected: '请输入有效的 JSON 返回值。数字须为有限值，不能为负零。',
 			decisionRecommend: '推荐',
 			decisionAdopt: '采纳',
 			decisionAdoptAll: '全部采纳建议',
@@ -626,6 +631,8 @@ window.__ModuleLoader__.load({
 			memberSaveAsTalent: '存为人才', tcFromMember: '从成员「{name}」存出：沿用它此刻的岗位、职责、性格与技能，可先修改再保存。', tcModelKept: '沿用模型：{model}', tcMissing: '这些技能找不到正文，没有带上：{skills}', tcDraftFailed: '读取成员草稿失败：{error}',
 			teamManagement: '团队管理', teamGlobal:'全局', manageMembers:'管理成员', teamActiveProject: '当前项目成员', teamNoActiveProject: '请选择一个未归档的项目。', teamAllProjects: '所有未归档项目',
 			teamPresets: '新项目预设', teamPresetHint: '新建项目时都可选用这些团队预设。修改或删除预设不会影响已有项目。', teamNoPresets: '没有可用的团队预设。',
+			teamEdit: '编辑预设', teamCopy: '复制并编辑', teamCopyName: '{name}（副本）',
+			teamStyleHint: '每位成员的工作方式随团队保存，新项目可直接复用。留空沿用人才默认值。', teamStyleDefault: '人才默认', teamStyleReset: '恢复人才默认', teamStyleCustom: '团队自定义', teamStyleLong: '工作方式不能超过 2000 字。',
 			projectTeam: '团队', teamCompose: '组一个新团队', teamComposeTitle: '组队', teamComposeHint: '从人才里挑人组队：同一人才可以招多位，给其中一位定为负责人（新项目的主理人）。', teamName: '团队名', teamDesc: '说明', teamMembers: '成员', teamPick: '从人才里挑人', teamAdd: '加入', teamLead: '负责人', teamEmptyPick: '还没挑人', teamSave: '保存团队', teamBack: '返回', teamDelete: '删除这个团队', teamDeleteConfirm: '删除自建团队「{name}」？团队文件会被删除，已用它建的项目和其中成员不受影响。', teamLoadFailed: '团队列表读取失败：{error}',
 			talentEmpty: '没有符合条件的人才。',
 			talentLoading: '正在读取人才市场…',
@@ -742,7 +749,7 @@ window.__ModuleLoader__.load({
 			delivery_paused: '项目已停止，启动后自动投递',
 			delivery_capacity: '正在等待空闲执行名额',
 			delivery_retrying: '暂未送达，将自动重试。请检查 DSH 默认模型和子智能体服务',
-			delivery_failed: '未送达负责人，请检查负责人状态和模型配置后重发',
+			delivery_failed: '未送达负责人，请检查模型并重试任务。重试后仍未送达再重发。',
 			taskSent: '已创建 Task。',
 			sendFailed: '发送失败：{message}',
 			duplicateTask: '相同 Task 已存在（#{number}），已为你打开它。',
@@ -811,6 +818,10 @@ window.__ModuleLoader__.load({
 			qualityInput: '未缓存输入 token', qualityOutput: '输出 token', qualityWait: '首次验收等待', qualityRework: '返工率',
 			noticesTitle: '任务提醒与后续操作', noticesCoverage: '共 {total} 条提醒，可辨认当时操作卡的有 {knownFocus} 条，其中 {crossCard} 条跨卡。{withAction} 条之后观测到同一会话操作目标卡，{missingSession} 条缺少会话。', noticeFocus: '提醒前最后操作', noticeTarget: '目标卡', noticeNext: '目标卡首次工具调用', noticeDelay: '距提醒', noticeUnknown: '未观测到', noticeReadRule: '最近 20 条送达记录。工具调用可包含失败尝试，多条提醒可能对应同一次操作。',
 			qualityTask: '验收通过的任务', qualityMore: '显示更多任务', qualityFail: '无法读取交付统计',
+			coordinationTitle: '协作预算 · 全部历史 · {n} 张任务卡',
+			coordinationScope: '耗时从建卡算到验收、取消或当前。单卡 Token 含缓存和验收后收尾，跨卡用量只计入项目。— 表示无计量记录。相邻两次成功唤醒不同成员，计一次交接。',
+			coordinationShared: '跨卡共享累计 {n} Token。', coordinationStatus: '状态', coordinationElapsed: '耗时',
+			coordinationSeconds: '{n} 秒', coordinationHandoffs: '交接次数', coordinationSubmissions: '交单次数', coordinationRecoveries: '恢复次数',
 			qualityCoverage: '按有用量的通过任务取均值，覆盖 {n}/{total} 张',
 			qualityWaitSample: '首次提交到首次结论的中位数，已评 {n}/{total} 张',
 			qualityAttempts: '退回 {n} / 提交 {total} 轮，待评 {pending} 轮',
@@ -875,7 +886,7 @@ window.__ModuleLoader__.load({
 			directSource: 'Source', directWhen: 'Time', directStatus: 'Result', directModel: 'Model', directMs: 'Time (ms)', directCache: 'Cache read',
 			directInput: 'Uncached input', directWrite: 'Cache write',
 			direct_catch_up:'Session open',direct_live:'Turn update',direct_manual:'Manual refresh',direct_pmo:'PMO advice',direct_board:'Member update',direct_distill:'Distillation',direct_collaboration:'Issue drafting',
-			direct_prediction:'Prediction',direct_goal:'Goal',direct_decision:'Decision',direct_digest:'Digest',direct_review:'Review',direct_draft:'Draft',direct_assessment:'Assessment',direct_rule:'Project rules',
+			direct_qa_prepare:'QA case preparation',direct_prediction:'Prediction',direct_goal:'Goal',direct_decision:'Decision',direct_digest:'Digest',direct_review:'Review',direct_draft:'Draft',direct_assessment:'Assessment',direct_rule:'Project rules',
 			preparingNextInput: 'Preparing a suggestion…',
 			humanIntentReview:'Session review', intentChanges:'Revisions', intentLimits:'Constraints', intentOpen:'Unresolved', intentExtract:'Source excerpt',
 			panel: 'Wenyuan Pavilion',
@@ -945,6 +956,8 @@ window.__ModuleLoader__.load({
 			centerNoRecords:'No records in this category yet', centerUpdated:'Last updated', centerReviewer:'Reviewer', centerNotChecked:'Not checked',
 			centerLatest:'Recently updated first',
 			resultDefinition: 'Definition of done',
+			focusedRepair: 'Local fix · Direct assignment and independent QA rerun',
+			checkedRepair: 'Extended review · Direct assignment, independent QA rerun and boundary checks',
 			qaProgress: 'QA {done}/{total}',
 			updated: 'Updated',
 			follow: 'Follow',
@@ -1083,6 +1096,9 @@ window.__ModuleLoader__.load({
 			inboxAcked: 'Marked handled.',
 			decisionChoose: 'Choose…',
 			decisionAnswer: 'Write your decision',
+			decisionCorrect: 'Correct and reuse',
+			decisionExpected: 'Enter the new JSON return value, such as ["name"], true or null',
+			decisionInvalidExpected: 'Enter a valid JSON return value. Numbers must be finite and cannot be negative zero.',
 			decisionRecommend: 'Recommended',
 			decisionAdopt: 'Adopt',
 			decisionAdoptAll: 'Adopt all suggestions',
@@ -1444,6 +1460,8 @@ window.__ModuleLoader__.load({
 			memberSaveAsTalent: 'Save as talent', tcFromMember: 'Saved from member “{name}”: its current role, duty, personality and skills are filled in; edit before saving.', tcModelKept: 'Keeps the model: {model}', tcMissing: 'These skills have no readable body and were left out: {skills}', tcDraftFailed: 'Could not read the member draft: {error}',
 			teamManagement: 'Team management', teamGlobal:'Global', manageMembers:'Manage members', teamActiveProject: 'Current project members', teamNoActiveProject: 'Select a project that is not archived.', teamAllProjects: 'All unarchived projects',
 			teamPresets: 'New project presets', teamPresetHint: 'These team presets are available when creating any new project. Changing or deleting a preset leaves existing projects unchanged.', teamNoPresets: 'No available team presets.',
+			teamEdit: 'Edit preset', teamCopy: 'Copy and edit', teamCopyName: 'Copy of {name}',
+			teamStyleHint: 'Each member’s working style is saved with this team for new projects. Leave it blank to use the talent default.', teamStyleDefault: 'Talent default', teamStyleReset: 'Restore talent default', teamStyleCustom: 'Custom for team', teamStyleLong: 'Working style cannot exceed 2,000 characters.',
 			projectTeam: 'Team', teamCompose: 'Compose a new team', teamComposeTitle: 'Compose a team', teamComposeHint: 'Pick talents into a team: the same talent can be hired more than once; mark one as the lead (the new project owner).', teamName: 'Team name', teamDesc: 'Description', teamMembers: 'Members', teamPick: 'Pick from talents', teamAdd: 'Add', teamLead: 'Lead', teamEmptyPick: 'Nobody picked yet', teamSave: 'Save team', teamBack: 'Back', teamDelete: 'Delete this team', teamDeleteConfirm: 'Delete your team “{name}”? Its file is removed; projects already created from it and their members are unaffected.', teamLoadFailed: 'Could not load teams: {error}',
 			talentEmpty: 'No talent matches.',
 			talentLoading: 'Loading the talent market…',
@@ -1560,7 +1578,7 @@ window.__ModuleLoader__.load({
 			delivery_paused: 'Delivery resumes when the project starts',
 			delivery_capacity: 'Waiting for an available agent slot',
 			delivery_retrying: 'Retrying automatically. Check the DSH default model and subagent service.',
-			delivery_failed: 'Delivery failed. Check the lead and model settings before resending.',
+			delivery_failed: 'Delivery failed. Check the lead’s model and retry tasks. Resend only if still undelivered.',
 			taskSent: 'Task created.',
 			duplicateTask: 'An identical Task already exists (#{number}); opened it instead.',
 			qaNeedsChecklist: 'A QA Task needs at least one checklist item.',
@@ -1629,6 +1647,10 @@ window.__ModuleLoader__.load({
 			qualityInput: 'Uncached input tokens', qualityOutput: 'Output tokens', qualityWait: 'First review wait', qualityRework: 'Rework rate',
 			noticesTitle: 'Task notices and subsequent actions', noticesCoverage: '{total} notices. Prior task known for {knownFocus}, including {crossCard} cross-task notices. {withAction} followed by a tool call on the target in the same session. Sessions unavailable for {missingSession}.', noticeFocus: 'Last task before notice', noticeTarget: 'Target task', noticeNext: 'First tool call on target', noticeDelay: 'Elapsed', noticeUnknown: 'Unobserved', noticeReadRule: 'Latest 20 deliveries. Calls include attempts. Several notices can precede the same action.',
 			qualityTask: 'Accepted task', qualityMore: 'Show more tasks', qualityFail: 'Could not load delivery metrics',
+			coordinationTitle: 'Coordination budget · All time · {n} tasks',
+			coordinationScope: 'Time runs from creation to acceptance, cancellation or now. Task tokens include cache hits and work after acceptance. Shared tokens count only toward the project. A dash means no usage record. A handoff counts when consecutive successful wakes reach different members.',
+			coordinationShared: 'Shared across tasks · {n} tokens all time.', coordinationStatus: 'Status', coordinationElapsed: 'Elapsed',
+			coordinationSeconds: '{n} s', coordinationHandoffs: 'Handoffs', coordinationSubmissions: 'Submissions', coordinationRecoveries: 'Recoveries',
 			qualityCoverage: 'Mean across {n}/{total} accepted tasks with usage',
 			qualityWaitSample: 'Median from first submission to verdict, {n}/{total} reviewed',
 			qualityAttempts: '{n} returned / {total} submitted attempts, {pending} pending',
@@ -1805,6 +1827,9 @@ window.__ModuleLoader__.load({
 				&& Array.isArray(item.ref?.questions) && item.ref.questions.length > 0;
 		}
 		const isInboxPending = item => item.state === 'unread' || isOpenQuestion(item);
+		// A project-level question may identify a card for navigation only.
+		// Never promote that association to a public thread destination.
+		const inboxTaskId = item => item.ref?.taskId ?? item.ref?.relatedTaskId;
 
 		/** The host computes quadrants; the client only renders them (single read model). */
 		function deriveQuadrants(data) {
@@ -3025,6 +3050,7 @@ window.__ModuleLoader__.load({
 			.at-quality-scroll td, .at-quality-scroll th { text-align: end; padding: 6px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
 			.at-quality-scroll th:first-child { text-align: start; }
 			.at-quality-scroll small { display: block; color: var(--dsw-alias-label-caption); }
+			.at-coordination-table { white-space: nowrap; }
 			.at-direct-usage { overflow-wrap: anywhere; }
 			@container at-center (max-width: 60rem) {
 				.at-direct-usage table, .at-direct-usage tbody { display: block; }
@@ -3281,6 +3307,11 @@ window.__ModuleLoader__.load({
 			.at-teamrows { display: flex; flex-direction: column; gap: 6px; }
 			.at-teamrow { display:grid; align-items:center; grid-template-columns:24px minmax(0,1fr) auto auto; gap:2px 8px; padding-block:6px; border-bottom:1px solid var(--dsw-alias-border-l1); }
 			.at-teamrow > .at-modalmeta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+			.at-teamstyle { grid-column:1 / -1; margin-block:5px; }
+			.at-teamstyle-head { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; }
+			.at-teamstyle-head .at-tasklink { font-size:inherit; }
+			.at-team-preview summary { cursor:pointer; }
+			.at-team-preview details .at-talentdesc { white-space:pre-wrap; margin-top:5px; }
 			.at-teamlead { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 			.at-teampick { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
 			.at-teampickrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
@@ -5673,7 +5704,7 @@ window.__ModuleLoader__.load({
 			const currentGoal = goals.find(g=>g.currentId && g.currentId===focus);
 			// 以当前项目可打开的原问题为准，过期快照不能跳到同卡另一项或其他项目。
 			const decisionFor = goal => goal?.blocker?.kind === 'decision' && decisions.find(item =>
-				item.ref.taskId === goal.currentId && (!goal.blocker.itemId || item.id === goal.blocker.itemId));
+				inboxTaskId(item) === goal.currentId && (!goal.blocker.itemId || item.id === goal.blocker.itemId));
 			const decision = decisionFor(currentGoal);
 			const decisionButton = item => h('button', {
 				type:'button', className:'at-btn at-btn-warn at-goal-decision',
@@ -6222,7 +6253,7 @@ window.__ModuleLoader__.load({
 			function node(task,compare=false) {
 				const point=scene.positions.get(task.id);
 				const pinned = task.id===anchor;
-				const decision = decisions.find(item=>item.ref?.taskId===task.id);
+				const decision = decisions.find(item=>inboxTaskId(item)===task.id);
 				const note = decision ? 'goal_decision' : task.status==='in_progress' && task.changesRequested ? 'goal_changes' : null;
 				const open = (target,event,focus)=>{ setPose(view); if(compare) close(); onOpen(target,event,focus); };
 				const linked = highlight && (highlight===task.id || task.blockedBy?.includes(highlight) || byId.get(highlight)?.blockedBy?.includes(task.id));
@@ -6321,7 +6352,7 @@ window.__ModuleLoader__.load({
 			const newRequest = isNewRequest(text);
 			const named = tasks.filter(task => numbered.length ? numbered.includes(Number(taskNo(task))) : task.title && text.includes(task.title.toLowerCase()));
 			const targets = newRequest ? [] : numbered.length ? named : scoped.length ? scoped : named;
-			const decision = decisions.find(item=>scoped.some(task=>task.id===item.ref?.taskId));
+			const decision = decisions.find(item=>scoped.some(task=>task.id===inboxTaskId(item)));
 			const questions = decision?.ref.questions ?? [];
 			const prior = answers?.id===decision?.id ? answers?.values ?? [] : [];
 			const question = questions[prior.length];
@@ -6849,13 +6880,29 @@ window.__ModuleLoader__.load({
 			const recommendations = questions.map((question) => typeof question.recommendation === 'string' ? question.recommendation.trim() : '');
 			const hasRecommendations = recommendations.some((value) => value !== '');
 			const adoptAll = () => setAnswers((prev) => prev.map((entry, index) => recommendations[index] || entry));
-			const complete = questions.every((question, index) => answers[index].trim() !== '');
+			// A correction replaces the selection. Never send a stale draft with a later choice.
+			const editable = item.ref?.qaRuling?.editable;
+			const canCorrect = question => Array.isArray(editable) && editable.includes(question.id);
+			const correct = '更正并复用';
+			const values = questions.map((question, index) => {
+				const answer = answers[index];
+				if (typeof answer === 'string') return answer.trim();
+				if (!canCorrect(question) || !answer?.json.trim()) return '';
+				try {
+					JSON.parse(answer.json, (_, value) => {
+						if (typeof value === 'number' && (!Number.isFinite(value) || Object.is(value, -0))) throw new Error();
+						return value;
+					});
+					return correct + ' ' + answer.json.trim();
+				} catch { return ''; }
+			});
+			const complete = values.every(Boolean);
 			const submit = async () => {
 				if (!complete || busy) return;
 				setBusy(true);
 				try {
 					// R-06：可选补充说明随决策一起入 Thread/收件箱存档。
-					await onSubmit(item, questions.map((question, index) => ({ id: question.id, value: answers[index].trim() })), note.trim());
+					await onSubmit(item, questions.map((question, index) => ({ id: question.id, value: values[index] })), note.trim());
 				} finally {
 					setBusy(false);
 				}
@@ -6867,10 +6914,18 @@ window.__ModuleLoader__.load({
 				h('ol', { className: 'at-inboxquestions' }, questions.map((question, index) => h('li', { key: question.id ?? index },
 					h('span', { className: 'at-inboxquestion' }, question.text),
 					Array.isArray(question.options) && question.options.length
-						? selectControl({ className: 'at-decisionselect', value: answers[index], onChange: (event) => setAnswer(index, event.target.value) },
+						? selectControl({ className: 'at-decisionselect', value: typeof answers[index] === 'string' ? answers[index] : correct,
+							onChange: (event) => setAnswer(index, canCorrect(question) && event.target.value === correct ? { json: '' } : event.target.value) },
 							h('option', { value: '' }, t('decisionChoose')),
-							question.options.map((option) => h('option', { key: option, value: option }, option)))
+							question.options.map((option) => h('option', { key: option, value: option }, option)),
+							canCorrect(question) ? h('option', { value: correct }, t('decisionCorrect')) : null)
 						: inputControl({ className: 'at-decisioninput', value: answers[index], placeholder: question.recommendation ?? t('decisionAnswer'), onChange: (event) => setAnswer(index, event.target.value) }),
+					canCorrect(question) && typeof answers[index]?.json === 'string' ? h('label', null,
+						t('decisionExpected'),
+						areaControl({ className: 'at-decisioninput at-decisioncorrection', rows: 2, spellCheck: false,
+							value: answers[index].json, required: true, 'aria-invalid': !values[index],
+							onChange: (event) => setAnswer(index, { json: event.target.value }) }),
+						answers[index].json.trim() && !values[index] ? h('span', { className: 'at-modalerror', role: 'alert' }, t('decisionInvalidExpected')) : null) : null,
 					question.recommendation ? h('div', { className: 'at-decisionrecommend' },
 						h('span', null, t('decisionRecommend') + '：' + question.recommendation),
 						h('button', { className: 'at-adopt', type: 'button', onClick: () => setAnswer(index, question.recommendation) }, t('decisionAdopt'))) : null))),
@@ -7349,12 +7404,17 @@ window.__ModuleLoader__.load({
 									h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => onRecruit(agent) }, t('recruit'))))) : null))));
 		}
 
+		function editPresetButton(t, team, onCompose) {
+			return team && !team.broken ? h('button', { type: 'button', className: 'at-btn at-btn-small', onClick: () => onCompose(team) },
+				withIco('pen', t(team.source === 'user' ? 'teamEdit' : 'teamCopy'), 12)) : null;
+		}
 		function TeamPresetsPage({ t, teams, selectedTeam, onSelectTeam, error, onLoad, onCompose, onDelete }) {
 			return h('div', { className:'at-stream',role:'tabpanel',id:'at-panel-presets','aria-labelledby':'at-tab-presets' },
 				h('div', { className: 'at-streaminner at-streamwide' },
 					h('section', { className: 'at-pane at-roster-presets', 'aria-label':t('teamPresets') },
 						workbar({className:'at-tcpick',icon:'users',label:t('teamPresets')},
-							h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: onCompose }, withIco('users', t('teamCompose'), 12)),
+							h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: () => onCompose() }, withIco('users', t('teamCompose'), 12)),
+							editPresetButton(t, selectedTeam, onCompose),
 							h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: onLoad }, withIco('sync', t('refresh'), 12)),
 							selectedTeam?.source === 'user' ? h('button', { className: 'at-btn at-btn-small at-btn-danger', type: 'button', onClick: () => void onDelete(selectedTeam) }, withIco('close', t('teamDelete'), 12)) : null,
 						error ? h('div', { className: 'at-modalerror', role: 'alert' }, error) : null,
@@ -7515,6 +7575,7 @@ window.__ModuleLoader__.load({
 					h('div', { className: 'at-kv' },
 						h('span', { className: 'at-kvlabel' }, t('resultDefinition')),
 						h('div', { className: 'at-kvbody' }, task.resultDefinition || t('noSummary'))),
+					task.deliveryDepth ? h('p',{className:'at-elig'},t(task.deliveryDepth==='focused'?'focusedRepair':'checkedRepair')) : null,
 					task.gitIntegration?.commit && ['pending_acceptance','done'].includes(task.status)
 						? h('p',{className:'at-elig',title:task.gitIntegration.commit},tf(t,'gitSubmitted',{commit:task.gitIntegration.commit.slice(0,10)}))
 						: task.status==='in_progress' && !task.handoff && (task.gitIntegration || task.writeScopes?.length)
@@ -7986,6 +8047,33 @@ window.__ModuleLoader__.load({
 						group.taskIds.map(id=>h('span',{key:id},taskLink(id,id),' '))))) : null);
 		}
 
+		function CoordinationReport({ t, lifetime, taskLink, numeric, minutes }) {
+			const [limit, setLimit] = React.useState(20);
+			const rows = lifetime?.coordination;
+			if (!rows?.length) return null;
+			const columns = ['taskMode', 'coordinationStatus', 'coordinationElapsed', 'usageSum',
+				'coordinationHandoffs', 'coordinationSubmissions', 'coordinationRecoveries'];
+			const elapsed = ms => ms != null && ms < 60000
+				? tf(t, 'coordinationSeconds', { n: Number((ms / 1000).toFixed(1)) }) : minutes(ms);
+			const shared = lifetime.usage?.reasons?.multipleTasks?.total;
+			return h('details', { className: 'at-quality-details' },
+				h('summary', null, tf(t, 'coordinationTitle', { n: rows.length })),
+				h('p', { className: 'at-overview-caption' }, t('coordinationScope'),
+					shared != null ? ' ' + tf(t, 'coordinationShared', { n: numeric(shared) }) : null),
+				h('div', { className: 'at-quality-scroll at-coordination-table' }, h('table', null,
+					h('thead', null, h('tr', null, columns.map(key => h('th', { key, scope: 'col' }, t(key))))),
+					h('tbody', null, rows.slice(0, limit).map(row => h('tr', { key: row.id },
+						h('th', { scope: 'row' }, taskLink(row.id, '#' + taskNo(row))),
+						h('td', null, t(row.status === 'done' ? 'replayAccepted' : statusMeta(row.status).label)),
+						h('td', null, elapsed(row.elapsedMs)),
+						h('td', null, numeric(row.tokens),
+							row.missingSteps ? h('small', null, tf(t, 'qualityPartial', { n: numeric(row.missingSteps) })) : null),
+						h('td', null, numeric(row.handoffs)), h('td', null, numeric(row.submissions)),
+						h('td', null, numeric(row.recoveries))))))),
+				rows.length > limit ? h('button', { type: 'button', className: 'at-qmore',
+					onClick: () => setLimit(n => n + 20) }, t('qualityMore')) : null);
+		}
+
 		function DirectUsage({ t, usage, numeric, onSession, projectId, taskLink }) {
 			const [source,setSource]=React.useState(null);
 			if (usage === undefined) return null;
@@ -8064,6 +8152,7 @@ window.__ModuleLoader__.load({
 						data.sessions.available ? tf(t, 'qualitySources', { ...data.sessions, missingSteps: numeric(stats.missingUsageSteps) }) : t('qualityOffline')),
 					stats.missingTimeouts > 0 ? h('p', { className: 'at-overview-caption' }, tf(t,'usageTimeouts',{n:numeric(stats.missingTimeouts)})) : null,
 					data.sessions.available && stats.usage !== undefined ? h(ProjectUsage, { key:'usage-'+period, t, usage:stats.usage, numeric, taskLink, onSession }) : null,
+					h(CoordinationReport, { key: projectId, t, lifetime: data.lifetime, taskLink, numeric, minutes }),
 					h(DirectUsage, { t, usage:data.directUsage, numeric, projectId, taskLink, onSession }),
 					stats.notices?.total ? h('details', { className: 'at-quality-details' },
 						h('summary', null, t('noticesTitle')),
@@ -8245,7 +8334,10 @@ window.__ModuleLoader__.load({
 				team.description ? h('div', { className:'at-talentdesc' }, team.description) : null,
 				h('div', { className:'at-marketgrid', role:'list', 'aria-label':t('teamMembers') },
 					team.members.map(member => h('div', { key:member.id, className:'at-talent', role:'listitem' },
-						h(TalentInfo, { t, talent:member, lead:member.id === team.lead })))));
+						h(TalentInfo, { t, talent:member, lead:member.id === team.lead }),
+						member.personality ? h('details', null,
+							h('summary', null, t('memberPersonality'), ' · ', t(member.personalityOverride ? 'teamStyleCustom' : 'teamStyleDefault')),
+							h('div', { className:'at-talentdesc' }, member.personality)) : null))));
 		}
 		/** 人才 / 团队成员的卡片正文（人才市场、组队简介、新建项目的团队成员共用一份）。 */
 		function TalentInfo({ t, talent, lead, full }) {
@@ -8584,8 +8676,8 @@ window.__ModuleLoader__.load({
 					h('button', { type: 'button', className: 'at-btn', onClick: onCancel }, withIco('close', t('cancel'))),
 					h('button', { type: 'button', className: 'at-btn at-btn-primary', disabled: !form.name.trim() || busy, onClick: save }, withIco('check', busy ? t('tcSaving') : t('tcSave')))));
 		}
-		function TeamComposer({ t, talents, onSaved, onCancel }) {
-			const [draft, setDraft] = React.useState({ name: '', description: '', members: [], lead: 0 });
+		function TeamComposer({ t, team, talents, onSaved, onCancel }) {
+			const [draft, setDraft] = React.useState(() => teamEditorDraft(team, t));
 			const [query, setQuery] = React.useState('');
 			const [focus, setFocus] = React.useState('');
 			const [busy, setBusy] = React.useState(false);
@@ -8593,12 +8685,15 @@ window.__ModuleLoader__.load({
 			const shown = filterTalents(talents, query, '');
 			const byId = (id) => (talents || []).find((x) => x.id === id);
 			const focused = byId(focus) || shown[0] || null;
+			const title = t(team ? (draft.id ? 'teamEdit' : 'teamCopy') : 'teamComposeTitle');
+			const tooLong = member => (member.personality?.trim().length ?? 0) > 2000;
+			const canSave = !busy && draft.name.trim() && draft.members.length && !draft.members.some(tooLong);
 			function add(talent) { setDraft((d) => ({ ...d, members: [...d.members, { talent: talent.id, name: '' }] })); }
 			function remove(index) { setDraft((d) => ({ ...d, members: d.members.filter((_, i) => i !== index), lead: d.lead === index ? 0 : d.lead > index ? d.lead - 1 : d.lead })); }
-			function rename(index, name) { setDraft((d) => ({ ...d, members: d.members.map((m, i) => (i === index ? { ...m, name } : m)) })); }
+			function update(index, fields) { setDraft((d) => ({ ...d, members: d.members.map((m, i) => (i === index ? { ...m, ...fields } : m)) })); }
 			async function save() {
+				if (!canSave) return;
 				const body = teamDraftToBody(draft);
-				if (!body.name || body.members.length === 0 || busy) return;
 				setBusy(true); setError('');
 				try {
 					const res = await fetch('/ai-team/api/teams', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -8611,13 +8706,13 @@ window.__ModuleLoader__.load({
 					setBusy(false);
 				}
 			}
-			// 三栏：人才列表 → 选中人才的简介（加入）→ 已组的团队（改名、定负责人、移除）。按钮在弹窗右上角。
+			// 三栏：人才列表、选中人才的简介、每位成员独立的团队预设。
 			return h(ModalBack, { onClose: onCancel, busy },
-				h('div', { className: 'at-modal at-modal-wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('teamComposeTitle') },
-					h('h2', { className: 'at-modaltitle' }, withIco('users', t('teamComposeTitle'), 16)),
+				h('div', { className: 'at-modal at-modal-wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+					h('h2', { className: 'at-modaltitle' }, withIco('users', title, 16)),
 					h('div', { className: 'at-modalactions' },
 						h('button', { type: 'button', className: 'at-btn', disabled: busy, onClick: onCancel }, withIco('back', t('teamBack'))),
-						h('button', { type: 'button', className: 'at-btn at-btn-primary', disabled: busy || !draft.name.trim() || draft.members.length === 0, onClick: save }, withIco('check', busy ? t('saving') : t('teamSave')))),
+						h('button', { type: 'button', className: 'at-btn at-btn-primary', disabled: !canSave, onClick: save }, withIco('check', busy ? t('saving') : t('teamSave')))),
 					h('div', { className: 'at-modalmeta' }, t('teamComposeHint')),
 					h('div', { className: 'at-fieldrow' },
 						h('label', { className: 'at-field' }, h('span', null, t('teamName')), inputControl({ value: draft.name, onChange: (e) => setDraft({ ...draft, name: e.target.value }), 'data-modal-autofocus': true })),
@@ -8646,14 +8741,27 @@ window.__ModuleLoader__.load({
 								: h('div', { className: 'at-modalmeta' }, t('teamPickDetailEmpty'))),
 						h('div', { className: 'at-pane' },
 							h('div', { className: 'at-panetitle' }, t('teamMembers') + ' · ' + draft.members.length),
+							draft.members.length ? h('div', { className: 'at-modalmeta' }, t('teamStyleHint')) : null,
 							draft.members.length === 0 ? h('div', { className: 'at-modalmeta' }, t('teamEmptyPick')) : h('div', { className: 'at-teamrows' }, draft.members.map((m, i) => {
-								const talent = byId(m.talent) || { name: m.talent, role: '' };
+								const initial = m.id && team?.members.find(member => member.id === m.id && member.talent === m.talent);
+								const talent = byId(m.talent) || initial || { name: m.talent, role: '' };
+								const defaultStyle = talent.personalityOverride ? '' : talent.personality ?? '';
+								const styleId = 'at-teamstyle-' + i;
 								return h('div', { key: i, className: 'at-teamrow' },
 									h(Avatar, { name: m.name || talent.name, seed: avatarSeed(m.name || talent.name), avatar: talent.avatar, size: 24 }),
-									inputControl({ value: m.name, placeholder: talent.name, 'aria-label': t('teamName'), onChange: (e) => rename(i, e.target.value), onFocus: () => setFocus(m.talent) }),
-									h('span', { className: 'at-modalmeta' }, talent.role),
+									inputControl({ value: m.name, placeholder: talent.name, 'aria-label': t('memberName'), onChange: (e) => update(i, { name: e.target.value }), onFocus: () => setFocus(m.talent) }),
+									h('span', { className: 'at-modalmeta' }, initial?.role || talent.role),
 									h('label', { className: 'at-teamlead' }, inputControl({ type: 'radio', name: 'team-lead', checked: draft.lead === i, onChange: () => setDraft({ ...draft, lead: i }) }), t('teamLead')),
-									h('button', { type: 'button', className: 'at-btn at-btn-small at-iconbtn', 'aria-label': t('tcRemove'), title: t('tcRemove'), onClick: () => remove(i) }, h(Ico, { name: 'close', size: 12 })));
+									h('button', { type: 'button', className: 'at-btn at-btn-small at-iconbtn', 'aria-label': t('tcRemove'), title: t('tcRemove'), onClick: () => remove(i) }, h(Ico, { name: 'close', size: 12 })),
+									h('div', { className: 'at-field at-teamstyle' },
+										h('div', { className: 'at-teamstyle-head' },
+											h('label', { htmlFor: styleId }, t('memberPersonality')),
+											m.personality == null ? h('span', null, t('teamStyleDefault'))
+												: h('button', { type:'button', className:'at-tasklink', onClick: () => update(i, { personality: undefined }) }, t('teamStyleReset'))),
+										areaControl({ id: styleId, rows: 3, value: m.personality ?? defaultStyle, placeholder: t('tcPersonalityHint'),
+											'aria-label': (m.name || talent.name) + ' · ' + t('memberPersonality'), 'aria-invalid': tooLong(m),
+											onFocus: () => setFocus(m.talent), onChange: e => update(i, { personality: e.target.value }) }),
+										tooLong(m) ? h('span', { className: 'at-modalerror', role: 'alert' }, t('teamStyleLong')) : null));
 							}))))));
 		}
 		function ModelFields({ t, catalog, provider, model, effort, onEffort, onProvider, onModel, error, saved, busy }) {
@@ -9016,11 +9124,32 @@ window.__ModuleLoader__.load({
 				sourceName: String(draft.name || ''),
 			};
 		}
-		/** 组队草稿 → POST /api/teams 请求体：成员只带人才 id 与（改过的）名字；负责人按下标，越界退回第一位。 */
+		/** 保留成员与人才的关联。未改动的默认值不写入预设，以便日后跟随人才更新。 */
+		function teamEditorDraft(team, t) {
+			if (!team) return { name: '', description: '', members: [], lead: 0 };
+			const edit = team.source === 'user';
+			return {
+				...(edit ? { id: team.id } : { sourceTeam: team.id }),
+				name: edit ? team.name : tf(t, 'teamCopyName', { name: team.name }),
+				description: team.description ?? '',
+				lead: Math.max(0, team.members.findIndex(member => member.id === team.lead)),
+				members: team.members.map(member => ({
+					id: member.id, talent: member.talent, name: member.nameOverride ?? member.name ?? '',
+					personality: member.personalityOverride || undefined,
+				})),
+			};
+		}
 		function teamDraftToBody(draft) {
-			const members = (Array.isArray(draft && draft.members) ? draft.members : []).filter((m) => m && m.talent).map((m) => (String(m.name || '').trim() ? { talent: m.talent, name: String(m.name).trim() } : { talent: m.talent }));
+			const members = (Array.isArray(draft?.members) ? draft.members : []).filter(m => m?.talent).map(m => {
+				const name = String(m.name ?? '').trim();
+				const personality = String(m.personality ?? '').trim();
+				return { talent: m.talent, ...(m.id ? { id: m.id } : {}), ...(name ? { name } : {}), ...(personality ? { personality } : {}) };
+			});
 			const lead = Number.isInteger(draft && draft.lead) && draft.lead >= 0 && draft.lead < members.length ? draft.lead : 0;
-			return { name: String((draft && draft.name) || '').trim(), description: String((draft && draft.description) || '').trim(), members, lead };
+			return {
+				...(draft?.id ? { id: draft.id, overwrite: true } : draft?.sourceTeam ? { sourceTeam: draft.sourceTeam } : {}),
+				name: String(draft?.name ?? '').trim(), description: String(draft?.description ?? '').trim(), members, lead,
+			};
 		}
 		/** 团队一行摘要：负责人打星，其余按名字列出。 */
 		function teamMembersLine(team) {
@@ -9380,7 +9509,7 @@ window.__ModuleLoader__.load({
 			const [nTeam, setNTeam] = React.useState('');
 			const defaultTeam = React.useRef('');
 			const [teamLoadError, setTeamLoadError] = React.useState('');
-			const [teamComposeOpen, setTeamComposeOpen] = React.useState(false);
+			const [teamComposer, setTeamComposer] = React.useState(null);
 			const [membersSwitching, setMembersSwitching] = React.useState(false);
 			const [editingPrompts, setEditingPrompts] = React.useState(false);
 			const projectSwitchRef = React.useRef(false);
@@ -10178,8 +10307,8 @@ window.__ModuleLoader__.load({
 				setScope('project');
 				selectTab(tab);
 			}
-			function openTeamComposer() {
-				setTeamComposeOpen(true);
+			function openTeamComposer(team) {
+				setTeamComposer({ team });
 				void loadTalents();
 			}
 			// R-05：可复用的拉取（页头刷新按钮与 toast 触发共用），序号守卫防乱序。
@@ -10251,7 +10380,7 @@ window.__ModuleLoader__.load({
 				setNBlueprintMode(false);
 				setNIntake(emptyBlueprintIntake());
 				setBlueprintPreview(null);
-				setTeamComposeOpen(false);
+				setTeamComposer(null);
 				void loadTeams();
 				setNewOpen(true);
 			}
@@ -10892,6 +11021,7 @@ window.__ModuleLoader__.load({
 						if (!current()) return;
 						const result = await runCommand('member.activate', {
 							memberId,
+							resumeFailedInput:true,
 							prompt: '你已被重试。先读 tasks/inbox，继续未完成的工作；不要修改无关文件。',
 						});
 						if (!current()) return;
@@ -11049,7 +11179,7 @@ window.__ModuleLoader__.load({
 			}
 			async function openInboxTask(item) {
 				const target = item.projectId ?? projectId;
-				const id = item.ref?.taskId;
+				const id = inboxTaskId(item);
 				if (!id) { say(t('quadrantMissing')); return; }
 				if (target !== projectId) {
 					const switched = await switchProject({ id: item.projectId, name: item.projectName }, 'inbox');
@@ -11094,6 +11224,7 @@ window.__ModuleLoader__.load({
 						title: (item.ref?.title || t('inboxDecisionTitle')) + ' · ' + t('decisionReopenSuffix'),
 						questions: item.ref?.questions ?? [],
 						taskId: item.ref?.taskId ?? null,
+						...(item.ref?.humanOnly ? {decisionType:'human'} : {}),
 						source: item.ref?.source ?? 'reopen',
 					}, item.projectId ?? projectId);
 					say(t('decisionReopened'));
@@ -11523,7 +11654,7 @@ window.__ModuleLoader__.load({
 					h('div', { className: 'at-inboxactions' },
 						item.ref?.kind === 'staffing_advice'
 							? staffingAdviceActions(item)
-							: item.ref?.taskId ? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => openInboxTask(item) }, t('inboxOpenTask')) : null,
+							: inboxTaskId(item) ? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => openInboxTask(item) }, t('inboxOpenTask')) : null,
 						item.type === 'decision_required' && !isInboxPending(item) && Array.isArray(item.ref?.questions) && item.ref.questions.length
 							? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => reopenDecision(item) }, t('decisionReopen'))
 							: null,
@@ -12217,7 +12348,8 @@ window.__ModuleLoader__.load({
 											: selectControl({ value: nTeam, onChange: (event) => setNTeam(event.target.value) }, teamList.filter((entry) => !entry.broken).map((entry) => h('option', { key: entry.id, value: entry.id }, entry.name + '（' + entry.members.length + '）' + (entry.source === 'user' ? ' · ' + t('talentUser') : ''))))),
 									teamLoadError ? h('div', { className: 'at-modalerror', role: 'alert' }, teamLoadError) : null,
 									nBlueprintMode ? null : h('div', { className: 'at-tcpick' },
-										h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: openTeamComposer }, withIco('users', t('teamCompose'), 12)),
+										h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: () => openTeamComposer() }, withIco('users', t('teamCompose'), 12)),
+										editPresetButton(t, selectedTeam, openTeamComposer),
 										selectedTeam && selectedTeam.source === 'user' ? h('button', { className: 'at-btn at-btn-small at-btn-danger', type: 'button', onClick: () => void removeTeam(selectedTeam) }, withIco('close', t('teamDelete'), 12)) : null)),
 								// 右栏：选中团队的成员卡片（名字、岗位、职责、简介、技能；负责人标出来）。
 								nBlueprintMode ? h(BlueprintIntake, { t, intake: nIntake, onChange: setNIntake, useCases: blueprintOptions })
@@ -12233,7 +12365,7 @@ window.__ModuleLoader__.load({
 						onTask: (taskId) => { setBlueprintOpen(''); openTaskById(taskId); },
 						onInbox: () => { setBlueprintOpen(''); switchInbox(); },
 					}) : null,
-					teamComposeOpen ? h(TeamComposer, { t, talents, onSaved: (team) => { setTeamComposeOpen(false); void loadTeams(team && team.id); }, onCancel: () => setTeamComposeOpen(false) }) : null,
+					teamComposer ? h(TeamComposer, { t, talents, team: teamComposer.team, onSaved: (team) => { setTeamComposer(null); void loadTeams(team && team.id); }, onCancel: () => setTeamComposer(null) }) : null,
 					peopleModel ? h(PeopleModelDialog, { t, catalog: modelCatalog, catalogError: modelCatalogError, people: peopleModel.people, initial: peopleModel.names,
 						projectOnly:peopleModel.local, onApply:applyPeopleModel, onClose:()=>setPeopleModel(null) }) : null,
 					workspacePicker && (workspacePicker.form === 'new' ? newOpen : workspaceOpen) ? h(WorkspaceDirectoryBrowser, {

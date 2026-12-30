@@ -3219,12 +3219,17 @@ function goalDecisionFixture(data) {
 	return item;
 }
 
-for (const entry of ['目标栏','目标清单弹窗']) {
+for (const entry of ['目标栏','目标清单弹窗','关联卡的项目级问题']) {
 	test(entry+'直达本项目待答问题，提交后刷新并撤销提示',async()=>{
 		let target;
 		const {render,find,data,commands,update,select}=await dispatchHarness({
 			setup(data){
 				target=goalDecisionFixture(data);
+				if(entry==='关联卡的项目级问题') {
+					target.ref.relatedTaskId=target.ref.taskId;
+					target.ref.taskId=null;
+					target.ref.humanOnly=true;
+				}
 				if(entry==='目标栏') target.state='read';
 				else target.projectId=data.project.id;
 			},
@@ -3236,7 +3241,7 @@ for (const entry of ['目标栏','目标清单弹窗']) {
 				return {ok:true,json:async()=>({})};
 			},
 		});
-		if(entry==='目标栏'){
+		if(entry!=='目标清单弹窗'){
 			const top=find(render(),'at-goal-decision');
 			assert.equal(top?.type,'button');
 			top.props.onClick();
@@ -3259,6 +3264,74 @@ for (const entry of ['目标栏','目标清单弹窗']) {
 		assert.equal(find(render(),'at-goal-decision'),undefined);
 	});
 }
+
+test('裁决只允许更正未封存项，校验 JSON 后按题提交，改选暂缓会清除旧更正',async()=>{
+	const confirm='确认登记预期并复用',defer='暂不确认',correct='更正并复用';
+	const {render,find,commands,update}=await dispatchHarness({
+		setup(data){
+			const {ref}=goalDecisionFixture(data);
+			ref.qaRuling={editable:['case2','case3']};
+			ref.questions=['case1','case2','case3'].map(id=>({id,text:id,options:[confirm,defer]}));
+		},
+		post:()=>({ok:true,json:async()=>({})}),
+	});
+	find(render(),'at-goal-decision').props.onClick();
+	const form=()=>find(render(),'InboxDecision');
+	const select=i=>byClass(form(),'at-decisionselect')[i];
+	const choices=i=>byType(select(i),'option').map(node=>node.props.value);
+	const fields=()=>byClass(form(),'at-decisioncorrection');
+	const submit=()=>byType(form(),'button').find(node=>node.children.includes('提交决策')).props;
+	assert.deepEqual(choices(0),['',confirm,defer]);
+	assert.deepEqual(choices(1),['',confirm,defer,correct]);
+	assert.equal(fields().length,0);
+	update(select(0).props,confirm);
+	update(select(1).props,defer);
+	update(select(2).props,confirm);
+	assert.equal(submit().disabled,false);
+	update(select(1).props,correct);
+	assert.equal(submit().disabled,true);
+	for(const invalid of ['   ','[','1e999','{"x":[-0]}']){
+		update(fields()[0].props,invalid);
+		assert.equal(fields()[0].props['aria-invalid'],true);
+		assert.equal(submit().disabled,true);
+		await submit().onClick();
+		assert.equal(commands.length,0);
+	}
+	const json=JSON.stringify(['a\\b',' "c" ']);
+	update(fields()[0].props,'  '+json+'  ');
+	assert.equal(fields()[0].props['aria-invalid'],false);
+	assert.equal(submit().disabled,false);
+	update(select(2).props,correct);
+	update(fields()[1].props,'null');
+	assert.equal(submit().disabled,false);
+	update(select(2).props,defer);
+	assert.equal(fields().length,1);
+	update(select(2).props,correct);
+	assert.equal(fields()[1].props.value,'');
+	assert.equal(submit().disabled,true);
+	update(select(2).props,defer);
+	await submit().onClick();
+	assert.deepEqual(commands,[{url:'/ai-team/api/projects/prj_t/commands',type:'decision.answer',
+		payload:{itemId:'i1',answers:[{id:'case1',value:confirm},{id:'case2',value:correct+' '+json},{id:'case3',value:defer}]}}]);
+});
+
+test('普通决策不增加裁决选项，文本答案保持原样',async()=>{
+	const {render,find,commands,update}=await dispatchHarness({
+		setup(data){
+			goalDecisionFixture(data).ref.questions.push({id:'case2',text:'意见'});
+		},
+		post:()=>({ok:true,json:async()=>({})}),
+	});
+	find(render(),'at-goal-decision').props.onClick();
+	const form=()=>find(render(),'InboxDecision');
+	const select=find(form(),'at-decisionselect');
+	assert.deepEqual(byType(select,'option').map(node=>node.props.value),['','是','否']);
+	update(select.props,'是');
+	update(find(form(),'at-decisioninput').props,' 待核实 ');
+	assert.equal(find(form(),'at-decisioncorrection'),undefined);
+	await byType(form(),'button').find(node=>node.children.includes('提交决策')).props.onClick();
+	assert.deepEqual(commands[0].payload.answers,[{id:'q1',value:'是'},{id:'case2',value:'待核实'}]);
+});
 
 test('目标栏不把已答决策、跨项目同编号项和无问题的成员提醒显示成等你决定',async()=>{
 	const {render,find,data}=await dispatchHarness({setup(data){

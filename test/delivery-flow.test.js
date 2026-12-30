@@ -6,17 +6,21 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openLedger } from '../lib/ledger/writer.js';
 import { TeamService } from '../lib/host/service.js';
+import { ProjectRuntime } from '../lib/host/project-runtime.js';
 import { planWakes, canDeliverWake, describeWake } from '../lib/host/waker.js';
 import { planIdleStaffing } from '../lib/host/pmo.js';
 import { createTeamTool, createDeliveryToolScope } from '../lib/host/member-tools.js';
 import { createProgressTracker } from '../lib/host/delivery-progress.js';
+import { execFileSync } from 'node:child_process';
+import { fold } from '../lib/ledger/fold.js';
+import { deliveryDepth } from '../lib/host/views.js';
 
 const request = { title:'修复 src/parser.ts 的边界错误，补测试', resultDefinition:'跑 npm test', qaRequired:true, qaChecklist:['保持接口','运行测试'] };
-async function setup(t) {
+async function setup(t, { autoDecompose = false } = {}) {
 	const dir = await mkdtemp(join(tmpdir(), 'delivery-flow-'));
 	const ledger = openLedger({dir:join(dir,'ledger'),projectId:'prj_flow',fsync:false});
 	t.after(async () => { await ledger.close(); await rm(dir,{recursive:true,force:true}); });
-	const service = new TeamService({ledger});
+	const service = new TeamService({ledger, autoDecompose});
 	const send = (type,payload,memberId='h') => service.dispatch({type,actor:{kind:memberId==='h'?'human':'agent',memberId},projectId:'prj_flow',payload});
 	for (const [id,role] of [['h','用户'],['lead','主理人'],['dev','编程'],['qa','验收']]) {
 		await send('member.add',{id,name:id,kind:id==='h'?'human':'agent',role});
@@ -25,6 +29,80 @@ async function setup(t) {
 	await send('project.create',{name:'P',workspacePath:dir,ownerId:'lead'});
 	return {service,send,dir,ledger};
 }
+test('the default team dispatches a single tested source change without a decomposition turn', async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'delivery-default-'));
+	const runtime = await ProjectRuntime.open({
+		rootDir: join(dir, 'ai-team'), projectId: 'prj_direct', workspacePath: dir, autoDecompose: true,
+	});
+	t.after(async () => { await runtime.close(); await rm(dir, { recursive: true, force: true }); });
+	const { service, ledger } = runtime;
+	const send = (type, payload, memberId = 'mem_human') => service.dispatch({
+		type, projectId: runtime.id, actor: { kind: memberId === 'mem_human' ? 'human' : 'agent', memberId }, payload,
+	});
+	const wakes = () => planWakes(service.state, { event: ledger.events.at(-1) }).map(w => [w.memberId, w.reason]);
+	const { task } = await send('task.create', request);
+	assert.equal(task.codeDelivery, true);
+	assert.equal(task.awaitingDecomposition, undefined);
+	assert.deepEqual(wakes(), [['mem_coder', 'task_assigned']]);
+	await send('task.claim', { taskId: task.id, expectedRevision: 1 }, 'mem_coder');
+	await send('task.submit', { taskId: task.id, expectedRevision: 2, summary: '已修复', evidence: ['npm test'] }, 'mem_coder');
+	assert.deepEqual(wakes(), [['mem_check', 'review_requested']]);
+	assert.equal(Object.keys(service.state.tasks).length, 1);
+});
+
+test('automatic decomposition remains the fallback when the request or team is unsuitable for direct delivery', async t => {
+	const { service, send, ledger } = await setup(t, { autoDecompose: true });
+	const reasons = () => planWakes(service.state, { event: ledger.events.at(-1) }).map(w => w.reason);
+	async function expectPlan(patch = {}) {
+		const { task } = await send('task.create', { ...request, ...patch });
+		assert.equal(task.awaitingDecomposition, true, task.title);
+		assert.equal(task.codeDelivery, undefined);
+		assert.equal(task.assigneeId, patch.assigneeId ?? null);
+		assert.deepEqual(reasons(), ['task_decompose']);
+		await send('task.cancel', { taskId: task.id, expectedRevision: task.revision });
+	}
+	for (const patch of [
+		{ ownerId: 'lead' }, { assigneeId: 'dev' }, { irreversible: true }, { qaRequired: false },
+		{ title: '修复 a.js 和 b.js 并测试' }, { title: '修复 a.js 并更新 README.md' },
+		{ title: '修复 https://example.org/parser.ts 并测试' }, { title: '修复 parser.ts，测试后发布' },
+		{ title: '修复 /tmp/parser.ts 并测试' }, { title: '只读评估如何修复 parser.ts' },
+		{ title: '修复 parser.ts', resultDefinition: '接口兼容', qaChecklist: ['保持接口'] },
+		{ title: 'fix test/parser.js', resultDefinition: 'retain API', qaChecklist: ['verify API'] },
+		{ title: '修复 parser.ts', resultDefinition: '不需要跑测试', qaChecklist: ['保持接口'] },
+		{ title: '修复 src/a.ts 和 配置.py，补测试' },
+		{ title: '修复 src/auth.js 并测试', deliveryDepth:'focused' },
+		{ title: '修复 src/format.js 中的脱敏逻辑并测试' },
+		{ resultDefinition: '仅输出方案，不得改动任何文件' },
+		{ resultDefinition: '等我批准后再动代码' },
+		{ resultDefinition: 'Wait for approval before modifying files' },
+		{ writeScopes: ['src/other.ts'] }, { writeScopes: [] },
+	]) await expectPlan(patch);
+	await send('project.pmo.update', { pmoAuto: false });
+	await expectPlan();
+	await send('project.pmo.update', { pmoAuto: true });
+	await send('project.runState', { runState: 'stopped' });
+	const { task: active } = await send('task.create', request);
+	assert.equal(active.awaitingDecomposition, true);
+	assert.deepEqual(reasons(), []);
+	await send('project.runState', { runState: 'running' });
+	assert.deepEqual(reasons(), ['task_decompose']);
+	await expectPlan({ title: '修复 src/other.ts 并测试' });
+	await send('task.cancel', { taskId: active.id, expectedRevision: active.revision });
+	service.inTurn = id => id === 'sdev';
+	await expectPlan();
+	service.inTurn = id => id === 'sqa';
+	await expectPlan();
+	service.inTurn = () => false;
+	await send('member.add', { id: 'dev2', name: 'J', kind: 'agent', role: '编程' });
+	await expectPlan();
+	await send('member.retire', { memberId: 'dev2' });
+	const { task } = await send('task.create', { ...request, writeScopes: ['src/parser.ts'] });
+	assert.equal(task.assigneeId, 'dev');
+	await send('task.cancel', { taskId: task.id, expectedRevision: task.revision });
+	await send('member.retire', { memberId: 'qa' });
+	await expectPlan();
+});
+
 test('one clear code delivery goes straight to an available engineer with independent QA',async t=>{
 	const {service,send,ledger} = await setup(t);
 	const {task}=await send('task.create',request);
@@ -169,6 +247,65 @@ function trace(service,root,taskId) {
 	return {call,emit,tracker};
 }
 
+test('局部修复保留真实清单和独立验收，交付范围、测试文件和验收版本不能互相替代', async t => {
+	const { service, ledger, dir, send } = await setup(t,{autoDecompose:true});
+	const files = ['format.js','format.test.js'];
+	const put = (file,text) => writeFile(join(dir,file),text);
+	const git = (...args) => execFileSync('git',args,{cwd:dir,encoding:'utf8'}).trim();
+	git('init','-q');
+	await put('.gitignore','/ledger/\n');
+	for (const file of files) await put(file,'// initial '+file+'\n');
+	git('add','.gitignore',...files);
+	git('-c','user.name=Test','-c','user.email=test@example.org','-c','commit.gpgsign=false','commit','-qm','base');
+	const body = '修复 format.js 的显示格式，两个字段分别整理，只改该文件和 format.test.js，补回归，运行 node --test format.test.js。不要提交或发布。';
+	const {event} = await send('stream.post',{body});
+	assert.equal(await service.routeRepair(event),true);
+	const [task] = Object.values(service.state.tasks);
+	assert.equal(task.deliveryBase,git('rev-parse','HEAD'));
+	assert.equal(task.deliveryDepth,'focused');
+	assert.deepEqual(fold(ledger.events).tasks,service.state.tasks);
+	const taskId = task.id;
+	const tool = createTeamTool({getState:()=>service.state,dispatch:c=>service.dispatch(c),getDelivery:()=>service.delivery});
+	const act = (id,action,expectedRevision,fields) => tool.execute({action,taskId,expectedRevision,...fields},{agent:{id:'s'+id}});
+	const claim = await act('dev','claim',1);
+	assert.deepEqual(claim.inputs.map(f=>f.name),files);
+	assert.equal(claim.threadEmpty,true);
+	assert.equal(JSON.stringify(ledger.events).includes('// initial'),false);
+	assert.equal(deliveryDepth(service.state,{...task,reviewRound:1}),'checked');
+	assert.equal(deliveryDepth(service.state,{...task,reopenReason:'检查'}),'checked');
+	assert.equal(deliveryDepth({...service.state,threads:{[taskId]:{headSeq:1}}},task),'checked');
+	const {call}=trace(service,dir,taskId);
+	const run=(id,name=files[1])=>call(id,'pwsh',{command:'node --test '+name},'ℹ pass 2\nℹ fail 0');
+	service.attachmentStore=()=>({saveFile:async ({data,name})=>({attachmentId:'test',name,bytes:data.length})});
+	const submit=(artifacts=files)=>act('dev','submit',2,{artifacts,summary:'已修复',evidence:['tested']});
+	for(const file of files) await put(file,'// fixed '+file+'\n');
+	run('dev','other.test.js');
+	assert.match((await submit()).error.message,/format\.test\.js/);
+	run('dev');
+	assert.match((await submit([files[0]])).error.message,/artifacts/);
+	await put('outside','unrelated');
+	assert.match((await submit()).error.message,/范围外/);
+	await rm(join(dir,'outside'));
+	assert.equal((await submit()).ok,true);
+	const review = planWakes(service.state,{event:ledger.events.at(-1),task:service.state.tasks[taskId]}).find(w=>w.reason==='review_requested');
+	assert.match(describeWake(review,service.state),/query="diff"/);
+	assert.equal((await act('dev','checkpoint',3,{query:'diff'})).ok,false);
+	const proof = await act('qa','checkpoint',3,{query:'diff'});
+	assert.match(proof.scope.diff,/fixed format\.test\.js/);
+	const accept=()=>act('qa','accept',3,{note:'复跑通过',checks:task.qaChecklist.map(item=>({item,passed:true}))});
+	assert.match((await accept()).error.message,/本人/);
+	run('qa');
+	await put('unexpected','new');
+	assert.match((await accept()).error.message,/范围外/);
+	await rm(join(dir,'unexpected'));
+	await put(files[0],'// later');
+	assert.match((await accept()).error.message,/已变化/);
+	await put(files[0],'// fixed '+files[0]+'\n');
+	run('qa');
+	assert.equal((await accept()).ok,true);
+	assert.equal(service.state.tasks[taskId].status,'done');
+});
+
 test('a parse failure points to the local unbalanced edit once, without echoing the log or advising assertion changes',async t=>{
 	const {service,send,dir}=await setup(t);
 	const file='map.js', path=join(dir,file);
@@ -309,6 +446,44 @@ test('a serialized claim is never executed as data and only the live assignee ge
 	assert.equal(correction('示例 '+raw)(),undefined);
 	assert.equal(correction(raw.replace(task.id,'tsk_other'))(),undefined);
 	assert.equal(service.state.tasks[task.id].status,'pending');
+});
+
+test('历史自查失败后只在执行人本回合停下时提醒一次，其他操作或过期状态不能触发',async t=>{
+	const {service,send,dir}=await setup(t);
+	const {task:{id}}=await send('task.create',{...request,title:'修复 parser.js 并补测试'});
+	await send('task.claim',{taskId:id,expectedRevision:1},'dev');
+	const task=service.state.tasks[id];
+	const scope={task,memberId:'dev',book:service.delivery,root:dir,state:service.state};
+	const book=service.delivery.entry(task,'sdev');
+	const submit=(fresh=true)=>{
+		const {tracker,emit}=trace(service,dir,id);
+		const attempt=()=>{
+			emit('dev','tool/call',{turn:1,name:'team',callId:'x',arguments:JSON.stringify({action:'submit',taskId:id,expectedRevision:2})});
+			if (fresh) book.preview={failed:true};
+			const text=JSON.stringify({ok:false,error:{code:'E_INVALID_STATE',details:{failed:50}}});
+			emit('dev','tool/result',{turn:1,message:{toolCallId:'x',isError:false,content:[{type:'text',text}]}});
+			emit('dev','assistant/message',{turn:1,step:9,message:{content:[]}});
+		};
+		attempt();
+		return {attempt,emit,resume:(s=scope,turn=1)=>tracker.reviewCorrection('sdev',turn,s)};
+	};
+	const {resume,attempt}=submit();
+	assert.equal(resume({...scope,task:{...task,revision:3}}),undefined);
+	assert.equal(resume({...scope,task:{...task,status:'pending_acceptance'}}),undefined);
+	assert.equal(resume({...scope,memberId:'qa'}),undefined);
+	assert.equal(resume({...scope,root:'elsewhere'}),undefined);
+	assert.equal(resume(scope,2),undefined);
+	assert.match(resume(),/尚未交单.*修复.*submit.*expectedRevision=2/);
+	assert.equal(resume(),undefined);
+	attempt();
+	assert.equal(resume(),undefined);
+	assert.equal(submit(false).resume(),undefined);
+	for (const type of ['tool/call','user/message','turn/end']) {
+		const next=submit();
+		next.emit('dev',type,{turn:1,name:'read',arguments:'{}',callId:'next'});
+		assert.equal(next.resume(),undefined);
+	}
+	assert.equal(service.state.tasks[id].status,'in_progress');
 });
 
 test('only an independently tested review uses a bounded default and one truncated-step recovery',async t=>{
