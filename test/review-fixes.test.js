@@ -46,6 +46,7 @@ test('diaglog level off drops every row, errors keeps only fail rows, full keeps
 		assert.equal(isErrorEvent('wake.fail'), true);
 		assert.equal(isErrorEvent('boot.refused'), true);
 		assert.equal(isErrorEvent('core.usage.missing'), true, '用量上限失效必须在默认级别可见');
+		assert.equal(isErrorEvent('core.handoff.missing'), true, '没写出交接笔记必须在默认级别可见');
 		assert.equal(isErrorEvent('wake.delivered'), false);
 	} finally {
 		await rm(root, { recursive: true, force: true });

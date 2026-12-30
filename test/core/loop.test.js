@@ -266,6 +266,16 @@ test('做不成转给 PMO 时，只带最近一份交接笔记，留言里不混
 	assert.match(seen, /## 留言\n[\s\S]*## 最近一份交接笔记/); assert.equal(seen.split('笔记3：').length, 2);
 });
 
+test('检查命令没能跑起来：要报错，不能当成一条命令都没失败、全部通过', async (t) => {
+	const p = await project({ leaves: [], autostart: false });
+	t.after(p.close);
+	const { ci } = p.engine, issue = { id: 1, checks: [] };
+	put(p.root, { 'src/mine.mjs': 'export {};\n' });
+	ci.run = async () => { put(p.root, { 'made.lock': '1', 'README.md': '被改过' }); throw new Error('开不了新进程'); };
+	await assert.rejects(ci.check(p.root, issue), /开不了新进程/);
+	assert.deepEqual([read(p.root, 'made.lock'), read(p.root, 'README.md'), read(p.root, 'src/mine.mjs')], [null, BASE['README.md'], 'export {};\n'], '出错也要退回原来的内容');
+});
+
 test('别的任务先合进主分支后，diff 只显示这条任务自己的改动，不会把别人新增的显示成被删掉', async (t) => {
 	let seen = '';
 	const p = await project({ agents: ['A', 'B'], leaves: [leaf('先', { 'src/first.mjs': 'export const first = 1;\n' }), leaf('后')], agent: async (s) => {
