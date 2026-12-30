@@ -116,6 +116,7 @@ import { weeklyView } from './lib/host/weekly-view.js';
 import { isInformationalThreadMention } from './lib/domain/inbox.js';
 import { messageContent, normalizeAttachments } from './lib/domain/rich-message.js';
 import { createCoreHost } from './lib/core/host.js';
+import { waitForModel } from './lib/core/model-wait.js';
 import { readAttachment, uploadAttachment } from './lib/host/attachment-routes.js';
 import { createDiagLogger, defaultDiagDir, installDiagSink } from './lib/diaglog.js';
 import { CATALOG_PACKAGE, clearOfficialCatalog, officialStatus, syncOfficialCatalog } from './lib/domain/catalog-sync.js';
@@ -501,6 +502,7 @@ export function apply(ctx, config = {}) {
 		if (webServer === undefined) return () => {};
 		// 头像库不随插件打包：先用本机缓存，后台从 npm 取 latest（lib/domain/avatar.js）。
 		const avatarLib = startAvatarLib({ dshHome: dshHome(), diag });
+		const stopWaiting = waitForModel();
 
 		let booted = null;
 		let bootError = null;
@@ -5136,6 +5138,7 @@ export function apply(ctx, config = {}) {
 			turnMessages.clear();
 			concurrencyFrames.clear();
 			memberStarts.dispose();
+			stopWaiting();
 			try { avatarLib.dispose(); } catch { /* already disposed */ }
 			try { removeDiagSink(); } catch { /* sink already replaced */ }
 			try { disposeShellGuard(); } catch { /* already disposed */ }

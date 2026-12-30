@@ -121,7 +121,12 @@ test('新建项目时写的目标，建好仓库后先交给 PMO；“创建仓�
 	Object.assign(process.env, { DSH_HOME: home, DSH_PROFILE: 'test', GIT_CONFIG_GLOBAL: join(home, 'gitconfig') });
 	put(home, { gitconfig: '[user]\nname = 张三\nemail = zhang@example.com\n' });
 	const all = []; let host;
-	const boot = async () => { await host?.dispose(); host = fakeHost({ pmo: async () => '收到。' }, all); apply(host.ctx, { diagLevel: 'off', coreHome: home }); await call(host, 'GET', 'health'); };
+	void globalThis.Response; const waits = () => [1, 2].map((n) => globalThis[Symbol.for(`undici.globalDispatcher.${n}`)]).filter(Boolean), plain = waits();
+	const boot = async () => {
+		await host?.dispose(); assert.ok(waits().every((now, n) => now === plain[n]), '插件卸载后，网络连接的等待时限还原');
+		host = fakeHost({ pmo: async () => '收到。' }, all); apply(host.ctx, { diagLevel: 'off', coreHome: home }); await call(host, 'GET', 'health');
+		assert.ok(waits().every((now, n) => now !== plain[n]), '插件在用时，模型想得久也等得住');
+	};
 	t.after(async () => { await host.dispose(); for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]; Object.assign(process.env, saved); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 	await boot();
 	/** 建项目，等程序说出 ask，依次发言（中间可以重启），返回 PMO 第一次看到的对话。 */

@@ -109,6 +109,12 @@ test('回复到了模型自己的上限：在同一个会话里再问一次，�
 	assert.equal(result.output, 15 * 200, '写笔记用掉的也计入用量'); assert.deepEqual(log, []);
 });
 
+test('模型写交接笔记想多久都等，程序不设时限', async (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const { result, log } = await closing((step, stopped) => { t.mock.timers.tick(3 * 3600_000); if (!stopped()) step('规则：围栏里的不算点名', 13); });
+	assert.equal(result.handoff, '规则：围栏里的不算点名'); assert.deepEqual(log, []);
+});
+
 test('交接笔记写不出来也不会拖住：最多 3 步就收场，诊断日志里查得到；正常做完的会话不问', async () => {
 	const { result, log } = await closing((step, stopped) => { for (let n = 0; n < 50 && !stopped(); n += 1) step('', 13, ls); });
 	assert.deepEqual([result.ended, result.handoff, result.steps], ['steps', undefined, 13]); assert.equal(result.output, 16 * 200);
