@@ -1,4 +1,4 @@
-/** 执行闭环：最佳成果保护、程序判定进退、换思路、升级模型、限定改动范围。 */
+/** 执行闭环：最佳成果保护、程序判定进退、换模型接手、限定改动范围。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -40,9 +40,10 @@ test('重演 8→2→1→6：变差的结果被丢弃，下一次从 1 接着做
 });
 
 test('做不成时，最佳成果留在任务分支上，交给 PMO 的是完整记录', async (t) => {
-	const p = await project({ files: EIGHT, leaves: [eight()], config: { loop: { rethink: 2, escalate: 4 } }, agent: async (s) => {
+	const p = await project({ files: EIGHT, leaves: [eight()], agent: async (s) => {
 		const n = p.hub.attempts(s.issue, 0).length;
 		s.put({ 'src/eight.mjs': [bad(2), bad(1), bad(6, 1), bad(5, 1), bad(7, 1), bad(3, 1)][n] ?? bad(4, 1) });
+		if (n === 6) await s.call('give_up', { kind: 'hard', reason: '六种做法都不行' });
 		await s.call('finish', { approach: `做法${n + 1}`, note: '好了' });
 	} });
 	t.after(p.close);
@@ -57,45 +58,29 @@ test('做不成时，最佳成果留在任务分支上，交给 PMO 的是完整
 	assert.equal(sessions(p, 'pmo').filter((row) => row.kind === 'blocked').length, 2, 'PMO 处理两次没结果就告诉人类');
 });
 
-test('连续两次没有变化就换思路：退回最佳，列出试过的做法', async (t) => {
-	const seen = [];
-	const p = await project({ files: EIGHT, leaves: [eight()], agent: async (s) => {
-		seen.push([/必须换思路/.test(s.brief), existsSync(join(s.cwd, 'src/try.mjs'))]);
-		if (seen.length === 1) { s.put({ 'src/eight.mjs': bad(1), 'src/try.mjs': 'export {};\n' }); await s.call('check'); }
-		if (seen.length <= 3) { s.put({ [`src/junk${seen.length}.mjs`]: 'export {};\n' }); await s.call('finish', { approach: `调参数${seen.length}`, note: 'x' }); }
-		assert.equal(read(s.cwd, 'src/junk2.mjs'), null, '没用的改动已经退掉');
-		s.put({ 'src/eight.mjs': bad(0) }); await s.call('finish', { approach: '改根因', note: '好了' });
-	} });
-	t.after(p.close);
-	await p.until(() => p.st('fix') === 'closed');
-	assert.deepEqual(seen.map((row) => row[0]), [false, false, false, true]);
-	const last = sessions(p).at(-1).brief;
-	assert.match(last, /调参数2/); assert.match(last, /调参数3/); assert.match(last, /选一个和上面列出的都不同的做法/);
-	assert.equal(p.main('src/junk2.mjs'), null); assert.equal(p.main('src/junk3.mjs'), null);
-});
-
-test('换过思路仍没有改善就换更强的模型，不是一直烧同一个', async (t) => {
+test('工程师说解决不了就换更强的模型接手，弱模型的无效改动不带过去', async (t) => {
 	const p = await project({ files: EIGHT, models: M('弱', '强'), leaves: [eight()], agent: async (s) => {
 		if (s.model.model === '强') { s.put({ 'src/eight.mjs': bad(0) }); await s.call('finish', { approach: '找到根因', note: '好了' }); }
-		s.put({ 'src/x.mjs': `export const n = ${Math.random()};\n` }); await s.call('finish', { approach: '乱试', note: 'x' });
+		s.put({ 'src/x.mjs': 'export const n = 1;\n' }); await s.call('give_up', { kind: 'hard', reason: '乱试没有用' });
 	} });
 	t.after(p.close);
 	await p.until(() => p.st('fix') === 'closed');
-	assert.deepEqual(sessions(p).map((row) => row.model), ['弱', '弱', '弱', '弱', '强']);
-	assert.ok(p.hub.talk(p.id('fix')).some((row) => /换用更强的模型 强/.test(row.body)));
+	assert.deepEqual(sessions(p).map((row) => row.model), ['弱', '强']);
+	assert.match(sessions(p)[1].brief, /## 换你接手\n[\s\S]*选一个和上面列出的都不同的做法/); assert.match(sessions(p)[1].brief, /没能解决：乱试没有用，换用更强的模型 强/);
 	assert.equal(p.main('src/x.mjs'), null, '弱模型的无效改动没有混进去');
 });
 
 test('执行能力识别：弱模型在 3 条任务上都没做成，之后直接从强模型起步', async (t) => {
 	const p = await project({ files: { ...EIGHT, ...Object.fromEntries([1, 2, 3, 4].map((k) => [`src/w${k}.mjs`, 'export const v = 0;\n'])) }, models: M('弱', '强'), config: { quota: 1 },
 		leaves: [1, 2, 3, 4].map((k) => leaf(`w${k}`, {}, { checks: [`node -e "import('./src/w${k}.mjs').then(m=>process.exit(m.v===1?0:1))"`], deps: k > 1 ? [`w${k - 1}`] : [] })), agent: async (s) => {
-			if (s.model.model === '强') s.put({ [`src/${p.hub.issue(s.issue).leaf}.mjs`]: 'export const v = 1;\n' });
+			if (s.model.model === '弱') await s.call('give_up', { kind: 'hard', reason: '做不出来' });
+			s.put({ [`src/${p.hub.issue(s.issue).leaf}.mjs`]: 'export const v = 1;\n' });
 			await s.call('finish', { approach: '试试', note: 'x' });
 		} });
 	t.after(p.close);
 	await p.until(() => p.st('w4') === 'closed', 60_000);
 	const used = (name) => sessions(p).filter((row) => row.issue === p.id(name)).map((row) => row.model);
-	assert.deepEqual(used('w1'), ['弱', '弱', '弱', '弱', '强']);
+	assert.deepEqual(used('w1'), ['弱', '强']);
 	assert.deepEqual(used('w4'), ['强']);
 	assert.equal(p.hub.ability('弱'), 0);
 });
@@ -127,13 +112,13 @@ test('删掉失败的测试不算改善，也不能提交', async (t) => {
 	assert.equal(p.main('tests/core.t.mjs') !== null, true);
 });
 
-test('会话到上限还没做完：保留进度接着做，不当成做完，也不退回', async (t) => {
-	const p = await project({ leaves: [leaf('大功能', {})], config: { loop: { steps: 3 } }, agent: async (s) => {
+test('回复到了模型自己的上限还没做完：保留进度接着做，不当成做完，也不退回', async (t) => {
+	const p = await project({ leaves: [leaf('大功能', {})], agent: async (s) => {
 		const n = p.hub.attempts(s.issue, 0).length + 1;
 		assert.equal(s.read(`src/part${n - 1}.mjs`) !== null, n > 1, '上一段的成果还在');
 		s.put({ [`src/part${n}.mjs`]: `export const p = ${n};\n` });
 		if (n === 4) await s.call('finish', { approach: '分段完成', note: '四部分都写完了' });
-		for (;;) s.step();
+		s.full();
 	} });
 	t.after(p.close);
 	await p.until(() => p.st('大功能') === 'closed');
@@ -215,46 +200,9 @@ test('审查和合并前再把一道关：就算闭环漏了，少了测试也�
 	assert.equal((await judge()).pass, true); assert.equal((await trial()).ok, true);
 });
 
-test('单条任务的总用量有上限；工程师自认解决不了，先换强模型，不直接甩给 PMO', async (t) => {
-	const p = await project({ files: EIGHT, models: M('弱', '强'), config: { loop: { tokens: 60_000, steps: 6 } }, leaves: [eight()], agent: async (s) => {
-		if (s.model.model === '弱') await s.call('give_up', { kind: 'hard', reason: '看不懂' });
-		for (;;) { s.put({ 'src/eight.mjs': bad(5) }); s.step(8000); }
-	} });
-	t.after(p.close);
-	await p.until(() => p.st('fix') === 'blocked' && p.engine.idle);
-	assert.deepEqual([...new Set(sessions(p).map((row) => row.model))], ['弱', '强']);
-	const id = p.id('fix'); assert.match(p.hub.talk(id).filter((row) => row.who === 'A').at(-1).body, /已经用了 \d+ token，到达上限/);
-	assert.ok(p.hub.spent(id, 0) < 200_000);
-});
-
-test('上下文滚大了就收场换新会话，进度不丢', async (t) => {
-	const p = await project({ leaves: [leaf('a', {})], config: { loop: { context: 20_000 } }, agent: async (s) => {
-		const n = p.hub.attempts(s.issue, 0).length;
-		s.put({ [`src/p${n}.mjs`]: 'export {};\n' });
-		if (n === 2) await s.call('finish', { approach: '分三段', note: '好了' });
-		for (;;) s.step(9000);
-	} });
-	t.after(p.close);
-	await p.until(() => p.st('a') === 'closed');
-	assert.equal(sessions(p).length, 3); assert.ok(Math.max(...sessions(p).flatMap((row) => row.contexts)) / 2 <= 25_000); assert.ok(p.main('src/p0.mjs') !== null);
-	assert.ok(sessions(p).every((row) => /最多 40 步，或者上下文到 2 万 token，这次会话就会结束/.test(row.brief)), '工程师事先知道会话有上限');
-});
-
-test('上下文默认不设上限：资料再长也在同一次会话里做完，只受步数限制', async (t) => {
-	const p = await project({ leaves: [leaf('a')], agent: async (s) => {
-		for (let n = 0; n < 30; n += 1) s.step(20_000);                      // 30 步，上下文滚到约 30 万 token
-		s.put({ 'src/a.mjs': 'export {};\n' }); await s.call('finish', { approach: '读完再写', note: '好了' });
-	} });
-	t.after(p.close);
-	await p.until(() => p.st('a') === 'closed');
-	const [only, ...more] = sessions(p);
-	assert.equal(more.length, 0); assert.ok(Math.max(...only.contexts) / 2 > 290_000);
-	assert.match(only.brief, /## 会话上限\n最多 40 步，这次会话就会结束。/); assert.doesNotMatch(only.brief, /万 token/);
-});
-
-test('资料太长，一次会话读不完：到上限时写下交接笔记，下一次会话照笔记接着做，不用从头再读', async (t) => {
+test('资料太长，超出模型的上下文窗口：到上限时写下交接笔记，下一次会话照笔记接着做，不用从头再读', async (t) => {
 	let reads = 0, reviews = 0;
-	const p = await project({ leaves: [leaf('a')], config: { loop: { context: 20_000 } }, handoff: () => '规则：围栏里的不算点名', agent: async (s) => {
+	const p = await project({ leaves: [leaf('a')], window: 20_000, handoff: () => '规则：围栏里的不算点名', agent: async (s) => {
 		if (!/规则：围栏里的不算点名/.test(s.brief)) { reads += 1; for (;;) s.step(9000); }        // 没有笔记，只能从头读资料，读到上限
 		s.put({ [`src/a${s.issue}${reviews}.mjs`]: 'export {};\n' }); await s.call('finish', { approach: '照笔记写', note: '好了' });
 	}, qa: async (s) => { reviews += 1; if (reviews === 1) await s.call('verdict', { pass: false, problems: [{ where: '全部', now: '缺一个文件', expect: '补上', verify: '看代码' }] }); else await approve(s); } });
@@ -262,7 +210,7 @@ test('资料太长，一次会话读不完：到上限时写下交接笔记，�
 	await p.until(() => p.st('a') === 'closed');
 	assert.equal(reads, 1); const [, second, third] = sessions(p), id = p.id('a');
 	assert.match(second.brief, /## 上一次会话的交接笔记\n[\s\S]*规则：围栏里的不算点名/); assert.doesNotMatch(second.brief, /## 留言/, '笔记单独成段，不和留言混在一起');
-	assert.match(p.hub.attempts(id, 0)[0].note, /会话的上下文到了上限，没做完就结束了；留下了交接笔记；没有留下任何改动/);
+	assert.match(p.hub.attempts(id, 0)[0].note, /会话到了模型自己的上限，没做完就结束了；留下了交接笔记；没有留下任何改动/);
 	assert.match(third.brief, /## 更早一次会话的交接笔记\n[\s\S]*规则：围栏里的不算点名/, '返工时还在，并说明是之前写的');
 	assert.deepEqual(p.hub.talk(id).filter((row) => row.who === '交接').map((row) => row.body), ['规则：围栏里的不算点名'], '任务的留言里看得到');
 	for (const row of p.trace.filter((one) => one.role === 'qa')) assert.doesNotMatch(row.brief, /围栏里的不算点名/, 'QA 独立审查，不看工程师的笔记');
@@ -270,7 +218,7 @@ test('资料太长，一次会话读不完：到上限时写下交接笔记，�
 
 test('做不成转给 PMO 时，只带最近一份交接笔记，留言里不混着旧笔记', async (t) => {
 	let n = 0, seen = '';
-	const p = await project({ files: EIGHT, leaves: [eight()], config: { loop: { context: 20_000, attempts: 3 } }, handoff: () => `笔记${n += 1}：已查明第 ${n} 节`, agent: async (s) => { for (;;) s.step(9000); },
+	const p = await project({ files: EIGHT, leaves: [eight()], window: 20_000, handoff: () => `笔记${n += 1}：已查明第 ${n} 节`, agent: async (s) => { if (n === 3) await s.call('give_up', { kind: 'missing', reason: '资料前后矛盾' }); for (;;) s.step(9000); },
 		pmo: async (s) => { if (s.kind === 'blocked') seen = s.brief; return '好'; } });
 	t.after(p.close);
 	await p.until(() => seen !== '');
@@ -334,30 +282,30 @@ test('检查命令顺手生成、改动的文件不算成果：不进提交，�
 });
 
 test('会话只读资料、没动手就到了上限：记录写明是到上限结束的，下一次会话和 PMO 都看得到', async (t) => {
-	const p = await project({ files: EIGHT, leaves: [eight()], config: { loop: { context: 20_000, steps: 6, attempts: 3 } }, agent: async (s) => {
-		if (p.hub.attempts(s.issue, 0).length === 1) for (;;) s.step();                 // 这一次是步数先到
+	const p = await project({ files: EIGHT, leaves: [eight()], window: 20_000, agent: async (s) => {
+		if (p.hub.attempts(s.issue, 0).length === 2) await s.call('give_up', { kind: 'missing', reason: '资料太多，读不完' });
 		for (;;) s.step(9000);
 	} });
 	t.after(p.close);
 	await p.until(() => p.st('fix') === 'blocked' && p.engine.idle);
-	const id = p.id('fix'), notes = p.hub.attempts(id, 0).map((row) => row.note);
-	assert.deepEqual(notes, ['会话的上下文到了上限，没做完就结束了；没有留下任何改动', '会话到了 6 步上限，没做完就结束了；没有留下任何改动', '会话的上下文到了上限，没做完就结束了；没有留下任何改动']);
-	assert.match(sessions(p)[1].brief, /没有变化。会话的上下文到了上限/, '下一次会话知道上一次为什么没成果');
-	assert.match(p.hub.talk(id).at(-1).body, /会话的上下文到了上限，没做完就结束了；没有留下任何改动/, '交给 PMO 的记录写明原因');
+	const id = p.id('fix'), note = '会话到了模型自己的上限，没做完就结束了；没有留下任何改动';
+	assert.deepEqual(p.hub.attempts(id, 0).map((row) => row.note), [note, note], '缺资料不是做得不好，不算一次尝试');
+	assert.match(sessions(p)[1].brief, /没有变化。会话到了模型自己的上限/, '下一次会话知道上一次为什么没成果');
+	assert.ok(p.hub.talk(id).at(-1).body.includes(note), '交给 PMO 的记录写明原因');
 });
 
 test('开场内容长度固定：试了十几次、输出很长，也不会越滚越长', async (t) => {
 	const noisy = { ...EIGHT, 'accept/eight.mjs': `${EIGHT['accept/eight.mjs']}\nconsole.log('噪音'.repeat(50000));` };
-	const p = await project({ files: noisy, models: M('a', 'b', 'c', 'd'), leaves: [eight()], agent: async (s) => {
-		s.put({ 'src/eight.mjs': bad(8 - (p.hub.attempts(s.issue, 0).length % 2)) }); await s.call('check'); await s.call('finish', { approach: '很长的说明'.repeat(400), note: 'x'.repeat(5000) });
+	const p = await project({ files: noisy, leaves: [eight()], agent: async (s) => {
+		const n = p.hub.attempts(s.issue, 0).length; if (n === 15) await s.call('give_up', { kind: 'missing', reason: '到此为止' });
+		s.put({ 'src/eight.mjs': bad(8 - (n % 2)) }); await s.call('check'); await s.call('finish', { approach: '很长的说明'.repeat(400), note: 'x'.repeat(5000) });
 	} });
 	t.after(p.close);
 	await p.until(() => p.st('fix') === 'blocked', 60_000);
 	const rows = sessions(p), sizes = rows.map((row) => row.brief.length);
-	assert.equal(rows.length, 12, '试满 12 次停下');
+	assert.equal(rows.length, 16);
 	assert.ok(Math.max(...sizes) < 14_000, `开场最长 ${Math.max(...sizes)} 字`);
 	assert.ok(Math.max(...rows.flatMap((row) => row.contexts)) < 22_000);
-	assert.match(p.hub.talk(p.id('fix')).at(-1).body, /已经尝试 12 次/);
 });
 
 test('会话里不能用 git，不能碰任务目录以外的项目文件', async (t) => {

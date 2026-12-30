@@ -38,16 +38,17 @@ export function repo(files = BASE, { branch = 'main' } = {}) {
 class End extends Error { constructor(kind) { super(kind); this.kind = kind; } }
 export class Down extends Error {}
 
-/** 把脚本变成会话。脚本拿到 s：s.call(工具, 参数)、s.put(文件)、s.read(文件)、s.issue、s.brief。用量按上下文长度估算。 */
+/** 把脚本变成会话。window 是模型自己的上下文窗口，s.full() 是单次回复到了模型的上限。脚本拿到 s：s.call(工具, 参数)、s.put(文件)、s.read(文件)、s.issue、s.brief。用量按上下文长度估算。 */
 export function actor(scripts, trace = []) {
 	return async (spec) => {
 		const script = scripts[spec.role], tools = new Map(spec.tools.map((tool) => [tool.name, tool]));
 		let steps = 0, input = 0, output = 0, context = spec.system.length + spec.brief.length;
 		const row = { role: spec.role, kind: spec.kind, member: spec.member, issue: spec.issue, model: spec.model?.model, brief: spec.brief, system: spec.system, calls: [], contexts: [] };
 		trace.push(row);
-		const step = (out = 200) => { if (spec.signal?.aborted) throw new End('aborted'); steps += 1; input += context; output += out; row.contexts.push(context); context += out; if (steps > spec.maxSteps || context / 2 > (spec.maxContext || Infinity)) throw new End('steps'); };
+		const step = (out = 200) => { if (spec.signal?.aborted) throw new End('aborted'); steps += 1; input += context; output += out; row.contexts.push(context); context += out; if (context / 2 > (scripts.window ?? Infinity)) throw new End('steps'); };
 		const s = {
 			...spec, step,
+			full: () => { step(); throw new End('steps'); },
 			put: (files) => { for (const file of Object.keys(files)) { const no = spec.guard('write', { file_path: join(spec.cwd, file) }); if (no) throw new Error(no); } step(); put(spec.cwd, files); },
 			read: (file) => read(spec.cwd, file),
 			shell: (command) => { step(); return spec.guard('bash', { command }) ?? execFileSync(command, { cwd: spec.cwd, shell: true, encoding: 'utf8' }); },
@@ -88,10 +89,10 @@ export const approve = async (s) => { await s.call('verdict', { pass: true }); }
 export const leaf = (id, files, more = {}) => ({ id, goal: 'G1', title: id, accept: '检查全部通过', detail: JSON.stringify(files ? { files } : {}), ...more });
 
 /** 开一个项目。goals/leaves 直接以“人类已确认”的方式写入。 */
-export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock } = {}) {
+export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock } = {}) {
 	const trace = [], logs = [], roster = { pmo: { name: 'PMO', models: M('m1') }, agents: agents.map((name) => ({ name, models })), qas: qas.map((name) => ({ name, models: M('m1') })) };
-	const scripts = { pmo, qa, handoff };
-	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), config: { ...DEFAULTS, ...config, loop: { ...DEFAULTS.loop, ...config.loop } }, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
+	const scripts = { pmo, qa, handoff, window };
+	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), config: { ...DEFAULTS, ...config }, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
 	const { hub } = engine;
 		const p = { engine, hub, root, trace, logs, roster, scripts,
 		id: (name) => p.hub.issueOf(name)?.id, st: (name) => { const row = p.hub.issueOf(name); return row ? row.status : p.hub.leaf(name)?.state; },

@@ -1,4 +1,4 @@
-/** 会话适配层的计量：宿主上报的 inputTokens 不含缓存命中，上限必须按模型实际处理的总量算。 */
+/** 会话适配层的计量和收场：宿主上报的 inputTokens 不含缓存命中，用量按模型实际处理的总量记。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDshSession } from '../../lib/core/dsh.js';
@@ -24,18 +24,13 @@ function hostOf(usages) {
 		return { agent, dispose: async () => {} };
 	} };
 }
-const run = async (usages, limits = {}) => {
+const run = async (usages, more = {}) => {
 	const log = [], agents = hostOf(usages);
 	const session = createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) });
-	return { log, ...await session({ role: 'agent', issue: 1, cwd: '/', model: { provider: 'p', model: 'm' }, baseTools: [], tools: [], brief: '', system: '', timeoutMs: 5000, maxSteps: 40, maxContext: 60_000, ...limits }) };
+	return { log, ...await session({ role: 'agent', issue: 1, cwd: '/', model: { provider: 'p', model: 'm' }, baseTools: [], tools: [], brief: '', system: '', ...more }) };
 };
 /** 真实 DeepSeek 的样子：每次只有新增的 1000 是没命中的，其余都走缓存。 */
 const cachedStep = (n) => ({ usage: { inputTokens: 1000, cacheReadTokens: n * 5000, outputTokens: 200, totalTokens: 1200 + n * 5000 } });
-
-test('输入大多命中缓存时，上下文到上限照样收场', async () => {
-	const result = await run(Array.from({ length: 40 }, (_, n) => cachedStep(n)));
-	assert.equal(result.ended, 'steps'); assert.equal(result.steps, 13, '第 13 次调用处理了 61200，超过 60000');
-});
 
 test('用量按处理总量记，缓存命中单列，失败重试也算', async () => {
 	const result = await run([cachedStep(0), { ...cachedStep(1), retried: { inputTokens: 300, cacheReadTokens: 700, outputTokens: 50 } }, cachedStep(2)]);
@@ -44,10 +39,11 @@ test('用量按处理总量记，缓存命中单列，失败重试也算', async
 	assert.deepEqual(result.log, []);
 });
 
-test('模型服务不报用量时写进诊断日志，步数上限仍然生效', async () => {
-	const result = await run(Array.from({ length: 9 }, () => ({})), { maxSteps: 5 });
-	assert.equal(result.ended, 'steps'); assert.equal(result.steps, 5);
-	assert.deepEqual(result.log.map((row) => [row.ev, row.calls, row.steps]), [['core.usage.missing', 5, 5]]);
+test('会话跑多少步、上下文多长都不打断；模型服务不报用量时写进诊断日志', async () => {
+	const result = await run(Array.from({ length: 300 }, () => ({})));
+	assert.equal(result.ended, 'done'); assert.equal(result.steps, 300);
+	assert.deepEqual(result.log.map((row) => [row.ev, row.calls, row.steps]), [['core.usage.missing', 300, 300]]);
+	assert.equal((await run(Array.from({ length: 200 }, (_, n) => cachedStep(n)))).steps, 200, '上下文滚到 100 万也不打断');
 });
 
 test('任务内容里写着会话链接也能开工：开场消息是程序写的，宿主不能当成人类输入去解析', async () => {
@@ -61,7 +57,7 @@ test('会话因为出错结束，诊断日志里查得到原因', async () => {
 		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup: () => emit('turn/end', { reason: { kind: 'error', error: { code: 'SERVER', message: '网关返回 502' } } }) } };
 	} };
 	const session = createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) });
-	const result = await session({ role: 'qa', issue: 7, cwd: '/', model: { provider: 'p', model: 'm' }, baseTools: [], tools: [], brief: '', system: '', timeoutMs: 5000, maxSteps: 40 });
+	const result = await session({ role: 'qa', issue: 7, cwd: '/', model: { provider: 'p', model: 'm' }, baseTools: [], tools: [], brief: '', system: '' });
 	assert.equal(result.ended, 'down');
 	assert.deepEqual(log.map((row) => [row.ev, row.role, row.issue, row.ended, row.message]), [['core.session.fail', 'qa', 7, 'down', '网关返回 502']]);
 });
@@ -75,7 +71,7 @@ test('做到一半模型服务报 5xx：算服务中断，不算工程师做不�
 				emit('step/start'); emit('step/end'); emit('turn/end', { reason: { kind: 'error', error } });
 			} } };
 		} };
-		return (await createDshSession({ service: (name) => name === 'agents' ? agents : undefined })({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], brief: '', system: '', timeoutMs: 5000, maxSteps: 40 })).ended;
+		return (await createDshSession({ service: (name) => name === 'agents' ? agents : undefined })({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], brief: '', system: '' })).ended;
 	};
 	// 有的网关只转一句话，不带状态码
 	for (const message of ['Internal server error', '502 Bad Gateway', 'Service Unavailable', 'upstream: Gateway Timeout', 'The engine is currently overloaded']) assert.equal(await ends({ code: 'PI_AI_ERROR', message }), 'down', message);
@@ -83,8 +79,8 @@ test('做到一半模型服务报 5xx：算服务中断，不算工程师做不�
 	assert.equal(await ends({ code: 'PI_AI_ERROR', message: 'tool call is malformed' }), 'error');
 });
 
-/** 开场后一直干活，直到被叫停；之后再来的消息交给 later 回复。 */
-function closing(later, limits = {}) {
+/** 开场后干 13 步，回复到了模型自己的上限；之后再来的消息交给 later 回复。 */
+function closing(later, { reason = 'max-tokens', ...more } = {}) {
 	const asked = [], denied = [], log = [];
 	const agents = { create: async ({ sessionId, setup }) => {
 		const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
@@ -94,19 +90,19 @@ function closing(later, limits = {}) {
 		const agent = { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() { stopped = true; }, whenIdle: () => done, followup(message) {
 			asked.push(message.content[0].text); stopped = false;
 			done = (async () => {
-				if (asked.length === 1) for (let n = 0; !stopped && n < (limits.working ?? 40); n += 1) step(`干活 ${n}`, n);
-				else await later(step, () => stopped);
+				if (asked.length === 1) { for (let n = 0; n < 13; n += 1) step(`干活 ${n}`, n); emit('turn/end', { reason: { kind: reason } }); return; }
+				await later(step, () => stopped);
 				emit('turn/end', { reason: { kind: stopped ? 'aborted' : 'completed' } });
 			})();
 		} };
 		return { agent, dispose: async () => {} };
 	} };
 	const session = createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) });
-	return session({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], guard: () => undefined, brief: '开场', system: '', timeoutMs: 5000, maxSteps: 40, maxContext: 60_000, handoff: '写交接笔记', ...limits }).then((result) => ({ result, asked, denied, log }));
+	return session({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], guard: () => undefined, brief: '开场', system: '', handoff: '写交接笔记', ...more }).then((result) => ({ result, asked, denied, log }));
 }
 const ls = { name: 'bash', arguments: { command: 'ls' } };
 
-test('会话到上限：在同一个会话里再问一次，不给工具，只要交接笔记，单独带回', async () => {
+test('回复到了模型自己的上限：在同一个会话里再问一次，不给工具，只要交接笔记，单独带回', async () => {
 	const { result, asked, denied, log } = await closing((step) => { step('', 13, ls); step('规则：围栏里的不算点名', 13); });
 	assert.deepEqual(asked, ['开场', '写交接笔记']); assert.match(denied[0], /不能再用工具/);
 	assert.deepEqual([result.ended, result.handoff, result.text, result.steps], ['steps', '规则：围栏里的不算点名', '干活 12', 13], '笔记不算干活的步数，也不顶替最后一句话');
@@ -117,6 +113,6 @@ test('交接笔记写不出来也不会拖住：最多 3 步就收场，诊断�
 	const { result, log } = await closing((step, stopped) => { for (let n = 0; n < 50 && !stopped(); n += 1) step('', 13, ls); });
 	assert.deepEqual([result.ended, result.handoff, result.steps], ['steps', undefined, 13]); assert.equal(result.output, 16 * 200);
 	assert.deepEqual(log.map((row) => [row.ev, row.role, row.issue]), [['core.handoff.missing', 'agent', 1]]);
-	assert.deepEqual((await closing(() => {}, { working: 3 })).asked, ['开场']);
+	assert.deepEqual((await closing(() => {}, { reason: 'completed' })).asked, ['开场']);
 	assert.deepEqual((await closing(() => {}, { handoff: undefined })).asked, ['开场']);
 });
