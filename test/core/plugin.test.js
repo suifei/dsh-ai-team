@@ -15,7 +15,7 @@ function fakeHost(brains, sessions = []) {
 		get: () => undefined, list: () => sessions.filter((row) => !row.disposed),
 		async create({ sessionId, setup, meta, agentOptions, signal }) {
 			const row = { sessionId, meta, agentOptions, tools: new Map(), guards: [], events: [], system: '', disposed: false }; sessions.push(row);
-			const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data }); };
+			const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: Date.now() }); };
 			let stopped = null, done = Promise.resolve();
 			const scope = { on: (_name, listen) => { listeners.push(listen); return () => {}; }, systemPrompt: { section: (part) => { row.system = part.text; row.exclusive = part.complete; } },
 				tools: { register: (tool) => { row.tools.set(tool.name, tool); }, restrict: (filter) => { row.allow = filter.allow; }, guard: (check) => { row.guards.push(check); }, getRegistration: (name) => ['bash', 'read', 'write', 'edit', 'glob', 'grep'].includes(name) ? {} : undefined } };
@@ -23,7 +23,7 @@ function fakeHost(brains, sessions = []) {
 				done = (async () => {
 					const role = /工程师，一次/.test(row.system) ? 'agent' : /团队里的 QA/.test(row.system) ? 'qa' : 'pmo', brief = message.content[0].text; let concluded = false;
 					row.role = role; row.brief = brief;
-					const turn = (content) => { emit('step/start'); emit('assistant/message', { message: { content }, usage: { inputTokens: 500, outputTokens: 20 } }); emit('step/end'); };
+					const turn = (content) => { emit('step/start'); emit('assistant/message', { message: { content }, usage: { inputTokens: 100, cacheReadTokens: 400, outputTokens: 20 } }); emit('step/end'); };
 					const s = { brief, cwd: meta.cwd, put: (files) => put(meta.cwd, files), async call(name, args = {}) { turn([]); if (stopped || signal?.aborted) throw new Error('stop'); const text = await row.tools.get(name).execute(args, { concludeTurn: () => { concluded = true; } }); if (concluded) throw new Error('stop'); return text; } };
 					let text = '';
 					try { text = await brains[role](s) ?? ''; } catch (error) { if (error.message !== 'stop') row.error = error; }
