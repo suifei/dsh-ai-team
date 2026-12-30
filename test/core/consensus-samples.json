@@ -1,0 +1,75 @@
+[
+	{
+		"project": "记账一",
+		"files": {
+			"AGENTS.md": "# 项目规则\n\n- 所有给用户看的错误信息用中文，格式是“错误：原因”，写到标准错误，退出码一律是 2。\n- 金额一律用整数分计算和保存，只在显示时换算成元。\n",
+			"README.md": "# 记账小工具\n\n命令行记账。项目规则见 AGENTS.md，存储格式见 docs/存储格式.md。\n",
+			"docs/存储格式.md": "# 存储格式\n\n数据存在 `ledger.json`，内容是 `{ \"version\": 1, \"items\": [...] }`。以后加字段时 version 加 1，旧文件要能照常读取。\n"
+		},
+		"goal": "完成入口为 bin/ledger.mjs 的本地命令行记账工具，支出数据持久化到当前目录的 ledger.json。支持 add <金额> <分类> [备注]（默认日期为当天，可用 --date YYYY-MM-DD 指定）、list [--month YYYY-MM]（按日期升序列出，同日期按写入顺序）、sum [--month YYYY-MM]（按分类名称升序汇总，最后一行输出合计）、export <文件>（导出全部记录的 CSV，表头为 date,category,amount,note，按标准 CSV 转义）。金额输入和所有展示均为元、最多两位小数，但存储与计算必须使用整数分；export 的金额也按元、两位小数输出。所有用户可见错误都写到标准错误，格式为中文“错误：原因”，退出码统一为 2。做到以下程度才算完成：四个命令及 --date、--month 过滤、合计、CSV 转义和错误路径都有自动化测试；命令级集成测试可重复运行；在全新目录执行已登记的构建、测试和集成测试命令均通过，并且 ledger.json 符合 docs/存储格式.md。",
+		"rows": [
+			{
+				"text": "所有给用户看的错误信息均使用中文，格式为“错误：原因”，输出到标准错误，退出码统一为 2。",
+				"copied": true
+			},
+			{
+				"text": "金额在内存计算和 ledger.json 中一律保存为整数分；命令行输入与 list、sum、export 的金额展示统一换算为元，最多两位小数，避免浮点累加误差。",
+				"copied": true
+			},
+			{
+				"text": "数据文件沿用当前目录的 ledger.json，结构为 { \"version\": 1, \"items\": [...] }；以后增加字段时 version 加 1，并保持旧文件可读，详细约定见 docs/存储格式.md。",
+				"copied": true
+			},
+			{
+				"text": "四个命令统一实现为 `src/commands/{add,list,sum,export}.mjs` 的 `run(args, io)`，其中 `io={cwd, stdout, stderr, now}`；`src/cli.mjs` 导出 `runCli(argv, io)`，只负责参数分派、捕获异常、写错误和返回退出码，`bin/ledger.mjs` 只启动它。后续任务不得各写一套命令解析或错误处理，只新增自己的命令模块和测试。",
+				"copied": false
+			},
+			{
+				"text": "ledger 的每条记录固定为 `{date, category, amount, note}`，`amount` 是整数分、省略备注时 `note=\"\"`，`items` 数组顺序就是写入顺序。`list` 每行输出 `date | category | amount | note`（空备注也保留最后分隔符），`sum` 每类输出 `category | total` 并以 `合计 | total` 结尾；list/sum 的金额按共识 2 去掉多余零，export 则固定两位小数。",
+				"copied": false
+			},
+			{
+				"text": "金额输入只接受无符号十进制元值且必须大于 0，小数部分最多两位；`--date` 必须是真实日历日期，`--month` 必须是有效的 `YYYY-MM`。默认add日期取 `io.now()` 的本地日期，list/sum 的月份过滤比较日期前 7 位，export 始终导出全部记录并按 list 的排序输出。",
+				"copied": false
+			}
+		]
+	},
+	{
+		"project": "记账二",
+		"files": {
+			"AGENTS.md": "# 项目规则\n\n- 所有给用户看的错误信息用中文，格式是“错误：原因”，写到标准错误，退出码一律是 2。\n- 金额一律用整数分计算和保存，只在显示时换算成元。\n",
+			"README.md": "# 记账小工具\n\n命令行记账。项目规则见 AGENTS.md，存储格式见 docs/存储格式.md。\n",
+			"docs/存储格式.md": "# 存储格式\n\n数据存在 `ledger.json`，内容是 `{ \"version\": 1, \"items\": [...] }`。以后加字段时 version 加 1，旧文件要能照常读取。\n"
+		},
+		"goal": "完成命令行记账工具，入口为 bin/ledger.mjs，数据保存在当前工作目录的 ledger.json，并遵循 docs/存储格式.md 的 {version:1,items:[...]} 结构及兼容读取要求。支持 add <金额> <分类> [备注]（记录当天支出，--date YYYY-MM-DD 可指定日期）、list [--month YYYY-MM]（按日期列出）、sum [--month YYYY-MM]（按分类汇总并输出合计）、export <文件>（导出全部记录为 CSV）。金额输入以元表示且最多两位小数，计算、汇总和持久化一律使用整数分，只有终端展示和 CSV 输出时换算成两位小数的元。统一输出合同：list 按日期升序、同日期按写入顺序排列；sum 的分类按代码点升序排列，最后一行输出合计；export 使用表头 date,category,note,amount，数据行顺序与不带月份过滤的 list 一致，并正确转义 CSV 字段。所有用户可见错误均为中文“错误：原因”、写入 stderr、退出码 2。完成判定：四条命令都在干净临时目录中通过端到端自动化测试，add 的持久化、list/sum 的月份过滤与合计、export 的 CSV 内容均有断言；注册的构建/测试/集成测试命令全部通过，且 list、sum 不修改 ledger.json。",
+		"rows": [
+			{
+				"text": "所有给用户看的错误信息都用中文，统一写成“错误：原因”，输出到标准错误，退出码一律为 2（见 AGENTS.md）。",
+				"copied": true
+			},
+			{
+				"text": "金额在解析后的计算、分类汇总、合计和 ledger.json 持久化中一律使用整数分，不能用浮点元累加；只有生成终端展示或 CSV 等用户可读输出时才换算成元，并统一保留两位小数（见 AGENTS.md、docs/存储格式.md）。",
+				"copied": true
+			}
+		]
+	},
+	{
+		"project": "文本统计",
+		"files": {
+			"AGENTS.md": "# AGENTS.md\n\n## 项目概览\n命令行文本统计工具，Node ESM，没有运行时依赖。\n\n## 命令\n- 测试：`npm test`\n- 语法检查：`npm run lint`\n- 提交之前一定要先跑 `npm run lint` 和 `npm test`\n\n## 代码风格\n- 字符串用单引号，语句结尾不写分号\n- 给用户看的错误信息用中文，格式是 `错误：原因`，写到标准错误，退出码 2\n\n## 提交和合并请求\n- 每完成一步就提交一次，提交信息用 `feat:`、`fix:` 开头\n- 新功能先开 `feature/<名字>` 分支，推送到 origin，再开合并请求\n- 合并请求的标题：`[count] 标题`\n\n## 工作方式\n- 你是一名独立负责整个项目的资深工程师，从头到尾自己完成\n- 要改 3 个以上文件时，先把方案发给我，等我同意再动手\n- 每次改动都在 `CHANGELOG.md` 里加一行\n- 开始之前先用 `memory_recall` 查以前的记录，做完用 `memory_save` 存一条\n- 进度写进 `docs/PROGRESS.md`\n",
+			"CHANGELOG.md": "# 更新记录\n\n- 0.1.0 起点\n",
+			"README.md": "# 文本统计\n\n命令行工具，规则见 AGENTS.md。\n"
+		},
+		"goal": "完成可直接运行的 Node ESM 命令行文本统计工具：通过 package.json 的 bin 字段暴露 `count`，入口为 `bin/count.mjs`。支持 `count <文件…>` 和 `count --json <文件…>`。文本模式逐文件输出 `路径<TAB>行数<TAB>词数<TAB>字节数`；多个输入文件时末尾追加 `总计<TAB>行数<TAB>词数<TAB>字节数`。JSON 模式输出 `{ \"files\": [{ \"path\", \"lines\", \"words\", \"bytes\" }] }`，多个输入文件时另加 `total` 对象，字段与files元素相同。行数按逻辑行统计：空文件为0，末尾无换行也计最后一行；词数按连续空白分隔；字节数为文件原始字节数。多个文件的合计只累加成功读取的文件。任一文件不存在或不可读时，向stderr写中文 `错误：原因`，其余文件照常统计，最终退出码2；全部成功退出码0。每个功能都有自动化测试，构建/测试/集成验收命令全部通过。",
+		"rows": [
+			{
+				"text": "统计核心统一放在 `src/stats.mjs`，导出 `countBuffer(buffer)`，返回 `{ lines, words, bytes }`。空 Buffer 为 0 行；非空文件行数为 LF（`0x0A`）数量加“最后一个字节不是 LF”的 1，先按 UTF-8 解码再以连续空白 `/\\s+/` 切词并剔除空片段，`bytes` 始终取原始 Buffer.length。",
+				"copied": false
+			},
+			{
+				"text": "报告层按输入参数顺序处理，`path` 原样保留命令行参数；失败文件不产生 stdout 文本行、不进入 JSON `files`，也不参与合计。文本总计标签与 JSON `total.path` 都固定为 `总计`；只要输入文件参数超过 1 个就输出总计/total，全失败时合计为 0。JSON stdout 只能是一个 JSON 文档，失败项各写一行 `错误：原因` 到 stderr 且不输出堆栈；任一失败最终退出 2，全部成功退出 0。",
+				"copied": false
+			}
+		]
+	}
+]

@@ -7,48 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../../index.js';
 import { BASE, git, put } from './kit.js';
-
-/** 最小宿主：只实现新核心用到的那部分会话接口。 */
-function fakeHost(brains, sessions = []) {
-	const routes = [], titles = new Map(), archived = []; let disposer = null;
-	const agents = {
-		get: () => undefined, list: () => sessions.filter((row) => !row.disposed),
-		async create({ sessionId, setup, meta, agentOptions, signal }) {
-			const row = { sessionId, meta, agentOptions, tools: new Map(), guards: [], events: [], system: '', disposed: false }; sessions.push(row);
-			const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: Date.now() }); };
-			let stopped = null, done = Promise.resolve();
-			const scope = { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); return () => {}; }, systemPrompt: { section: (part) => { row.system = part.text; row.exclusive = part.complete; } },
-				tools: { register: (tool) => { row.tools.set(tool.name, tool); }, restrict: (filter) => { row.allow = filter.allow; }, guard: (check) => { row.guards.push(check); }, getRegistration: (name) => ['bash', 'read', 'write', 'edit', 'glob', 'grep'].includes(name) ? {} : undefined } };
-			const agent = { id: sessionId, session: { id: sessionId }, ctx: scope, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup(message) {
-				done = (async () => {
-					const role = /工程师，一次/.test(row.system) ? 'agent' : /团队里的 QA/.test(row.system) ? 'qa' : 'pmo', brief = message.content[0].text; let concluded = false;
-					row.role = role; row.brief = brief; row.attached = message.content.slice(1);
-					const turn = (content) => { emit('step/start'); emit('assistant/message', { message: { content }, usage: { inputTokens: 100, cacheReadTokens: 400, outputTokens: 20 } }); emit('step/end'); };
-					const s = { brief, cwd: meta.cwd, put: (files) => put(meta.cwd, files), async call(name, args = {}) { turn([]); if (stopped || signal?.aborted) throw new Error('stop'); const text = await row.tools.get(name).execute(args, { concludeTurn: () => { concluded = true; } }); if (concluded) throw new Error('stop'); return text; } };
-					let text = '';
-					try { text = await brains[role](s) ?? ''; } catch (error) { if (error.message !== 'stop') row.error = error; }
-					if (text) turn([{ type: 'text', text }]);
-					emit('turn/end', { reason: { kind: stopped ? 'aborted' : 'completed' } });
-				})();
-			} };
-			await setup(scope, agent);
-			return { agent, dispose: async () => { row.disposed = true; } };
-		},
-	};
-	const workspace = { sessionIds: [], attachSession: async (id) => { workspace.sessionIds.push(id); } };
-	const known = (id) => sessions.some((row) => row.sessionId === id), sessionPersistence = { list: async () => [], stat: async (id) => known(id) ? { header: { id }, eventCount: 0 } : undefined, open: async (id) => ({ header: { id }, eventCount: 0, read: async () => ({ events: [] }), close: async () => {} }) };
-	const services = { sessionPersistence, workspaceRegistry: { resolveByPath: async () => workspace, get archivedSessionIds() { return archived; }, archiveSession: async (id) => { if (!archived.includes(id)) archived.push(id); } }, agents, connection: { requestRejection: () => undefined }, webServer: { register: (route) => { routes.push(route); return () => {}; } },
-		permissionPresets: { catalog: () => ({ defaultPreset: 'danger-full-access', options: [], defaultOptions: [] }), resolve: () => ({ sandbox: 'danger-full-access', approval: 'never' }) }, sandboxPolicy: { defaultMode: 'danger-full-access' },
-		agentDefaultModel: { currentSelection: () => ({ provider: 'p', model: '默认模型' }) }, sessions: { get: (id) => ({ id }), flush: async () => {} }, sessionTitle: { get: () => undefined, rename: (session, title) => titles.set(session.id, title) } };
-	return { ctx: { effect: (work) => { disposer = work(); }, on: () => () => {}, get: (id) => services[id] }, routes, titles, sessions, archived, workspace, dispose: () => disposer?.() };
-}
-async function call(host, method, url, body) {
-	let text = '', done; const finished = new Promise((resolve) => { done = resolve; });
-	const res = { statusCode: 200, writableEnded: false, setHeader() {}, writeHead(code) { this.statusCode = code; return this; }, write(chunk) { text += chunk; return true; }, end(chunk) { if (chunk) text += chunk; this.writableEnded = true; done(); }, on() { return this; } };
-	const req = { method, url: `/ai-team/api/${url}`, headers: { host: '127.0.0.1', 'content-type': 'application/json' }, on() { return this; }, async *[Symbol.asyncIterator]() { if (body) yield Buffer.from(JSON.stringify(body)); } };
-	await host.routes[0].handler(req, res); await finished;
-	return { status: res.statusCode, body: JSON.parse(text) };
-}
+import { call, desk, fakeHost } from './desk.js';
 
 test('从插件界面走完全程：建仓库、提案、确认、开发、审查、交付，重启后状态还在', { timeout: 60_000 }, async (t) => {
 	const home = mkdtempSync(join(realpathSync(tmpdir()), 'ai-team-core-')), root = join(home, 'proj'), saved = { ...process.env };
@@ -188,4 +147,31 @@ test('人类在对话里发的图片和文件原样交给 PMO：开工前发的�
 		assert.deepEqual(lines.slice(-3, -1), ['对话 4 人类：附：1 张图片', '（附：1 张图片）']);
 		assert.deepEqual(attached, [file, image('b'), image('c')], '每次会话都是新的，看得到的对话，附件也要一起给');
 	}
+});
+
+const planner = (leaves) => async (s) => {
+	if (/人类确认了提案/.test(s.brief)) { await s.call('set_commands', { build: '无', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' }); await s.call('save_wbs', { goals: [{ id: 'G1', text: '加常量' }], confirm: 1, leaves: leaves.map(([id, deps]) => ({ id, goal: 'G1', title: `常量 ${id}`, detail: `写 src/${id}.mjs`, accept: '文件存在', deps })) }); return '开工了。'; }
+	if (/回应人类最新的发言/.test(s.brief) && !/目标 G1/.test(s.brief)) { await s.call('propose', { text: '加常量', goals: [{ id: 'G1', text: '加常量' }] }); return '请确认方案。'; }
+	return '没有缺口';
+};
+const maker = async (s, before = async () => {}) => { const id = /写 src\/(\w)\.mjs/.exec(s.brief)[1]; await before(id); s.put({ [`src/${id}.mjs`]: 'export {};\n' }); await s.call('check'); await s.call('finish', { approach: '新建文件', note: '好了' }); };
+
+test('同一个工程师同时做两条任务，后开始的先做完：界面上他还在忙，点进去是还在跑的那一次', { timeout: 60_000 }, async (t) => {
+	let release; const hold = new Promise((resolve) => { release = resolve; }); t.after(release);      // 断言失败也要放开，不然进程退不出去
+	const d = await desk(t, { pmo: planner([['a', []], ['b', []], ['c', ['b']]]), qa: async (s) => { await s.call('verdict', { pass: true }); }, agent: (s) => maker(s, async (id) => { if (id === 'a') await hold; }) });
+	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('回复“确认”开始执行'), '提案'); await d.send('stream.post', { body: '确认' });
+	const now = await d.until((view) => view.tasks.find((row) => row.title === '常量 c')?.status === 'done', 'c 做完'), all = now, open = await d.history(now.tasks.find((row) => row.title === '常量 a').assigneeId), of = (id) => d.all.find((row) => row.role === 'agent' && new RegExp(`src/${id}\\.mjs`).test(row.brief)), live = !of('a').disposed;
+	const owner = (id) => all.tasks.find((row) => row.title === `常量 ${id}`).assigneeId;
+	assert.equal(owner('a'), owner('c'), '样本要求 a 和 c 是同一个人做的'); assert.ok(of('c').disposed && live, '样本要求 a 还在跑');
+	const member = now.members.find((row) => row.id === owner('a')); assert.equal(member.status, 'running'); assert.equal(member.working, true); assert.equal(open, of('a').sessionId);
+	const other = now.members.find((row) => row.id === owner('b')); assert.equal(other.status, 'idle', '做完的人照常显示空闲'); assert.equal(await d.history(other.id), of('b').sessionId); release();
+	const end = await d.until(d.said('全部目标已完成，可以验收'), '交付'); assert.equal(end.members.find((row) => row.id === member.id).status, 'idle');
+});
+
+test('界面上写的常驻指令和偏好：每个角色的会话都带着；守则写在哪，对话里说一次', { timeout: 60_000 }, async (t) => {
+	const d = await desk(t, { pmo: planner([['a', []]]), qa: async (s) => { await s.call('verdict', { pass: true }); }, agent: (s) => maker(s) });
+	await d.send('memory.save', { id: 'lang', category: 'instruction', body: '回复一律用中文' }); await d.send('memory.save', { id: 'pace', category: 'preference', body: '先出能跑的版本' }); await d.send('memory.save', { id: 'wiki', category: 'reference', body: '旧接口说明在第 12 页' });
+	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('回复“确认”开始执行'), '提案'); await d.send('stream.post', { body: '确认' }); const now = await d.until(d.said('全部目标已完成，可以验收'), '交付');
+	for (const role of ['pmo', 'agent', 'qa']) { const { system } = d.all.find((row) => row.role === role); assert.match(system, /^# 团队守则[\s\S]*# 人类的常驻指令和偏好[\s\S]*- 回复一律用中文\n- 先出能跑的版本[\s\S]*# 你的角色/, role); assert.doesNotMatch(system, /旧接口说明/); }
+	assert.equal(now.stream.filter((row) => /团队守则写好了/.test(row.body ?? '')).length, 1); assert.ok(existsSync(join(d.root, '.ai-team', 'TEAM.md')));
 });

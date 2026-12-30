@@ -243,3 +243,12 @@ test('技能、MCP、附件在本机的路径都查得到；宿主没有这些�
 	assert.equal(library.path({ type: 'image', attachment: { id: 'x' } }), '/a/x.png'); assert.equal(library.path({ type: 'file', attachment: { id: 'x' } }), undefined);
 	const none = createDshLibrary({ service: () => undefined, root: '/p' }); assert.deepEqual(await none.pages(), []); assert.equal(none.path({ type: 'file', attachment: {} }), undefined);
 });
+
+test('宿主把哪几种规则文件带进了会话，由它自己发的那条消息说了算；写得认不出就当没说', async () => {
+	const got = [], says = (source) => { const agents = { create: async ({ sessionId }) => {
+		const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
+		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup: () => { emit('user/message', { source, content: [] }); emit('turn/end', { reason: { kind: 'completed' } }); } } };
+	} }; return createDshSession({ service: (name) => name === 'agents' ? agents : undefined })({ role: 'agent', issue: 1, cwd: '/', model: { provider: 'p', model: 'm' }, baseTools: [], tools: [], brief: '', system: '', loaded: (names) => got.push(names) }); };
+	await says({ kind: 'agent-instructions', baselineIdentity: JSON.stringify({ instructionFileCandidates: ['AGENTS.md', '规矩.md', 3, ''] }) }); await says({ kind: 'agent-instructions', baselineIdentity: '不是 JSON' }); await says({ kind: 'agent-instructions' }); await says({ kind: 'runtime-context', baselineIdentity: '{}' });
+	assert.deepEqual(got, [['AGENTS.md', '规矩.md'], [], []]);
+});

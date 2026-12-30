@@ -415,7 +415,7 @@ test('24 补充任务要挂目标；补多少轮都行，只计数；其他目�
 	t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1, 90_000);
 	assert.equal(p.hub.one("select extra from goals where id='G1'").extra, 11); assert.equal(p.hub.one("select state from goals where id='G2'").state, 'closed');
-	assert.deepEqual([...new Set(p.notices().map((row) => row.kind))].filter((kind) => kind !== 'reply'), ['delivered'], '补充轮次不打扰人类');
+	assert.deepEqual([...new Set(p.notices().map((row) => row.kind))].filter((kind) => kind !== 'reply' && kind !== 'team'), ['delivered'], '补充轮次不打扰人类');      // team：第一次打开项目时说一次守则在哪
 });
 
 run('26 待审期间工程师下线：不影响审查；打回后没人返工就退回，换人接着改', { leaves: [leaf('a')], autostart: false }, async (p) => {

@@ -66,7 +66,7 @@ test('仓库文档、技能、MCP、人类发的附件、人类放在主目录�
 test('同一段内容在很多次会话里出现过，只列一次，其余写编号', async (t) => {
 	const p = await project({ autostart: false }); t.after(p.close); const { hub } = p, steps = [{ at: 1, kind: '结果', text: '税率按 2026 年的新表' }];
 	const runs = [1, 2, 3].map(() => { const id = hub.recordStart({ role: 'qa', member: 'Q', kind: 'review' }); hub.recordRef(id, `s${id}`); hub.recordEnd(id, { ms: 1, outcome: 'done' }); return id; });
-	const kit = { hub, repo: p.engine.kit.repo, library: { transcript: async () => steps, pages: async () => [], path: () => undefined } }, text = await readMemory(kit, { find: '税率' });
+	const kit = { ...p.engine.kit, library: { ...p.engine.kit.library, transcript: async () => steps } }, text = await readMemory(kit, { find: '税率' });
 	assert.equal(text.match(/税率按 2026/g).length, 1); assert.match(text, new RegExp(`- 会话 ${runs[2]}｜[\\s\\S]*内容和上面一样的：会话 ${runs[1]}、会话 ${runs[0]}`));
 	assert.doesNotMatch(await readMemory(kit, { find: '税率' }, runs[2]), new RegExp(`会话 ${runs[2]}`), '正在查的这次会话自己说过的不算');
 });
@@ -111,7 +111,7 @@ test('老项目的任务库打开就能用：以前的会话没有编号，照�
 	old.close();
 	const { readMemory } = await import('../../lib/core/memory.js'), hub = new Hub(file, DEFAULTS);
 	try {
-		const kit = { hub, repo: { save: () => 'x.md', docs: async () => [] }, library: { transcript: async () => { throw new Error('不该去读'); }, pages: async () => [], path: () => undefined } };
+		const kit = { hub, repo: { save: () => 'x.md', docs: async () => [] }, team: { text: '' }, ruleFiles: () => [], library: { transcript: async () => { throw new Error('不该去读'); }, pages: async () => [], path: () => undefined, standing: () => [] } };
 		assert.match(await readMemory(kit, {}), /会话 1.*白砚/); assert.match(await readMemory(kit, { id: '会话 1' }), /没有留下经过/);
 	} finally { hub.close(); }
 });

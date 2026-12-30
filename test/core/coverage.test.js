@@ -33,7 +33,7 @@ const INTERNAL = {
 	'谁在审、谁在线、用哪个模型': ['issues.reviewer', 'agents.name', 'runs.model'],
 	调度队列: ['events.type', 'events.state', 'kv.k', 'kv.v'],
 };
-const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'confirmed', 'asked', 'outage', 'main_tests', 'paused', 'integrate_tries', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'stale'], 每次会话的系统提示词里都有: ['commands'] };
+const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'confirmed', 'asked', 'outage', 'main_tests', 'paused', 'integrate_tries', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
 const STEPS = [{ at: 1, kind: `用 ${m('会话里调的工具')}`, text: m('工具参数') }, { at: 2, kind: '结果', text: m('工具结果') }, { at: 3, kind: '说', text: m('会话里说的话') }];
 
 const marks = (value) => JSON.stringify(value).match(/〔[^〕]+〕/g) ?? [];
