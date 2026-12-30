@@ -191,6 +191,19 @@ test('10 人类一直讨论、没有确认：系统不停，照常交付', async
 	assert.equal(p.hub.paused, null); assert.ok(p.notices('reply').length >= 2);
 });
 
+test('11c 审查时主分支已经合进别的任务：写明那些内容不在这份改动里是正常的，QA 不会当成被弄丢', async (t) => {
+	const p = await project({ agents: ['A', 'B'], leaves: [leaf('先', null, { title: '状态筛选' }), leaf('后', null, { title: '截止日期' })], agent: async (s) => {
+		s.put({ [`src/i${s.issue}.mjs`]: 'export {};\n' });
+		if (s.issue === p.id('后')) for (let n = 0; n < 400 && p.st('先') !== 'closed'; n += 1) await s.wait(20);
+		await s.call('finish', { approach: '写', note: '好了' });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('先') === 'closed' && p.st('后') === 'closed');
+	const [first, second] = sessions(p, 'qa');
+	assert.doesNotMatch(first.brief, /主分支后来合进的内容/);
+	assert.match(second.brief, /## 主分支后来合进的内容\n- issue 1: 状态筛选\n[\s\S]*没有这些内容是正常的[\s\S]*不要因此打回/);
+});
+
 test('11b 集成审查时还有任务没合并：开场消息写明它们不算缺口，PMO 不用再补一条重复的', async (t) => {
 	let release; const hold = new Promise((resolve) => { release = resolve; }), briefs = [];
 	const p = await project({ agents: ['A', 'B'], leaves: [leaf('先', null, { title: '优先级' }), leaf('后', null, { title: '截止日期' }), leaf('再后', null, { title: '状态筛选', deps: ['后'] })], pmo: async (s) => { s.step(); if (s.kind === 'integrate') briefs.push(s.brief); return '没有缺口'; }, agent: async (s) => {
