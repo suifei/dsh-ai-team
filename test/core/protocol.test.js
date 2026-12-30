@@ -640,3 +640,23 @@ test('47 卡住的任务问过人类，人类回答后 PMO 没有处理：接着
 	await p.until(() => p.notices('delivered').length === 1, 20_000);
 	assert.deepEqual(kinds.slice(0, 3), ['blocked', 'talk', 'stalled']);
 });
+
+test('48 人类回复“确认，选 A”不算确认：PMO 知道要请人类单独回复“确认”，不会一直让人类重复一句程序不认的话', async (t) => {
+	const p = await project({ goals: [], pmo: async (s) => {
+		if (/人类确认了提案/.test(s.brief)) return '开工了';
+		if (!p.hub.pendingProposal()) {
+			assert.match(await s.call('propose', { text: '方案 A（推荐）或方案 B', goals: [{ id: 'G1', text: '做 A' }] }), /单独回复“确认”才算数[\s\S]*不要请人类在同一句里再选方案/);
+			return '请回复“确认”，并同时选择 A 或 B';
+		}
+		assert.match(s.brief, /等人类确认的提案 #1[\s\S]*单独回复“确认”才会登记[\s\S]*不要重新提案/);
+		assert.match(await s.call('pause', { confirm: 1 }), /没有人类的确认记录[\s\S]*单独回复“确认”才会登记/);
+		return '请单独回复“确认”';
+	} });
+	t.after(p.close);
+	p.engine.say('做个工具');
+	await p.until(() => p.hub.pendingProposal() && p.engine.idle);
+	assert.match(p.notices('proposal')[0].text, /要选别的方案，直接说。同意这份提案，单独回复“确认”开始执行（提案 #1）。$/);
+	assert.equal(p.engine.say('确认，选 A'), 'heard');
+	await p.until(() => p.hub.unheard().length === 0 && p.engine.idle);
+	assert.equal(p.hub.pendingProposal().id, 1); assert.equal(p.engine.say('确认'), 'confirmed');
+});
