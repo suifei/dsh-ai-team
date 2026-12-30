@@ -1,7 +1,7 @@
 /** 会话适配层的计量和收场：宿主上报的 inputTokens 不含缓存命中，用量按模型实际处理的总量记。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDshLibrary, createDshSession } from '../../lib/core/dsh.js';
+import { createDshLibrary, createDshSession } from '../../lib/dsh/session.js';
 
 /** 最小宿主：按 usages 逐步回放，会话被叫停就不再继续。 */
 function hostOf(usages) {

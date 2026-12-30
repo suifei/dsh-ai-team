@@ -5,9 +5,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { approve, BASE, coder, leaf, project, put, repo } from './kit.js';
-import { readMemory } from '../../lib/core/memory.js';
-import { Hub } from '../../lib/core/hub.js';
-import { DEFAULTS } from '../../lib/core/config.js';
+import { readMemory } from '../lib/memory.js';
+import { Hub } from '../lib/hub.js';
+import { DEFAULTS } from '../lib/config.js';
 
 const GOAL = '交付时长工具。第一节 单位：支持 ms、s、m。第二节 错误信息：空串报“时长不能为空”。';
 
@@ -109,7 +109,7 @@ test('老项目的任务库打开就能用：以前的会话没有编号，照�
 	const root = repo(), file = join(root, 'old.db'), old = new DatabaseSync(file);
 	old.exec("create table runs(id integer primary key, issue integer, epoch integer not null default 0, role text not null, member text not null, model text, kind text not null, steps integer not null, input integer not null, output integer not null, ms integer not null, outcome text not null, at integer not null); insert into runs(role,member,kind,steps,input,output,ms,outcome,at) values('qa','白砚','review',5,10,10,1000,'done',1)");
 	old.close();
-	const { readMemory } = await import('../../lib/core/memory.js'), hub = new Hub(file, DEFAULTS);
+	const { readMemory } = await import('../lib/memory.js'), hub = new Hub(file, DEFAULTS);
 	try {
 		const kit = { hub, repo: { save: () => 'x.md', docs: async () => [] }, team: { text: '' }, ruleFiles: () => [], library: { transcript: async () => { throw new Error('不该去读'); }, pages: async () => [], path: () => undefined, standing: () => [] } };
 		assert.match(await readMemory(kit, {}), /会话 1.*白砚/); assert.match(await readMemory(kit, { id: '会话 1' }), /没有留下经过/);

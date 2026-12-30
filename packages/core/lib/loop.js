@@ -143,7 +143,7 @@ async function code(kit, agent, id, signal) {
 			{ name: 'restore_best', description: '放弃当前改动，回到最佳成果。', parameters: params({}), run: async () => { await repo.commit(dir, `issue ${id}: 退回前的内容`); await repo.reset(dir, best.sha); return `已回到最佳成果：${describe(best.score)}`; } },
 			{ name: 'diff', description: '看这条任务相对主分支的全部改动。', parameters: params({}), run: async () => {
 				await repo.changed(dir, from);
-				return await mineOnly() || '没有改动';             // 太长由 DSH 存成文件。这里先截一刀，中间那段就哪儿都找不到了
+				return await mineOnly() || '没有改动';             // 太长由宿主存成文件。这里先截一刀，中间那段就哪儿都找不到了
 			} },
 			{ name: 'main_log', description: '看主分支最近的提交。', parameters: params({}), run: () => repo.log() },
 			{ name: 'declare', description: '声明例外并写明理由，QA 会审查。what=path：要改范围外的文件，target 写文件或目录；what=tests：任务确实要求删测试，target 写哪些测试。', parameters: params({ what: { type: 'string', enum: ['path', 'tests'] }, target: text('文件、目录或测试'), reason: text('为什么必须这样') }), run: (args) => { hub.declare(agent.name, id, args); return '已记录'; } },

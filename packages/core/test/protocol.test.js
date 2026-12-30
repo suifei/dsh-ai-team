@@ -5,8 +5,8 @@ import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig } from '../../lib/core/config.js';
-import { detectMain, initRepo, inspect, previewInit } from '../../lib/core/repo.js';
+import { loadConfig } from '../lib/config.js';
+import { detectMain, initRepo, inspect, previewInit } from '../lib/repo.js';
 import { approve, BASE, coder, COMMANDS, Down, git, leaf, M, project, put, read, refused, repo } from './kit.js';
 
 const MIN = 60_000;
@@ -48,7 +48,7 @@ test('02 八个进程抢 120 条任务，没有一条被领两次', async (t) =>
 	const p = await project({ leaves: Array.from({ length: 120 }, (_, k) => leaf(`L${k}`)), autostart: false, agents: [] });
 	t.after(() => p.hub.close());
 	const names = Array.from({ length: 8 }, (_, k) => `A${k}`);
-	const code = `import { Hub } from ${JSON.stringify(new URL('../../lib/core/hub.js', import.meta.url).href)}; import { DEFAULTS } from ${JSON.stringify(new URL('../../lib/core/config.js', import.meta.url).href)};
+	const code = `import { Hub } from ${JSON.stringify(new URL('../lib/hub.js', import.meta.url).href)}; import { DEFAULTS } from ${JSON.stringify(new URL('../lib/config.js', import.meta.url).href)};
 		const hub = new Hub(process.argv[1], { ...DEFAULTS, quota: 40 }); const got = []; hub.myWork(process.argv[2]); await new Promise((r) => setTimeout(r, 300));
 		for (let k = 0; k < 60; k += 1) { got.push(...hub.claim(process.argv[2])); hub.myWork(process.argv[2]); } console.log(JSON.stringify(got));`;
 	const out = await Promise.all(names.map((name) => new Promise((resolve, reject) => {

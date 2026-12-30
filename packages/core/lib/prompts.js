@@ -1,5 +1,4 @@
 /** 三个角色的提示词。系统提示词只放不变的内容，每次的任务内容放在开场消息里。人和成员写的话给全，特别长的只放开头和结尾，全文存成文件并写明路径。 */
-import { describeAttachments } from '../domain/rich-message.js';
 import { CANCEL, ruleOf } from './hub.js';
 import { clip, describe } from './score.js';
 
@@ -98,7 +97,7 @@ const pad = (value) => String(value).padStart(2, '0');
 export const when = (at) => { const day = new Date(at); return `${pad(day.getMonth() + 1)}-${pad(day.getDate())} ${pad(day.getHours())}:${pad(day.getMinutes())}`; };
 /**
  * 人和成员写的话、交来审查的内容，看的人没有别的办法看到原文，所以给全。
- * 特别长的只放开头和结尾，全文用 save 存成文件，写明路径。DSH 对过长的工具结果也是这样处理的。
+ * 特别长的只放开头和结尾，全文用 save 存成文件，写明路径。宿主对过长的工具结果多半也是这样处理的。
  */
 export function whole(save, name, text, room = ROOM) {
 	const value = String(text ?? '').trim();
@@ -251,7 +250,9 @@ function unfinished(hub) {
 /** 人类看到的一句话。双方说的话有编号，记共识时要写明是哪一句；提案、提问、提醒由程序转达，没有编号。 */
 const SPEAKER = { question: 'PMO 提问', proposal: 'PMO 提案' };
 export const speaker = (row) => row.kind ? SPEAKER[row.kind] ?? '程序提醒' : row.id ? `对话 ${row.id} ${row.who}` : row.who;
-const chatLine = (row, save) => row.kind === 'proposal' ? `提案 ${row.id}（${PLAN[row.state]}）：${clip(row.text, 300)}` : `${speaker(row)}：${whole(save, `chat-${row.kind ?? ''}${row.id}`, row.text)}${row.files ? `\n（${describeAttachments(row.files)}）` : ''}`;
+/** 附件的一行说明：几张图片，哪几个文件。 */
+const attached = (files) => { const images = files.filter((block) => block.type === 'image').length, names = files.filter((block) => block.type === 'file').map((block) => block.attachment.name); return [images > 0 ? `${images} 张图片` : '', names.length > 0 ? `${names.length} 个文件（${names.join('、')}）` : ''].filter(Boolean).join('，'); };
+const chatLine = (row, save) => row.kind === 'proposal' ? `提案 ${row.id}（${PLAN[row.state]}）：${clip(row.text, 300)}` : `${speaker(row)}：${whole(save, `chat-${row.kind ?? ''}${row.id}`, row.text)}${row.files ? `\n（附：${attached(row.files)}）` : ''}`;
 
 export function pmoBrief({ kind, hub, chat, files, issues, integration, confirmed, rules = [], save }) {
 	const parts = [`# 当前进度\n${boardText(hub)}`], agreed = hub.consensus();

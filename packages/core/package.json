@@ -1,0 +1,32 @@
+{
+  "name": "@suifei/ai-team-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "多 Agent 协同核心：目标、任务、审查、合并和共享记忆。与宿主无关，任何能跑模型会话的软件都可以接",
+  "license": "MIT",
+  "author": "suifei",
+  "homepage": "https://github.com/suifei/dsh-ai-team/tree/main/packages/core",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suifei/dsh-ai-team.git",
+    "directory": "packages/core"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib/**/*.js"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "yaml": "~2.9.1"
+  },
+  "engines": {
+    "node": ">=22.19"
+  }
+}

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE, git, leaf, project, put, read, repo } from './kit.js';
-import { Repo } from '../../lib/core/repo.js';
+import { Repo } from '../lib/repo.js';
 
 const FILES = { 'src/a.mjs': 'export const a = 1;\n', 'src/core.mjs': 'export const LIMIT = 20;\n' };
 const lockOf = (root) => join(root, '.git', 'index.lock'), status = (root) => git(root, '--no-optional-locks', 'status', '--porcelain', '--branch', '-uall').split('\n').filter((row) => !row.startsWith('## ')).sort();      // 第一行放分支名，免得开头的空格被去掉

@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../../index.js';
-import { BASE, git, put } from './kit.js';
+import { BASE, git, put } from '../../packages/core/test/kit.js';
 
 /** 最小宿主：只实现新核心用到的那部分会话接口。 */
 export function fakeHost(brains, sessions = []) {

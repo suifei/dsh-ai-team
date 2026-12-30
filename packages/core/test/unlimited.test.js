@@ -1,7 +1,7 @@
 /** 程序不替模型喊停：不按步数、次数、用量、时间打断还在做的任务。只有会话本身出问题才歇一会儿再试，连续 3 次交给 PMO。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadConfig } from '../../lib/core/config.js';
+import { loadConfig } from '../lib/config.js';
 import { approve, BASE, git, leaf, M, project, repo } from './kit.js';
 
 const sessions = (p, role = 'agent') => p.trace.filter((row) => row.role === role);

@@ -28,6 +28,9 @@
     "access": "public"
   },
   "icon": "./icon.svg",
+  "imports": {
+    "#core": "./packages/core/index.js"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -54,6 +57,9 @@
     "media/feedback/*.jpg",
     "locale/*.json",
     "lib/**/*.js",
+    "packages/core/package.json",
+    "packages/core/index.js",
+    "packages/core/lib/**/*.js",
     "lib/vendor/skillopt/scripts/*.py",
     "lib/vendor/skillopt/skillopt_sleep/**/*.py",
     "lib/vendor/skillopt/skillopt_sleep/**/*.mjs",

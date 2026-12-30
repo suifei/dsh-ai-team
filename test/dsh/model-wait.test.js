@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { MODEL_WAIT, waitForModel } from '../../lib/core/model-wait.js';
+import { MODEL_WAIT, waitForModel } from '../../lib/dsh/model-wait.js';
 
 const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

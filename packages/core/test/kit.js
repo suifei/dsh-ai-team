@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { Engine } from '../../lib/core/engine.js';
-import { DEFAULTS } from '../../lib/core/config.js';
+import { Engine } from '../lib/engine.js';
+import { DEFAULTS } from '../lib/config.js';
 
 // 在 git 钩子里跑测试时，这些变量会让下面的 git init 写到外层仓库上
 for (const name of Object.keys(process.env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|OBJECT_DIRECTORY)$/.test(name)) delete process.env[name];

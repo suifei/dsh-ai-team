@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { approve, coder, leaf, project } from './kit.js';
 
 const m = (name) => `〔${name}〕`;
@@ -37,6 +38,7 @@ const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag',
 const STEPS = [{ at: 1, kind: `用 ${m('会话里调的工具')}`, text: m('工具参数') }, { at: 2, kind: '结果', text: m('工具结果') }, { at: 3, kind: '说', text: m('会话里说的话') }];
 
 const marks = (value) => JSON.stringify(value).match(/〔[^〕]+〕/g) ?? [];
+const LIB = fileURLToPath(new URL('../lib', import.meta.url));
 const pack = (value) => value !== null && typeof value === 'object' ? JSON.stringify(value) : value;
 
 test('任务库里的每一列、每一个键，要么有样例，要么写明为什么不用查', async (t) => {
@@ -45,7 +47,7 @@ test('任务库里的每一列、每一个键，要么有样例，要么写明�
 	for (const { name } of db.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%'").all())
 		for (const { name: column, type } of db.prepare(`pragma table_info(${name})`).all()) if (/text/i.test(type) && marks(ROWS[name]?.[column] ?? '').length === 0 && !skip.includes(`${name}.${column}`)) missing.push(`${name}.${column}`);
 	db.close();
-	const used = new Set(readdirSync('lib/core').flatMap((file) => [...readFileSync(join('lib/core', file), 'utf8').matchAll(/(?:hub|this)\.(?:set|get)\('([a-z_]+)'/g)].map((row) => row[1])));
+	const used = new Set(readdirSync(LIB).flatMap((file) => [...readFileSync(join(LIB, file), 'utf8').matchAll(/(?:hub|this)\.(?:set|get)\('([a-z_]+)'/g)].map((row) => row[1])));
 	for (const key of used) if (!(key in KEYS) && !Object.values(INTERNAL_KEYS).flat().includes(key)) missing.push(`键 ${key}`);
 	assert.deepEqual(missing, [], '这些内容还没决定给不给成员查');
 });

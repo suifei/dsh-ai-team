@@ -6,7 +6,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../../index.js';
-import { BASE, git, put } from './kit.js';
+import { BASE, git, put } from '../../packages/core/test/kit.js';
 import { call, desk, fakeHost } from './desk.js';
 
 test('从插件界面走完全程：建仓库、提案、确认、开发、审查、交付，重启后状态还在', { timeout: 60_000 }, async (t) => {

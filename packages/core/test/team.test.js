@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { approve, BASE, coder, git, leaf, project, put, read, refused, repo } from './kit.js';
-import { STANDARD, Team } from '../../lib/core/team.js';
+import { STANDARD, Team } from '../lib/team.js';
 
 const RULES = '# 项目规则\n\n- 所有给用户看的错误信息用中文，格式是“错误：原因”，写到标准错误，退出码一律是 2。\n- 金额一律用整数分计算和保存，只在显示时换算成元。\n- 每完成一步就提交并推送到 origin。\n';
 const FILES = { ...BASE, 'AGENTS.md': RULES, 'docs/格式.md': '# 存储格式\n\n数据存在 ledger.json，内容是 version 和 items 两个字段。以后加字段时 version 加 1，旧文件要能照常读取。\n' };
