@@ -772,7 +772,7 @@ test('53 每个工具的必填项都在同一处检查，缺了就退回，不�
 test('54 对话太长被宿主换成摘要以后，任务原文还找得回来：每个会话都能重新看，不用凭摘要推断要求', async (t) => {
 	const seen = new Map(), again = async (s) => {
 		// 宿主压缩时只留系统提示词和工具，开场消息会被换成一份摘要
-		assert.match(s.system, /用 read_task 重新看/, `${s.role} 不知道去哪找原文`);
+		assert.match(s.system, /用 read_task 重新看原文.*开场消息还在时不用调用/, `${s.role} 不知道去哪找原文，或者一开场就重复读一遍`);
 		seen.set(`${s.role} ${s.kind}`, [await s.call('read_task'), s.brief]);
 	};
 	const p = await project({ goals: [], pmo: async (s) => {
