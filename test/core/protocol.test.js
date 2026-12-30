@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/core/config.js';
@@ -277,7 +277,8 @@ test('16 识别主分支和启动检查：拿不准就交给人类，不硬猜',
 	assert.equal(await detectMain(two), 'develop');
 	const plain = mkdtempSync(join(tmpdir(), 'ai-team-core-')); put(plain, { '密钥.env': 'x', 'a.js': '1', '.ai-team/hub.db': 'x' });
 	assert.equal((await inspect(plain)).code, 'NO_REPO');
-	assert.deepEqual((await previewInit(plain)).sort(), ['a.js', '密钥.env']);
+	chmodSync(plain, 0o555);                                             // 人类还没同意，预览不能往项目目录里写任何东西
+	try { assert.deepEqual((await previewInit(plain)).sort(), ['a.js', '密钥.env']); } finally { chmodSync(plain, 0o755); }
 	assert.equal(existsSync(join(plain, '.git')), false, '只是预览，还没有创建');
 	const home = process.env.HOME; process.env.GIT_CONFIG_GLOBAL = join(plain, 'gitconfig'); put(plain, { gitconfig: '[user]\nname = 李四\nemail = li@example.com\n' });
 	try { await initRepo(plain); } finally { delete process.env.GIT_CONFIG_GLOBAL; process.env.HOME = home; }
