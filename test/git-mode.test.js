@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GitModeController } from '../lib/host/git-mode.js';
+import { createProgressTracker } from '../lib/host/delivery-progress.js';
+import { TeamService } from '../lib/host/service.js';
+import { openLedger } from '../lib/ledger/writer.js';
 
 function fixture(t) {
 	const root = mkdtempSync(join(tmpdir(), 'aiteam-git-mode-ws-'));
@@ -41,6 +44,12 @@ test('clean repository with no shared work switches to Git and reserves a worktr
 	assert.equal(result.task.assigneeId, 'a1');
 	assert.equal(git(root, 'status', '--porcelain').trim(), before);
 	assert.equal(service.state.tasks.t1.gitAttempt.branch.startsWith('dsh-ai-team/prj_x/task-1-'), true);
+	service.state.members = { a1:{ id:'a1', sessionId:'current' } };
+	result.attempt.sessionId = 'old';
+	assert.equal(controller.deliveryRoot('t1', 'a1', 'current'), undefined);
+	result.attempt.sessionId = 'current';
+	result.attempt.worktree = root;
+	assert.equal(controller.deliveryRoot('t1', 'a1', 'current'), undefined, 'the shared repository cannot stand in for the allocated checkout');
 });
 
 test('no Git leaves execution in shared mode; dirty/active shared work is reported instead of half-enabling', async t => {
@@ -90,4 +99,76 @@ test('review uses a detached checkout of the submitted commit, isolated from lat
 	assert.throws(() => git(review.path, 'symbolic-ref', '-q', 'HEAD'), 'review is detached, not on a moving branch');
 	writeFileSync(join(attempt.worktree, 'a.txt'), 'changed after submission\n');
 	assert.equal(readFileSync(join(review.path, 'a.txt'), 'utf8').replace(/\r\n/g, '\n'), 'submitted\n');
+});
+
+test('direct delivery recognizes only the bound author worktree and its assigned independent review checkout', async t => {
+	const { root, dataDir, git } = fixture(t);
+	writeFileSync(join(root, 'a.js'), 'module.exports = 1;\n');
+	writeFileSync(join(root, 'a.test.js'), "require('node:assert/strict').equal(require('./a.js'), 2);\n");
+	git(root, 'add', '.');
+	git(root, 'commit', '-qm', 'test fixture');
+	const projectId = 'prj_direct_git';
+	const ledger = openLedger({ dir:dataDir, projectId, fsync:false });
+	t.after(() => ledger.close());
+	const service = new TeamService({ ledger, autoDecompose:true });
+	const controller = new GitModeController({ projectId, dataDir, workspacePath:root, service });
+	const send = (type, payload, memberId = 'h') => service.dispatch({
+		type, payload, projectId, actor:{ kind:memberId === 'h' ? 'human' : 'agent', memberId },
+		...(memberId === 'h' ? {} : { sessionId:'s-' + memberId }),
+	});
+	for (const [id, role] of [['h','用户'], ['lead','主理人'], ['dev','编程'], ['qa','验收']]) {
+		await send('member.add', { id, role, name:id, kind:id === 'h' ? 'human' : 'agent' });
+	}
+	await send('project.create', { name:'Git', workspacePath:root, ownerId:'lead' });
+	await send('project.git.update', { autoReview:true });
+	const item = '保持接口';
+	const { task } = await send('task.create', {
+		title:'修复 a.js 的边界错误，补测试', resultDefinition:'运行 node --test', qaRequired:true, qaChecklist:[item],
+	});
+	assert.equal(task.codeDelivery, true);
+	const taskId = task.id;
+	const current = () => service.state.tasks[taskId];
+	const boundRoot = member => controller.deliveryRoot(taskId, member, 's-' + member);
+	const record = (memberId, cwd, text) => {
+		const tracker = createProgressTracker();
+		const scope = { task:current(), book:service.delivery, memberId, root:boundRoot(memberId) };
+		const session = 's-' + memberId;
+		let seq = 0;
+		const emit = (type, data) => tracker.observe(session, { type, data, seq:++seq }, scope);
+		emit('turn/start', { turn:1 });
+		emit('tool/call', { name:'pwsh', callId:'c', arguments:{ command:'node --test' } });
+		emit('job/settled', { owner:session, toolCall:{ callId:'c' }, kind:'pwsh', detail:'exit code: 0' });
+		emit('tool/result', { meta:{ cwd }, message:{ toolCallId:'c', content:[{ type:'text', text }] } });
+	};
+	const env = { ...process.env };
+	delete env.NODE_TEST_CONTEXT; // Run the fixture's tests in a separate test runner.
+	const testOutput = cwd => execFileSync(process.execPath, ['--test'], { cwd, encoding:'utf8', env });
+	const { attempt } = await controller.prepareAttempt(taskId, 'dev');
+	assert.equal(boundRoot('dev'), undefined);
+	await send('member.bind', { memberId:'dev', sessionId:'s-dev' });
+	await send('task.claim', { taskId, expectedRevision:current().revision }, 'dev');
+	assert.equal(boundRoot('dev'), realpathSync(attempt.worktree));
+	assert.equal(controller.deliveryRoot(taskId, 'dev', 'old-session'), undefined);
+	writeFileSync(join(attempt.worktree, 'a.js'), 'module.exports = 2;\n');
+	const authorRun = testOutput(attempt.worktree);
+	record('dev', root, authorRun);
+	assert.throws(() => service.delivery.requireTest(current(), 's-dev'), /独立执行/);
+	record('dev', attempt.worktree, authorRun);
+	await send('task.submit', { taskId, expectedRevision:current().revision, summary:'完成', evidence:['测试通过'] }, 'dev');
+	assert.equal(current().reviewTargetId, 'qa');
+	assert.equal(boundRoot('dev'), undefined);
+	await send('member.bind', { memberId:'qa', sessionId:'s-qa' });
+	assert.equal(boundRoot('qa'), undefined);
+	const review = await controller.prepareReviewWorktree(taskId, 'qa');
+	assert.equal(boundRoot('qa'), realpathSync(review.path));
+	const accept = () => send('task.accept', { taskId, expectedRevision:current().revision, checks:[{ item, passed:true }] }, 'qa');
+	record('qa', attempt.worktree, authorRun);
+	record('qa', root, authorRun);
+	await assert.rejects(accept(), /独立执行/);
+	record('qa', review.path, testOutput(review.path));
+	await accept();
+	await service.waitForGitIntegration();
+	assert.equal(current().gitAttempt.state, 'integrated');
+	assert.equal(boundRoot('qa'), undefined);
+	assert.equal(readFileSync(join(root, 'a.js'), 'utf8').trim(), 'module.exports = 1;');
 });

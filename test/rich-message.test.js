@@ -60,6 +60,54 @@ test('an @ inserted by the DSH standard session composer (a dsh-session link) na
 	assert.equal(findMentions('@[陌生人](dsh-session:bm90LWpzb24) hi', members).length, 0);
 });
 
+test('mentions share escape and Markdown boundaries for names and session links', () => {
+	const members = [
+		{ id: 'hit', name: '玄策', kind: 'agent', sessionId: 'target' },
+		{ id: 'label', name: '显示名', kind: 'agent' },
+		{ id: 'before', name: '青岚', kind: 'agent' },
+		{ id: 'after', name: '墨渊', kind: 'agent' },
+	];
+	const ref = Buffer.from(JSON.stringify('target')).toString('base64url');
+	for (const mention of ['@玄策', `@[显示名](dsh-session:${ref})`]) {
+		const cases = [
+			[`请${mention}看一下 ${mention}`, ['hit']],
+			...Array.from({ length: 5 }, (_, n) => ['\\'.repeat(n) + mention, n % 2 ? [] : ['hit']]),
+			[`@青岚 \`\`x \`${mention}\`\` @墨渊`, ['before', 'after']],
+			[`\`未闭合 ${mention}`, ['hit']],
+			[`~~~\n${mention}\n~~~\n@墨渊`, ['after']],
+			[`> \`打开\n> ${mention}\n> 关闭\` @墨渊`, ['after']],
+			[`> \`打开\n${mention} 关闭\` @墨渊`, ['after']],
+			[`> \`打开\n\n${mention} 关闭\` @墨渊`, ['hit', 'after']],
+			[`@青岚\r\n  \`\`\`\`js\r\n\`\`\`\r\n${mention}\r\n   \`\`\`\`\`\r\n@墨渊`, ['before', 'after']],
+			[`~~~\n${mention}\n\n\`\`\`\n${mention}`, []],
+			[`@青岚 \`${mention}\n  ## ${mention}\` @墨渊`, ['before', 'hit', 'after']],
+			[`# @青岚 \`${mention}\n${mention}\` @墨渊`, ['before', 'hit', 'after']],
+			[`@青岚 \`open\n# \`${mention}\n## close\` ${mention} @墨渊`, ['before', 'hit', 'after']],
+		];
+		for (const [marker, indent] of [['- ', '\t'], [' 1. ', '\t'], ['  12. ', '  \t  ']]) {
+			cases.push([`@青岚\n${marker}步骤\n${indent}\`\`\`\n${indent}${mention}\n${indent}\`\`\`\n${indent}\`\`\`\n${indent}${mention}\n${indent}\`\`\`\n@墨渊`, ['before', 'after']]);
+		}
+		for (const shape of ['AA', 'AB', 'BA', 'ABA', 'BB']) {
+			const open = [...shape].map((kind) => kind === 'A' ? '> ' : '- ').join('');
+			const stay = [...shape].map((kind) => kind === 'A' ? '> ' : '  ').join('');
+			cases.push([`@青岚\n ${open}\`\`\`js\n ${stay}${mention}\n ${stay}\`\`\`\n\n@墨渊`, ['before', 'after']]);
+			cases.push([`${open}\`\`\`\n${stay}${mention}\n@墨渊`, ['after']]);
+		}
+		for (const [body, expected] of cases) assert.deepEqual(findMentions(body, members), expected, body);
+		assert.deepEqual(findMentions(`  @ 青岚、${mention} ，@墨渊 正文 @显示名`, members, { leadingOnly: true }), ['before', 'hit', 'after']);
+		assert.deepEqual(findMentions(`@青岚 \`${mention}\` @墨渊`, members, { leadingOnly: true }), ['before']);
+	}
+});
+
+test('addresses are ignored without losing adjacent mentions in international prose', () => {
+	const members = [{ id: 'agent', name: '玄策', kind: 'agent' }];
+	for (const local of ['dev.tag+ops', '用户', 'équipe', '"local @ part"', '"escaped\\\" local"']) {
+		const address = `${local}@玄策.公司`;
+		assert.deepEqual(findMentions(`<${address}>`, members), [], address);
+		assert.deepEqual(findMentions(`${address}，请@玄策看`, members), ['agent'], address);
+	}
+});
+
 test('stream.post shows a DSH session @ as "@name" and records the mention', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'ai-team-link-'));
 	const ledger = openLedger({ dir: join(root, 'ledger'), projectId: 'prj_link', fsync: false });
@@ -174,4 +222,116 @@ test('index.js wires uploads, reads, wake content and activation through the one
 	assert.match(index, /prompt: await wakeContent\(plan, member, \{ includeThread:/);
 	assert.match(index, /\.\.\.\(Array\.isArray\(plan\.attachments\) \? \{ attachments: plan\.attachments \} : \{\}\)/);
 	assert.match(index, /prompt: messageContent\(`\$\{memberIdentity\(\w+\)\}[\s\S]*?`, body\.payload\?\.attachments\),/);
+});
+
+test('ordered list continuation and exit keep code spans in their own Markdown block', () => {
+	const members = [
+		{ kind:'agent', id:'a', name:'甲' },
+		{ kind:'agent', id:'b', name:'乙', sessionId:'b' },
+		{ kind:'agent', id:'c', name:'丙' },
+	];
+	for (const mention of ['@乙', '@[甲](dsh-session:ImIi)']) {
+		for (const [open,stay] of [['> ','> '],['- ','  ']]) {
+			for (const marker of ['2.', '23)']) {
+				const prefix='@甲\n'+open+'`'+mention+'\n';
+				const rest=marker+' 继续`\n@丙';
+				assert.deepEqual(findMentions(prefix+stay+rest,members),['a','c']);
+				assert.deepEqual(findMentions(prefix+rest,members),['a','b','c']);
+				assert.deepEqual(findMentions(prefix+stay+'1. 新列表`\n@丙',members),['a','b','c']);
+			}
+		}
+	}
+});
+
+test('a quote inside code does not start an address that consumes the next real mention', () => {
+	const members = ['甲','乙','安','丙'].map(name=>({name,id:name,kind:'agent'}));
+	assert.deepEqual(findMentions('@甲 `例 "@乙`"@安.example @丙 `尾`',members),['甲','安','丙']);
+	assert.deepEqual(findMentions('@甲 "例 @乙"@安.example @丙',members),['甲','丙']);
+});
+
+test('a heading underline or a thematic break cannot close an inline span across blocks', () => {
+	const members = ['甲','乙','丙'].map(name=>({name,id:name,kind:'agent',sessionId:name==='乙'?'b':null}));
+	for (const mention of ['@乙','@[甲](dsh-session:ImIi)']) {
+		for (const divider of ['---','==','***','_ _ _','  - - -']) {
+			assert.deepEqual(findMentions('@甲 `'+mention+'\n'+divider+'\n继续` @丙',members),['甲','乙','丙']);
+		}
+		assert.deepEqual(findMentions('@甲 `'+mention+'\n**\n继续` @丙',members),['甲','丙']);
+	}
+});
+
+test('blank lines continue a fenced list item but do not extend a missing quote prefix', () => {
+	const members = ['甲','乙','丙'].map(name=>({name,id:name,kind:'agent',sessionId:name==='乙'?'b':null}));
+	for (const mention of ['@乙','@[甲](dsh-session:ImIi)']) {
+		assert.deepEqual(findMentions('@甲\n- ```\n  已有内容\n\n  '+mention+'\n  ```\n@丙',members),['甲','丙']);
+		assert.deepEqual(findMentions('@甲\n> - ```\n>\n>   '+mention+'\n>   ```\n@丙',members),['甲','丙']);
+		assert.deepEqual(findMentions('@甲\n> ```\n\n> '+mention+'\n@丙',members),['甲','乙','丙']);
+	}
+});
+
+test('quoted local parts stay private for valid address literals, never for broken brackets or links', () => {
+	const members = [{name:'松',id:1,kind:'agent'}, {name:'柳青',id:2,kind:'agent',sessionId:'b'}];
+	for (const host of ['10.0.0.1','192.0.2.1','IPv6:2001:db8::1','ipv6:::1']) {
+		assert.deepEqual(findMentions('"@松"@['+host+'] @柳青',members),[2]);
+		assert.deepEqual(findMentions('"@松"@['+host+'] @柳青 @松',members),[2,1]);
+	}
+	for (const host of ['256.0.0.1','192。0。2。1','::1','IPv6:10.0.0.1','IPv6:bad::ip','旧名']) {
+		assert.deepEqual(findMentions('"@松"@['+host+'] @柳青',members),[1,2]);
+	}
+	assert.deepEqual(findMentions('"@松"@[旧名](dsh-session:ImIi)',members),[1,2]);
+});
+
+test('alternate domain separators do not consume the next Chinese sentence', () => {
+	const members = ['ann','安'].map(name=>({name,id:name,kind:'agent'}));
+	for (const dot of ['。','．','｡']) {
+		assert.deepEqual(findMentions('δοκιμή@ann'+dot+'example，再请@安',members),['安']);
+		assert.deepEqual(findMentions('请确认“用户+夜班@安'+dot+'公司”，再找@ann',members),['ann']);
+		assert.deepEqual(findMentions('请@ann'+dot+'再请@安'+dot+'回复',members),['ann','安']);
+		assert.deepEqual(findMentions('已收到!@安'+dot+'请确认',members),['安']);
+		assert.deepEqual(findMentions('用户!@安'+dot+'公司',members),[]);
+		assert.deepEqual(findMentions('联系 用户@安'+dot+'网络，再请@ann',members),['ann']);
+	}
+});
+
+test('Chinese prose following a full stop preserves the first and next mentions', () => {
+	const members=['小雨','山河','甲','玄策','青岚'].map(name=>({name,id:name,kind:'agent'}));
+	assert.deepEqual(findMentions('请@小雨。再来@山河',members),['小雨','山河']);
+	assert.deepEqual(findMentions('甲方@甲。收到。继续',members),['甲']);
+	assert.deepEqual(findMentions('请@玄策。然后@青岚。',members),['玄策','青岚']);
+	assert.deepEqual(findMentions('用户+标签@玄策。公司。然后@青岚。',members),['青岚']);
+});
+
+test('a quote cannot span inline code and turn a bare mention into an email', () => {
+	const members=['晴','岚','岚舟','Mira'].map(name=>({name,id:name,kind:'agent'}));
+	assert.deepEqual(findMentions('@晴 `邮件 "@岚` "@Mira.example @岚舟',members),['晴','Mira','岚舟']);
+	assert.deepEqual(findMentions('@晴 "邮件 @岚"@Mira.example @岚舟',members),['晴','岚舟']);
+	members[0].sessionId='s';
+	for (const form of ['@晴','@[旧显示名](dsh-session:InMi)']) {
+		assert.deepEqual(findMentions('示例 ``"开始`'+form+'`结束``"@Mira.example，请@岚舟',members),['Mira','岚舟']);
+		assert.deepEqual(findMentions('请@岚舟 `"旧'+form+'`，再看`新`"@Mira.example @岚舟',members),['岚舟','Mira']);
+	}
+});
+
+test('an apparent mailbox crossing a code boundary cannot expose a name inside code', () => {
+	const members = ['甲', '乙', '丙', 'mail'].map(name => ({ name, id: name, kind: 'agent' }));
+	members[1].sessionId = 'b';
+	for (const mention of ['@乙', '@[旧名](dsh-session:ImIi)']) {
+		assert.deepEqual(findMentions('@甲 "`"@mail.example ' + mention + '` @丙', members), ['甲', '丙']);
+		assert.deepEqual(findMentions('@甲 "联系`人"@example.org ' + mention + ' `后记` @丙', members), ['甲', '丙']);
+		assert.deepEqual(findMentions('@甲 "联系`人"@example.org` ' + mention + ' @丙', members), ['甲', '乙', '丙']);
+		assert.deepEqual(findMentions('@甲 "完整`正文` ' + mention + '"@mail.example @丙', members), ['甲', '丙']);
+	}
+});
+
+test('only a valid opening fence interrupts lazy paragraph continuation', () => {
+	const members = ['甲', '乙', '丙'].map(name => ({ name, id: name, kind: 'agent' }));
+	members[1].sessionId = 'b';
+	for (const mention of ['@乙', '@[旧名](dsh-session:ImIi)']) {
+		const prefix = '@甲\n> `字\n';
+		assert.deepEqual(findMentions(prefix + '```例 ' + mention + '` @丙', members), ['甲', '丙']);
+		assert.deepEqual(findMentions(prefix + '```例` ' + mention + ' @丙', members), ['甲', '乙', '丙']);
+		assert.deepEqual(findMentions(prefix + '    续 ' + mention + '` @丙', members), ['甲', '丙']);
+		assert.deepEqual(findMentions('@甲\n    ```\n' + mention + '\n    ```\n@丙', members), ['甲', '丙']);
+		assert.deepEqual(findMentions(prefix + '```例\n' + mention + '\n```\n@丙', members), ['甲', '丙']);
+		assert.deepEqual(findMentions(prefix + '~~~例`\n' + mention + '\n~~~\n@丙', members), ['甲', '丙']);
+	}
 });

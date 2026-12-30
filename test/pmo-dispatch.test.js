@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planWakes } from '../lib/host/waker.js';
-import { planDispatch } from '../lib/host/pmo.js';
+import { createDispatchGate, planDispatch } from '../lib/host/pmo.js';
 
 const now = Date.now();
 
@@ -98,4 +98,60 @@ test('repeated dispatch attempts back off for the same recipient and allow a new
 	assert.equal(planDispatch(state.tasks.t1, state, { ...options, now: now + 60_000 }), 'a2');
 	state.tasks.t1.assigneeId = 'a1';
 	assert.equal(planDispatch(state.tasks.t1, state, options), 'a1');
+});
+
+function gateFixture() {
+	const state=stateWith({assigneeId:'a2'});
+	Object.assign(state.tasks.t1,{updatedAt:now-700,revision:1});
+	const events=[];
+	const runtime={id:'p',service:{state},ledger:{events}};
+	let at=now,active=false;
+	const gate=createDispatchGate(id=>id==='session' && active,()=>at);
+	const assign={reason:'task_assigned',taskId:'t1',memberId:'a2'};
+	const retry={...assign,reason:'pmo_dispatch'};
+	const deliver=plan=>gate.deliver(runtime,[plan],([item])=>item.reason);
+	const delivered=(plan=assign)=>events.push({type:'wake/delivered',projectId:'p',at,payload:{...plan,messageId:'first'}});
+	return {runtime,state,events,gate,assign,retry,deliver,delivered,
+		tick:n=>{at+=n;},working:()=>{state.members.a2.sessionId='session';active=true;}};
+}
+
+test('首次激活与补派共用同卡同人预留，送达后 38 毫秒不得再派，跨分钟仍能补派',async()=>{
+	const {runtime,gate,assign,retry,deliver,delivered,tick}=gateFixture();
+	let release;
+	const sending=gate.deliver(runtime,[assign],async()=>{
+		await new Promise(done=>{release=done;});
+		delivered();
+	});
+	assert.equal(gate.blocked(runtime,'t1','a2'),true);
+	assert.equal(await deliver(retry),undefined);
+	assert.equal(await deliver({...retry,taskId:'other'}),'pmo_dispatch');
+	assert.equal(await deliver({...retry,memberId:'a1'}),'pmo_dispatch');
+	assert.equal(await deliver({...retry,reason:'pmo_recover'}),'pmo_recover');
+	release();
+	await sending;
+	tick(38);
+	assert.equal(await deliver(retry),undefined);
+	assert.equal(createDispatchGate(()=>false,()=>now+38).blocked(runtime,'t1','a2'),true);
+	tick(59962);
+	assert.equal(await deliver(retry),'pmo_dispatch');
+});
+
+test('激活失败、投递失败不吞补派，换绑或新版本解除旧回执，忙碌时不补派',async()=>{
+	const {runtime,state,events,gate,assign,retry,deliver,delivered,tick,working}=gateFixture();
+	await assert.rejects(gate.deliver(runtime,[assign],async()=>{throw new Error('failed');}),/failed/);
+	events.push({type:'wake/failed',projectId:'p',at:now,payload:assign});
+	assert.equal(await deliver(retry),'pmo_dispatch');
+	delivered(retry);
+	assert.equal(await deliver(assign),undefined);
+	tick(30);
+	events.push({type:'member/session-bound',projectId:'p',at:now+30,payload:{memberId:'a2'}});
+	assert.equal(await deliver(assign),'task_assigned');
+	delivered();
+	tick(1);
+	Object.assign(state.tasks.t1,{revision:2,updatedAt:now+31});
+	assert.equal(await deliver(retry),'pmo_dispatch');
+	working();
+	assert.equal(await deliver(retry),undefined);
+	assert.equal(gate.busy(runtime,retry),true);
+	assert.equal(gate.busy(runtime,assign),false);
 });

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { detectDeferral, deferralCorrection, registerTeamDiscipline, TEAM_DISCIPLINE_TEXT } from '../lib/runtime/deferral-guard.js';
+import { detectDeferral, deferralCorrection, registerTeamDiscipline, TEAM_DISCIPLINE_TEXT, teamDisciplineText } from '../lib/runtime/deferral-guard.js';
+import { DEFAULT_PROMPTS } from '../lib/domain/team-prompts.js';
+import { EXECUTOR_SKILL_TEXT } from '../lib/runtime/core-skill.js';
 
 test('默认汇报以结果为先，工程习惯先核对样本、找反例、换方向和清理现场', () => {
 	for (const pattern of [/第一句说清结果/,/样本编号/,/日常语言解释/,/影响有多大/,/先手工核对/,/反例/,/连续两轮/,/根目录/,/只清理本次/]) {
@@ -255,12 +257,30 @@ test('personality is capped: evolve must rewrite, not append', async () => {
 	}
 });
 
-test('the discipline section tells members that background jobs die with the turn, that PMO auto means no waiting for a go, and what plain Chinese excludes', () => {
+test('only the appointed owner gets automatic dispatch instructions, all roles keep bounded work and evidence rules', () => {
 	// il2c 11-17：主理人起后台批后收尾「等批毕即续刀」，回合结束 34ms 后批被 teardown 杀掉；
 	// 报告里「270 开卡候 Human 令」；成员资料里「刀/席/宣/拍/腿」等代号累计数百处。
 	assert.match(TEAM_DISCIPLINE_TEXT, /后台任务活不过回合/);
 	assert.match(TEAM_DISCIPLINE_TEXT, /不要结束回合去「等批跑完」/);
-	assert.match(TEAM_DISCIPLINE_TEXT, /不等 Human 下令「开下一波」/);
+	assert.match(teamDisciplineText(DEFAULT_PROMPTS,'lead'), /不等 Human 下令「开下一波」/);
+	for (const duty of [undefined,'lead','executor','qa']) {
+		const text=teamDisciplineText(DEFAULT_PROMPTS,duty,false);
+		assert.doesNotMatch(text,/不等 Human 下令「开下一波」|看板空了就|你负责调度/);
+		assert.match(text,/不自行提交或推送 Git/);
+		assert.match(text,/交单、验收、退回或请求人工处理成功后结束本回合/);
+	}
 	assert.match(TEAM_DISCIPLINE_TEXT, /「刀」「席」「拍」「腿」「宣」/);
 	assert.match(TEAM_DISCIPLINE_TEXT, /个性、笔记都一样/);
+});
+
+test('executor instructions distinguish automatic and manual testing and keep custom policy intact',()=>{
+	const prompts={...DEFAULT_PROMPTS,executor:'用户自定义的执行规程',qa:'用户自定义的验收规程'};
+	const worker=teamDisciplineText(prompts,'executor');
+	assert.match(worker,/执行人不能自行验收/);
+	assert.match(worker,/用户自定义的执行规程/);
+	assert.doesNotMatch(worker,/用户自定义的验收规程/);
+	assert.match(teamDisciplineText(prompts,'qa'),/不认领该卡或修改受测文件[\s\S]*用户自定义的验收规程/);
+	assert.match(EXECUTOR_SKILL_TEXT,/task.revision.*expectedRevision.*退修.*不重复认领/);
+	assert.match(EXECUTOR_SKILL_TEXT,/自动运行指定测试.*直接交单.*不预报通过.*其他情况单独运行/);
+	assert.match(EXECUTOR_SKILL_TEXT,/askHuman.*taskId.*decisionType=human/);
 });

@@ -180,3 +180,20 @@ test('project documentation alone cannot turn a generic update into a user instr
 	assert.equal(await predictInput({llm,anchor,runtime:{id:'p',service:{state},ledger:{events:[]}}}),null);
 	assert.equal(outputs.length,0);
 });
+
+test('成员读取事件历史时看不到独立裁决的题面与答案，用户和普通决策不受影响',()=>{
+	const ref={taskId:'a',title:'核对独立验收预期',qaRuling:{indices:[4]},questions:[{text:'私有样本'}]};
+	const state={tasks:{a:{}},members:{},inbox:{i:{ref}}};
+	const events=[
+		{type:'inbox/item-created',payload:{itemId:'i',ref}},
+		{type:'inbox/acked',payload:{itemId:'i',decision:{body:'私有回复',answers:['私有值']},qaRulings:{rows:['私有样本']}}},
+		{type:'inbox/item-created',payload:{itemId:'j',ref:{taskId:'a',questions:[{text:'普通问题'}]}}},
+	].map((e,i)=>({...e,id:'e'+i,seq:i+1,projectId:'p'}));
+	const human=taskHistory(events,state,'a');
+	assert.equal(human[0].questions[0].text,'私有样本');
+	assert.equal(human[1].decision.body,'私有回复');
+	const agent=taskHistory(events,state,'a',{agentView:true});
+	assert.equal(agent.length,3);
+	assert.equal(agent[2].questions[0].text,'普通问题');
+	assert.doesNotMatch(JSON.stringify(agent),/私有/);
+});

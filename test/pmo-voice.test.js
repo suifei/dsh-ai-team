@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { openLedger } from '../lib/ledger/writer.js';
 import { TeamService } from '../lib/host/service.js';
 import { createTeamTool } from '../lib/host/member-tools.js';
-import { canDeliverWake, describeWake, planWakes } from '../lib/host/waker.js';
-import { planDispatch, planIdleStaffing } from '../lib/host/pmo.js';
+import { canDeliverWake, describeWake, missedLeadRequest, planWakes } from '../lib/host/waker.js';
+import { planDispatch, planIdleStaffing, planTaskNudges } from '../lib/host/pmo.js';
 import { fold, isTaskBlocked } from '../lib/ledger/fold.js';
 
 // Core model: the PMO is the team's single voice to Human in the Main stream —
@@ -101,6 +101,192 @@ test('主理人不能把建卡交给另一个自己，纠偏后由同一会话�
 		assert.equal(reply.ok, true);
 		assert.deepEqual(service.state.stream.at(-1).taskIds, taskIds);
 		assert.equal(service.state.stream.at(-1).parentEventId, event.id);
+	});
+});
+
+test('主理人省略来源时，首次分派前就能沿本回合唯一唤醒回执回查用户交办', async () => {
+	await withTeam(async ({ service, as }) => {
+		const post = body => service.dispatch({ type: 'stream.post', projectId: 'prj_v', actor: human, payload: { body } });
+		const previous = await post('上次的问题');
+		const { event } = await post('请按附件里的抽样标准核对两组结果');
+		await service.recordWake('lead', { ok: true, reason: 'human_message', streamSeq: event.seq, messageId: 'request' });
+		const events = [
+			{ type: 'turn/start', data: { turn: 1 } },
+			{ type: 'user/message', data: { id: 'old', source: { kind: 'agent-message' } } },
+			{ type: 'turn/end', data: { turn: 1 } },
+			{ type: 'turn/start', data: { turn: 2 } },
+			{ type: 'user/message', data: { source: { kind:'agent-instructions', form:'instructions' } } },
+			{ type: 'user/message', data: { id: 'request', source: { kind: 'agent-message' } } },
+			{ type: 'user/message', data: { source: { kind: 'time-context' } } },
+			...Array(130).fill({ type: 'step/end', data: { turn: 2 } }),
+		];
+		const owner = as('s-lead');
+		owner.agent.session = { seq: events.length, snapshotEvents: (from, end) => events.slice(from, end) };
+		const tool = createTeamTool({
+			getState: () => service.state, getEvents: () => service.ledger.events, getTurn: () => 2,
+			dispatch: command => service.dispatch(command),
+		});
+		const steps = ['甲组', '乙组'].map(title => ({ title, assigneeId: 'coder', resultDefinition: '提交抽样结果' }));
+		const plan = await tool.execute({ action: 'plan', goals: [{ title: '抽样', steps }] }, owner);
+		assert.equal(plan.ok, true, JSON.stringify(plan));
+		const batch = service.ledger.events.at(-1);
+		assert.equal(JSON.stringify(batch).includes(event.payload.body), false);
+		const replay = fold(service.ledger.events);
+		for (const task of plan.tasks) {
+			assert.deepEqual(replay.tasks[task.id].originRefs, [event.id]);
+			const history = await tool.execute({ action: 'history', taskId: task.id }, as('s-coder'));
+			assert.ok(history.events.some(row => row.source && row.id === event.id));
+			assert.ok(history.events.every(row => row.id !== previous.event.id));
+			const sources = await tool.execute({ action: 'history', taskId:task.id, sourceOnly:true }, as('s-coder'));
+			assert.deepEqual(sources.events.map(row => row.id), [event.id]);
+			assert.equal(sources.events[0].text, event.payload.body);
+		}
+		const [wake] = planWakes(service.state, { event:batch });
+		const prompt = describeWake(wake, service.state);
+		assert.match(prompt, /expectedRevision=1/);
+		assert.match(prompt, /history.*sourceOnly=true/);
+		assert.ok(!prompt.includes(event.payload.body));
+	});
+});
+
+test('在办卡补修使用原分工，关闭卡不让发帖人误等回执，重新验收后通知正在复核的下游', async () => {
+	await withTeam(async ({ service, tool, as }) => {
+		const send = (type, payload) => service.dispatch({type, payload, actor:human, projectId:'prj_v'});
+		const lead = args => tool.execute(args, as('s-lead'));
+		const worker = args => tool.execute(args, as('s-coder'));
+		const { tasks:[first, audit] } = await lead({action:'plan', goals:[{title:'交付', steps:[
+			{title:'生成候选', assigneeId:'coder', resultDefinition:'提交候选和测试结果', after:[]},
+			{title:'独立核对', assigneeId:'lead', resultDefinition:'只读核对候选', after:[1]},
+		]}]});
+		const taskId = first.id;
+		const wakes = () => planWakes(service.state, {event:service.ledger.events.at(-1)});
+		const deliver = async revision => {
+			const { task:submitted } = await worker({ action:'submit', taskId, expectedRevision:revision, summary:'完成', evidence:['proof.txt'] });
+			await send('task.accept',{taskId, expectedRevision:submitted.revision, confirmed:true});
+		};
+		const claim = await worker({action:'claim', taskId, expectedRevision:1});
+		await deliver(claim.task.revision);
+		assert.ok((await lead({action:'claim',taskId:audit.id,expectedRevision:1})).ok);
+		const posted = await lead({action:'reply', taskId, baseSeq:0, body:'@玄策 请补修'});
+		assert.ok(posted.ok);
+		assert.deepEqual(posted.wakeTargets, []);
+		assert.match(posted.hint, /不会唤醒.*askHuman.*重开/);
+		assert.deepEqual(wakes(), []);
+		const {task:reopened} = await send('task.reopen', {taskId, expectedRevision:service.state.tasks[taskId].revision, reason:'补检遗漏的样本'});
+		const [repair] = wakes();
+		assert.deepEqual([repair.memberId,repair.reason], ['coder','task_reopened']);
+		assert.match(describeWake(repair,service.state), /reopenReason/);
+		assert.ok(isTaskBlocked(service.state, audit.id));
+		const stale = await lead({action:'submit',taskId:audit.id,expectedRevision:service.state.tasks[audit.id].revision,
+			summary:'旧版复核完毕',evidence:['old.txt']});
+		assert.equal(stale.error.code,'E_TASK_BLOCKED');
+		await deliver(reopened.revision);
+		assert.equal(canDeliverWake(service.state,repair),false);
+		const [resume] = wakes();
+		assert.deepEqual([resume.reason,resume.taskId,resume.memberId], ['dependency_updated',audit.id,'lead']);
+		assert.ok(canDeliverWake(service.state,resume));
+		assert.equal(service.state.tasks[audit.id].status,'in_progress');
+		await send('task.reopen',{taskId, expectedRevision:service.state.tasks[taskId].revision, reason:'再次补检'});
+		assert.equal(canDeliverWake(service.state,resume),false);
+	});
+});
+
+test('纯进度只留档，人工操作等待期间不互催，人员答复或提供回执后继续', async () => {
+	await withTeam(async ({ service, tool, as }) => {
+		const lead = args => tool.execute(args, as('s-lead'));
+		const worker = args => tool.execute(args, as('s-coder'));
+		let now = Date.now();
+		service.now = () => ++now;
+		const { tasks:[{id:taskId}] } = await lead({action:'plan', goals:[{title:'复核', steps:[
+			{title:'复核结果',assigneeId:'coder',resultDefinition:'核对实际回执',after:[]},
+		]}]});
+		const wakes = () => planWakes(service.state, {event:service.ledger.events.at(-1)});
+		const [first] = wakes();
+		assert.match(describeWake(first,service.state), /expectedRevision=1/);
+		await lead({action:'reply',taskId,baseSeq:0,body:'先核对输入来源'});
+		assert.doesNotMatch(describeWake(first,service.state), /expectedRevision=1/);
+		const claim = await worker({action:'claim',taskId,expectedRevision:1});
+		assert.equal(claim.task.resultDefinition,'核对实际回执');
+		const update = body => worker({action:'reply', taskId, body, baseSeq:service.state.threads[taskId].headSeq, progressOnly:true});
+		assert.deepEqual((await update('已核对第一组输入')).wakeTargets, []);
+		assert.deepEqual(wakes(), []);
+		assert.equal(service.state.threads[taskId].entries.at(-1).body,'已核对第一组输入');
+		for (const body of ['@墨渊 请核对', '无法读取', '卡住了', '下一步怎么做？']) {
+			assert.deepEqual((await update(body)).wakeTargets,['lead']);
+			assert.deepEqual(wakes().map(plan=>plan.memberId),['lead']);
+		}
+		const ask = title => lead({action:'askHuman', taskId, title, decisionType:'human', questions:['请提供回执']});
+		const {item} = await ask('等待处理');
+		const nudges = () => planTaskNudges(service.state.tasks[taskId], {state:service.state,now:now+4_000_000});
+		const queued = {reason:'pmo_escalate',taskId,memberId:'lead'};
+		assert.deepEqual(nudges(),[]);
+		assert.equal(canDeliverWake(service.state,queued),false);
+		const send = (type,payload) => service.dispatch({type,payload,actor:human,projectId:'prj_v'});
+		await send('inbox.ack',{itemId:item.id,disposition:'read'});
+		assert.deepEqual(nudges(),[]);
+		await send('decision.answer',{itemId:item.id,answers:[{id:'q1',value:'已完成，请核对'}]});
+		const answer = service.ledger.events.findLast(e=>e.type==='thread/posted');
+		assert.deepEqual(planWakes(service.state,{event:answer}).map(p=>p.memberId),['lead','coder']);
+		assert.ok(canDeliverWake(service.state,queued));
+		await ask('需要新的回执');
+		assert.deepEqual(nudges(),[]);
+		await send('thread.post',{taskId,baseSeq:service.state.threads[taskId].headSeq,body:'已提供新回执'});
+		assert.deepEqual(wakes().map(p=>p.memberId),['lead','coder']);
+		assert.ok(nudges().includes('stall'));
+	});
+});
+
+test('重试只补投明确未送达的当前消息，换指令、取消、换主理人或已恢复均不补投', async () => {
+	await withTeam(async ({ service }) => {
+		const id = 'prj_v';
+		const send = (type,payload) => service.dispatch({projectId:id,actor:human,type,payload});
+		const {task} = await send('task.create',{title:'核对',resultDefinition:'完成核对',assigneeId:'coder'});
+		await send('member.fail',{memberId:'lead'});
+		const {event} = await send('stream.post',{body:'沿用前面的输入'});
+		const check = (state=service.state,events=service.ledger.events) => missedLeadRequest(state,events,id,'lead');
+		await service.recordWake('lead',{ok:false, reason:'human_message',streamSeq:event.seq,error:'E_LEAD_UNAVAILABLE'});
+		assert.equal(check(),undefined);
+		await send('member.retry',{memberId:'lead'});
+		assert.equal(check().streamSeq,event.seq);
+		assert.equal(check({...service.state, projects:{[id]:{ownerMemberId:'coder'}}}),undefined);
+		const uncertain = service.ledger.events.map(e=>e.type==='wake/failed' ? {...e,payload:{...e.payload,error:'TIMEOUT'}} : e);
+		assert.equal(check(service.state,uncertain),undefined);
+		const before = service.ledger.events.slice();
+		await send('task.cancel',{taskId:task.id,expectedRevision:task.revision});
+		assert.equal(check(),undefined);
+		await send('stream.post',{body:'停止处理'});
+		assert.equal(check(),undefined);
+		const receipt = {type:'wake/delivered',seq:before.at(-1).seq+1,at:Date.now(),projectId:id,actor:{kind:'system'},
+			payload:{memberId:'lead',reason:'member_retry',sessionId:'s-lead',streamSeq:event.seq}};
+		const replay = fold([...before,receipt]);
+		assert.equal(replay.stream.find(row=>row.seq===event.seq).delivery,'delivered');
+		assert.equal(check(replay,before),undefined);
+	});
+});
+
+test('计划不推测来源，保留显式引用并排除旧回合、混合消息、过期回执和协作项目', async () => {
+	const start = { type: 'turn/start', data: { turn: 2 } };
+	const message = { type: 'user/message', data: { id: 'request', source: { kind: 'agent-message' } } };
+	for (const scenario of [
+		{ originRefs: ['explicit'] }, { originRefs: [] }, { events: [start] },
+		{ events: [start, message, { type: 'turn/end' }] },
+		{ events: [start, message, { type: 'user/message', data: { id: 'other', source: { kind: 'agent-message' } } }] },
+		{ events: [start, message, { type: 'user/message', data: { id: 'human', source: { kind: 'user' } } }] },
+		{ turn: 3 }, { messageId: 'unrelated' }, { ok: false }, { newRequest: true }, { collaboration: true },
+	]) await withTeam(async ({ service, tool, as }) => {
+		const post = body => service.dispatch({ type: 'stream.post', projectId: 'prj_v', actor: human, payload: { body } });
+		const { event } = await post('检查结果');
+		await service.recordWake('lead', { ok: scenario.ok ?? true, reason: 'human_message',
+			streamSeq: event.seq, messageId: scenario.messageId ?? 'request' });
+		if (scenario.newRequest) await post('另有安排');
+		service.collaboration = scenario.collaboration;
+		const owner = as('s-lead');
+		owner.turn = scenario.turn ?? 2;
+		owner.agent.session = { snapshotEvents: () => scenario.events ?? [start, message] };
+		const steps = [{ title: '检查', assigneeId: 'coder', resultDefinition: '有结论' }];
+		const plan = await tool.execute({ action: 'plan', goals: [{ title: '测试', steps }], originRefs: scenario.originRefs }, owner);
+		assert.equal(plan.ok, true, JSON.stringify(plan));
+		assert.deepEqual(service.state.tasks[plan.tasks[0].id].originRefs, scenario.originRefs ?? [], JSON.stringify(scenario));
 	});
 });
 
