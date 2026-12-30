@@ -768,3 +768,22 @@ test('53 每个工具的必填项都在同一处检查，缺了就退回，不�
 	for (const name of ['agent finish', 'agent give_up', 'agent declare', 'qa verdict', 'pmo propose', 'pmo set_commands', 'pmo ask_human']) assert.ok(seen.has(name), name);
 	assert.equal(p.notices('question').length, 0, '没有写问题就不能发给人类');
 });
+
+test('54 对话太长被宿主换成摘要以后，任务原文还找得回来：每个会话都能重新看，不用凭摘要推断要求', async (t) => {
+	const seen = new Map(), again = async (s) => {
+		// 宿主压缩时只留系统提示词和工具，开场消息会被换成一份摘要
+		assert.match(s.system, /用 read_task 重新看/, `${s.role} 不知道去哪找原文`);
+		seen.set(`${s.role} ${s.kind}`, [await s.call('read_task'), s.brief]);
+	};
+	const p = await project({ goals: [], pmo: async (s) => {
+		await again(s);
+		if (/人类确认了提案/.test(s.brief)) { await s.call('save_wbs', { goals: ['G1'], leaves: [leaf('a'), leaf('b', null, { kind: 'reply', detail: JSON.stringify({ answer: '用 ISO 8601' }) })], confirm: 1 }); return '开工'; }
+		if (s.kind === 'talk') await s.call('propose', { text: '方案', goals: [{ id: 'G1', text: '示例目标' }] });
+		return '好';
+	}, agent: async (s) => { await again(s); await coder(() => p.hub)(s); }, qa: async (s) => { await again(s); await approve(s); } });
+	t.after(p.close);
+	p.engine.say('做个工具'); await p.until(() => p.hub.pendingProposal() && p.engine.idle);
+	p.engine.say('确认'); await p.until(() => p.notices('delivered').length === 1);
+	for (const role of ['pmo', 'agent', 'qa']) assert.ok([...seen.keys()].some((key) => key.startsWith(role)), role);
+	for (const [name, [text, brief]] of seen) assert.equal(text, brief, name);
+});
