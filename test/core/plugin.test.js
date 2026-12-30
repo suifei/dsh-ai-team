@@ -144,4 +144,14 @@ test('新建项目时写的目标，建好仓库后先交给 PMO；“创建仓�
 	assert.deepEqual(await start('日历', ['要支持农历', RESTART, '创建仓库']), ['人类：项目目标：目标是日历', '人类：要支持农历'], '重启后内存里的话没了，从账本里补回来');
 	assert.deepEqual(await start('相册', ['目标是相册', '创建仓库']), ['人类：目标是相册'], '界面上“创建并开工”会把目标当第一句话再发一遍，不能交给 PMO 两次');
 	assert.deepEqual(await start('地图', ['dev'], '请回复主分支的名字', async (root) => { put(root, BASE); await git(root, 'init', '-q', '-b', 'dev'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始'); await git(root, 'branch', 'next'); }), ['人类：项目目标：目标是地图']);
+
+	// 目录里已有仓库时，建完项目就开工了，“创建并开工”的那句目标随后才到
+	const root = join(home, '书架'), before = all.length; mkdirSync(root); put(root, BASE); await git(root, 'init', '-q', '-b', 'main'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始');
+	await call(host, 'POST', 'projects/prj_main/commands', { type: 'project.create', payload: { name: '书架', goal: '目标是书架', workspacePath: root } });
+	const { id } = (await call(host, 'GET', 'bootstrap')).body.projects.find((row) => row.name === '书架'), heard = () => /# 最近的对话\n([\s\S]*?)\n\n#/.exec(all.slice(before).findLast((row) => row.brief).brief)[1].split('\n');
+	const replies = async (n) => { for (let i = 0; i < 500; i += 1) { if ((await call(host, 'GET', `bootstrap?project=${id}`)).body.stream.filter((row) => row.body === '收到。').length >= n) return; await new Promise((resolve) => setTimeout(resolve, 20)); } assert.fail(`书架：等不到第 ${n} 次回复`); };
+	await replies(1);
+	for (const body of ['目标是书架', '还要能搜索']) await call(host, 'POST', `projects/${id}/commands`, { type: 'stream.post', payload: { body } });
+	await replies(2);
+	assert.deepEqual(heard(), ['人类：项目目标：目标是书架', 'PMO：收到。', '人类：还要能搜索'], '同一个目标不交给 PMO 两次，别的话照常转达');
 });
