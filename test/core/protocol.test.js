@@ -294,6 +294,17 @@ test('15 人类直接提交到主分支：不阻塞，PMO 审查时能看到，�
 	assert.ok(p.main('src/hand.mjs') !== null); assert.match(p.hub.get('outside'), /人类手工提交/); assert.equal(p.hub.get('commands_ok'), true);
 });
 
+test('15b 程序自己提交 .gitignore，还没登记完就有人去看主分支：认得出是自己提交的，不误报外来提交', async (t) => {
+	const p = await project({ autostart: false, files: { ...BASE, '.gitignore': 'deps/\n' }, goals: [], commands: null, config: { poll_seconds: 0.02 }, pmo: async (s) => { if (s.kind === 'talk') await s.call('set_commands', COMMANDS); return '登记好了'; } });
+	t.after(p.close);
+	const { repo: tree } = p.engine, advance = tree.advance.bind(tree);
+	tree.advance = async (...args) => { const kept = await advance(...args); await new Promise((resolve) => setTimeout(resolve, 200)); return kept; };   // 主分支已经更新，函数还没返回
+	p.engine.start(); p.engine.say('先登记命令');
+	await p.until(() => p.hub.get('ignored') === true);
+	await p.settle();
+	assert.match(p.main('.gitignore'), /deps\/\n\.ai-team\//); assert.equal(p.hub.get('outside'), null); assert.equal(p.hub.get('commands_ok'), true);
+});
+
 test('16 识别主分支和启动检查：拿不准就交给人类，不硬猜', async () => {
 	assert.equal(await detectMain(repo(BASE, { branch: 'master' })), 'master');
 	const two = repo(BASE, { branch: 'develop' }); git(two, 'branch', 'feature');
