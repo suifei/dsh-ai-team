@@ -1,7 +1,7 @@
 /** 会话适配层的计量和收场：宿主上报的 inputTokens 不含缓存命中，用量按模型实际处理的总量记。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDshSession } from '../../lib/core/dsh.js';
+import { createDshLibrary, createDshSession } from '../../lib/core/dsh.js';
 
 /** 最小宿主：按 usages 逐步回放，会话被叫停就不再继续。 */
 function hostOf(usages) {
@@ -183,4 +183,63 @@ test('成员选了 PTC 模式：run_code 能用，工具说明留得住；别的
 	assert.equal(ptc.ask('run_code'), undefined, '程序里的每次工具调用另外检查'); assert.match(ptc.ask('cua') ?? '', /没有给你/);
 	assert.deepEqual(await ptc.prompt(others), ['ai-team', 'tools:ptc-only', 'tools:sdk']);
 	assert.deepEqual(await (await opened({})).prompt(others), ['ai-team'], '普通模式下系统提示词由程序独占');
+});
+
+/** 开一次能中途插话的会话。drive 按步推进：call 调一个工具，next 进入下一步并返回模型新看到的通知。 */
+async function live(spec, drive) {
+	const seen = [], tools = new Map(), log = []; let guard, concluded = false, cancelled = null, inbox = [];
+	const agents = { create: async ({ sessionId, setup }) => {
+		const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); }; let done = Promise.resolve(), busy = false;
+		await setup({ on() {}, systemPrompt: { section() {} }, tools: { getRegistration: () => undefined, get: () => undefined, register: (tool) => tools.set(tool.name, tool), restrict() {}, guard: (check) => { guard = check; } } }, {});
+		const call = async (name, args = {}) => {
+			const refused = guard({ name, arguments: args }), text = refused ?? await tools.get(name).execute(args, { concludeTurn: () => { concluded = true; } });
+			busy = true; emit('tool/result', { message: { toolCallId: name, content: [{ type: 'text', text }] } }); busy = false; await Promise.resolve(); return text;
+		};
+		const next = () => { const got = inbox; inbox = []; emit('step/start'); return got.map((row) => row.content[0].text); };
+		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); } }, cancel: (cause) => { cancelled ??= cause.reason; }, whenIdle: () => done,
+			...(spec.old ? {} : { inject: (message) => { assert.equal(busy, false, '宿主正在写日志时不能再写'); if (spec.broken) throw new Error('会话关了'); assert.equal(message.source.kind, 'ai-team'); inbox.push(message); } }),
+			followup() { done = (async () => { emit('step/start'); await drive({ call, next }); emit('turn/end', { reason: { kind: cancelled ? 'aborted' : 'completed' } }); })(); } } };
+	} };
+	const result = await createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) })({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], guard: () => undefined, brief: '开场', system: '', begun: (ref) => seen.push(ref), ...spec });
+	return { result, seen, pending: inbox, concluded, cancelled };
+}
+const TOOLS = [{ name: 'check', description: '', parameters: {}, run: () => '检查完' }, { name: 'finish', final: true, description: '', parameters: {}, run: () => ({ text: '已提交', end: 'done' }) }];
+
+test('会话中途共识变了：插进正在跑的会话，下一步就看到，只说一遍；同一步里接着交付会被退回，看过才算数；交付以后不再打扰', async () => {
+	const queue = ['', '共识 1 变了', '', '共识 2 变了'], got = []; let calls = 0;
+	const { result, seen, pending, concluded } = await live({ tools: TOOLS, news: () => { calls += 1; return queue.shift() ?? ''; } }, async ({ call, next }) => {
+		await call('check'); got.push(next()); await call('check'); got.push(await call('finish'), next(), await call('check'), next(), await call('check'), next(), await call('finish'), await call('check'), next());
+	});
+	assert.deepEqual(got, [[], '还没有执行 finish。程序刚发来一条通知，看完再调用一次。', ['共识 1 变了'], '检查完', ['共识 2 变了'], '检查完', [], '已提交', '这次会话已经结束，不要再用工具', []]);
+	assert.equal(result.ended, 'done'); assert.equal(concluded, true); assert.deepEqual(pending, []); assert.equal(calls, 5, '交付以后不再问有没有变化'); assert.equal(seen[0], result.sessionId, '会话一开始就登记编号');
+});
+
+test('通知插不进去就结束这次会话重来，不能当作已经告诉过它；宿主没有这个接口就不插，由交付前的检查兜底', async () => {
+	const broken = await live({ tools: TOOLS, broken: true, news: () => '共识变了' }, async ({ call }) => { await call('check'); });
+	assert.equal(broken.result.ended, 'error'); assert.match(broken.result.error, /通知没有送到：会话关了/); assert.match(broken.cancelled, /news/);
+	let asked = 0; const old = await live({ tools: TOOLS, old: true, news: () => { asked += 1; return '共识变了'; } }, async ({ call }) => { assert.equal(await call('finish'), '已提交'); });
+	assert.equal(old.result.ended, 'done'); assert.equal(asked, 0, '没告诉它，就不能算告诉过');
+});
+
+test('读一次会话的经过：每一步是什么、谁说的都分得清；被压缩改写过的旧消息不重复；抄来的内容和思考不参与查找；读完就关', async () => {
+	const at = 5, say = (kind, text) => ({ type: 'user/message', time: at, data: { source: { kind }, content: [{ type: 'text', text }] } }), out = (id, text, more = {}) => ({ type: 'tool/result', time: at, data: { message: { toolCallId: id, content: [{ type: 'text', text }], ...more } } });
+	const events = [{ type: 'session/meta', time: at, data: {} }, say('runtime-context', '环境'), say('ai-team', '任务原文'),
+		{ type: 'assistant/message', time: at, data: { message: { content: [{ type: 'reasoning', text: '也许是围栏' }, { type: 'text', text: '先看测试' }, { type: 'tool-call', id: 'c1', name: 'bash', arguments: '{"command":"npm test\\n# 第二行","n":3}' }, { type: 'tool-call', id: 'c2', name: 'read_memory', arguments: '{"id":"G1"}' }] } } },
+		out('c1', '3 个失败', { isError: true }), out('c2', '# 目标 G1'), { ...say('ai-team', '任务原文'), surfaceOp: { replace: [0, 1] } }, say('compact-checkpoint', '摘要：已看过测试'), { ...say('ai-team', '共识有变化'), surfaceOp: 'append' }];
+	let closed = 0; const reads = [], persistence = { open: async (id, mode) => { assert.deepEqual([id, mode], ['s1', 'read']); return { read: async (from, count) => { reads.push(from); return { events: events.slice(from, from + Math.min(count, 4)) }; }, close: async () => { closed += 1; } }; } };
+	const { transcript } = createDshLibrary({ service: (name) => name === 'sessionPersistence' ? persistence : undefined, root: '/' }), steps = await transcript('s1');
+	assert.deepEqual(steps.map((row) => `${row.kind}${row.quiet ? '（不查）' : ''}：${row.text}`), ['开场消息（不查）：任务原文', '想（不查）：也许是围栏', '说：先看测试', '用 bash：command: npm test\n# 第二行\nn: 3', '用 read_memory（不查）：id: G1', '结果（出错）：3 个失败', '结果（不查）：# 目标 G1', '前面的对话换成了摘要（不查）：摘要：已看过测试', '程序说：共识有变化']);
+	assert.deepEqual(reads, [0, 4, 8, 9], '长会话分几次读完'); assert.equal(closed, 1);
+	const broken = createDshLibrary({ service: () => ({ open: async () => ({ read: async () => { throw new Error('文件坏了'); }, close: async () => { closed += 1; } }) }), root: '/' }); await assert.rejects(broken.transcript('s1'), /文件坏了/); assert.equal(closed, 2, '读到一半出错也要关');
+});
+
+test('技能、MCP、附件在本机的路径都查得到；宿主没有这些服务时，当作没有，不报错', async () => {
+	const services = { skills: { list: async ({ cwd }) => { assert.equal(cwd, '/p'); return [{ name: '发版', description: '怎么发版', invocation: { modelInvocable: true } }, { name: '内部', description: '不给模型用', invocation: { modelInvocable: false } }]; }, get: async (name, { cwd }) => ({ content: `${cwd} ${name}：先跑测试` }) },
+		mcpManager: { list: () => [{ name: 'jira', configured: true, status: { state: 'ready' } }, { name: '坏的', configured: true, status: { state: 'error' } }, { name: '没配置', configured: false }] }, tools: { getAll: () => [{ name: 'mcp__jira__find', description: '查工单' }, { name: 'bash', description: '' }] },
+		attachments: { imageHostPath: ({ id }) => `/a/${id}.png`, fileHostPath: () => undefined } };
+	const library = createDshLibrary({ service: (name) => services[name], root: '/p' }), pages = await library.pages();
+	assert.deepEqual(pages.map((row) => `${row.id}：${row.about}`), ['技能 发版：怎么发版', 'MCP jira：已连接，工具：find', 'MCP 坏的：没有连上（error）']);
+	assert.equal(await pages[0].load(), '/p 发版：先跑测试'); assert.match(await pages[1].load(), /find：查工单[\s\S]*read_mcp_resource/);
+	assert.equal(library.path({ type: 'image', attachment: { id: 'x' } }), '/a/x.png'); assert.equal(library.path({ type: 'file', attachment: { id: 'x' } }), undefined);
+	const none = createDshLibrary({ service: () => undefined, root: '/p' }); assert.deepEqual(await none.pages(), []); assert.equal(none.path({ type: 'file', attachment: {} }), undefined);
 });

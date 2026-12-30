@@ -144,11 +144,11 @@ test('新建项目时写的目标，建好仓库后先交给 PMO；“创建仓�
 		await until(async () => all[before]?.brief && (await stream()).some((row) => row.body === '收到。'));
 		return /# 最近的对话\n([\s\S]*?)\n\n#/.exec(all[before].brief)?.[1].split('\n');
 	};
-	assert.deepEqual(await start('待办', ['创建仓库']), ['人类：项目目标：目标是待办']);
-	assert.deepEqual(await start('记账', ['数据要能导出', '创建仓库']), ['人类：项目目标：目标是记账', '人类：数据要能导出']);
-	assert.deepEqual(await start('日历', ['要支持农历', RESTART, '创建仓库']), ['人类：项目目标：目标是日历', '人类：要支持农历'], '重启后内存里的话没了，从账本里补回来');
-	assert.deepEqual(await start('相册', ['目标是相册', '创建仓库']), ['人类：目标是相册'], '界面上“创建并开工”会把目标当第一句话再发一遍，不能交给 PMO 两次');
-	assert.deepEqual(await start('地图', ['dev'], '请回复主分支的名字', async (root) => { put(root, BASE); await git(root, 'init', '-q', '-b', 'dev'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始'); await git(root, 'branch', 'next'); }), ['人类：项目目标：目标是地图']);
+	assert.deepEqual(await start('待办', ['创建仓库']), ['对话 1 人类：项目目标：目标是待办']);
+	assert.deepEqual(await start('记账', ['数据要能导出', '创建仓库']), ['对话 1 人类：项目目标：目标是记账', '对话 2 人类：数据要能导出']);
+	assert.deepEqual(await start('日历', ['要支持农历', RESTART, '创建仓库']), ['对话 1 人类：项目目标：目标是日历', '对话 2 人类：要支持农历'], '重启后内存里的话没了，从账本里补回来');
+	assert.deepEqual(await start('相册', ['目标是相册', '创建仓库']), ['对话 1 人类：目标是相册'], '界面上“创建并开工”会把目标当第一句话再发一遍，不能交给 PMO 两次');
+	assert.deepEqual(await start('地图', ['dev'], '请回复主分支的名字', async (root) => { put(root, BASE); await git(root, 'init', '-q', '-b', 'dev'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始'); await git(root, 'branch', 'next'); }), ['对话 1 人类：项目目标：目标是地图']);
 
 	// 目录里已有仓库时，建完项目就开工了，“创建并开工”的那句目标随后才到
 	const root = join(home, '书架'), before = all.length; mkdirSync(root); put(root, BASE); await git(root, 'init', '-q', '-b', 'main'); await git(root, 'add', '-A'); await git(root, 'commit', '-qm', '初始');
@@ -158,7 +158,7 @@ test('新建项目时写的目标，建好仓库后先交给 PMO；“创建仓�
 	await replies(1);
 	for (const body of ['目标是书架', '还要能搜索']) await call(host, 'POST', `projects/${id}/commands`, { type: 'stream.post', payload: { body } });
 	await replies(2);
-	assert.deepEqual(heard(), ['人类：项目目标：目标是书架', 'PMO：收到。', '人类：还要能搜索'], '同一个目标不交给 PMO 两次，别的话照常转达');
+	assert.deepEqual(heard(), ['对话 1 人类：项目目标：目标是书架', '对话 2 PMO：收到。', '对话 3 人类：还要能搜索'], '同一个目标不交给 PMO 两次，别的话照常转达');
 });
 
 test('人类在对话里发的图片和文件原样交给 PMO：开工前发的、重启后补回来的、隔了几句话再看，都在', { timeout: 30_000 }, async (t) => {
@@ -183,9 +183,9 @@ test('人类在对话里发的图片和文件原样交给 PMO：开工前发的�
 	};
 	for (const restart of [false, true]) {
 		const { until, say, seen } = await open(restart ? '重启过的' : '普通的', restart); let [lines, attached] = seen();
-		assert.deepEqual(lines.slice(0, 2), ['人类：按附件做', '（附：1 张图片，1 个文件（树种.csv））']); assert.match(lines[2] ?? '', /最后.*写进任务/); assert.deepEqual(attached, [file, image('b')]);
+		assert.deepEqual(lines.slice(0, 2), ['对话 2 人类：按附件做', '（附：1 张图片，1 个文件（树种.csv））']); assert.match(lines[2] ?? '', /最后.*写进任务/); assert.deepEqual(attached, [file, image('b')]);
 		await say('', [image('c')]); await until(2, '收到。'); [lines, attached] = seen();
-		assert.deepEqual(lines.slice(-3, -1), ['人类：附：1 张图片', '（附：1 张图片）']);
+		assert.deepEqual(lines.slice(-3, -1), ['对话 4 人类：附：1 张图片', '（附：1 张图片）']);
 		assert.deepEqual(attached, [file, image('b'), image('c')], '每次会话都是新的，看得到的对话，附件也要一起给');
 	}
 });

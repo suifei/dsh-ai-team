@@ -269,8 +269,9 @@ for (const [name, point] of [['更新主分支之前', 'before'], ['更新主分
 test('14 人类在主目录放的文件：不阻塞、不改动，PMO 看内容判断，看不懂就问，只问一次', async (t) => {
 	const mine = 'export const LIMIT = 99; // 人类正在改\n';
 	const p = await project({ autostart: false, leaves: [leaf('a', { 'src/core.mjs': 'export const LIMIT = 20;\n', 'src/new.mjs': 'export {};\n' }), leaf('b', null, { deps: ['a'] })], pmo: async (s) => {
-		if (/竞品/.test(s.brief)) await s.call('mark_file', { path: '调研.md', use: 'use', note: '竞品资料' });
-		if (/tmp\.bin/.test(s.brief)) await s.call('ask_human', { question: 'tmp.bin 是做什么的？' });
+		const listed = /# 人类在主目录里放的[^#]*/.exec(s.brief)?.[0] ?? '';
+		if (/竞品/.test(listed)) await s.call('mark_file', { path: '调研.md', use: 'use', note: '竞品资料' });
+		if (/tmp\.bin/.test(listed)) await s.call('ask_human', { question: 'tmp.bin 是做什么的？' });
 		return '没有缺口';
 	} });
 	t.after(p.close);

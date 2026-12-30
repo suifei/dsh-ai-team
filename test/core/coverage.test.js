@@ -1,0 +1,75 @@
+/**
+ * 任务库里存的每一种内容，三个角色都要查得到，也取得到原文。
+ * 新加一张表、一列或一个键，要么接进共享记忆并在这里放一份样例，要么在 INTERNAL 里写明为什么不用查，否则当场失败。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { approve, coder, leaf, project } from './kit.js';
+
+const m = (name) => `〔${name}〕`;
+/** 每张表一行样例。带记号的列就是内容；状态都取“已经处理完”，调度不会去动它们。 */
+const ROWS = {
+	goals: { id: m('目标编号'), text: m('目标原文'), state: 'closed' },
+	wbs: { id: m('任务编号'), goal: m('目标编号'), title: 'x', detail: 'x', accept: 'x', checks: [], kind: 'code', deps: [m('依赖')], prio: 0, setup: 0, scope: [], state: 'done', seq: 900 },
+	issues: { id: 900, leaf: m('任务编号'), title: m('任务标题'), detail: m('任务说明'), accept: m('验收标准'), checks: [m('验收命令')], scope: [m('改动范围')], kind: 'code', status: 'closed', result: 'done', owner: m('工程师'), declared: [{ what: 'path', target: m('例外文件'), reason: m('例外理由') }], created_at: 1, updated_at: 1 },
+	comments: { issue: 900, who: m('留言人'), member: m('留言成员'), body: m('留言'), round: 0, at: 1 },
+	proposals: { id: 900, text: m('提案'), goals: [{ id: 'G9', text: m('提案里的目标') }], state: 'superseded', at: 1 },
+	attempts: { issue: 900, epoch: 0, n: 1, tier: 0, model: m('用的模型'), approach: m('做法'), verdict: 'same', before: { passed: 1, failed: 1, names: [] }, after: { passed: 1, failed: 1, names: [] }, note: m('尝试的说明'), at: 1 },
+	runs: { id: 900, issue: 900, role: 'qa', member: m('会话成员'), kind: 'review', steps: 1, input: 1, output: 1, ms: 1, outcome: 'done', at: 1, ref: 'seed', text: m('会话最后说的') },
+	notices: { kind: 'kept', text: m('程序告诉人类的话'), sent: 1, at: 1 },
+	consensus: { id: 900, kind: m('共识种类'), text: m('共识'), why: m('共识的原因'), applies: [m('适用范围')], by: m('谁定的'), issue: 900, run: 900, state: 'active', live: 900, at: 1 },
+	chat: { who: m('发言人'), text: m('对话'), state: 'done', at: 1, files: [{ type: 'file', attachment: { attachmentId: 'a', name: m('附件名') } }] },
+};
+const KEYS = { commands_detail: m('项目命令的试跑结果'), flaky: [m('同时跑会失败的命令')], human_files: { [m('人类放的文件')]: { mark: 'x', use: 'use', note: m('文件的用途') } }, outside: m('不是系统合并的提交') };
+/** 不是内容，只给程序调度用。 */
+const INTERNAL = {
+	状态: ['consensus.state', 'goals.state', 'wbs.state', 'wbs.kind', 'issues.status', 'issues.result', 'issues.kind', 'issues.mode', 'proposals.state', 'attempts.verdict', 'runs.role', 'runs.kind', 'runs.outcome', 'notices.kind', 'chat.state'],
+	'关联，展开后看得到对方的原文': ['wbs.goal', 'issues.leaf', 'runs.ref'],
+	'成绩和提交号，展示时换成文字': ['issues.best', 'issues.best_score', 'issues.base_score', 'issues.head', 'attempts.before', 'attempts.after', 'attempts.sha'],
+	'发布前的原稿，发布后以 issues 为准': ['wbs.title', 'wbs.detail', 'wbs.accept', 'wbs.checks', 'wbs.scope'],
+	'谁在审、谁在线、用哪个模型': ['issues.reviewer', 'agents.name', 'runs.model'],
+	调度队列: ['events.type', 'events.state', 'kv.k', 'kv.v'],
+};
+const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'confirmed', 'asked', 'outage', 'main_tests', 'paused', 'integrate_tries', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted'], 每次会话的系统提示词里都有: ['commands'] };
+const STEPS = [{ at: 1, kind: `用 ${m('会话里调的工具')}`, text: m('工具参数') }, { at: 2, kind: '结果', text: m('工具结果') }, { at: 3, kind: '说', text: m('会话里说的话') }];
+
+const marks = (value) => JSON.stringify(value).match(/〔[^〕]+〕/g) ?? [];
+const pack = (value) => value !== null && typeof value === 'object' ? JSON.stringify(value) : value;
+
+test('任务库里的每一列、每一个键，要么有样例，要么写明为什么不用查', async (t) => {
+	const p = await project({ autostart: false }); t.after(p.close);
+	const db = new DatabaseSync(join(p.root, '.ai-team', 'hub.db'), { readOnly: true }), skip = Object.values(INTERNAL).flat(), missing = [];
+	for (const { name } of db.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%'").all())
+		for (const { name: column, type } of db.prepare(`pragma table_info(${name})`).all()) if (/text/i.test(type) && marks(ROWS[name]?.[column] ?? '').length === 0 && !skip.includes(`${name}.${column}`)) missing.push(`${name}.${column}`);
+	db.close();
+	const used = new Set(readdirSync('lib/core').flatMap((file) => [...readFileSync(join('lib/core', file), 'utf8').matchAll(/(?:hub|this)\.(?:set|get)\('([a-z_]+)'/g)].map((row) => row[1])));
+	for (const key of used) if (!(key in KEYS) && !Object.values(INTERNAL_KEYS).flat().includes(key)) missing.push(`键 ${key}`);
+	assert.deepEqual(missing, [], '这些内容还没决定给不给成员查');
+});
+
+test('每个角色都能按关键词找到每一种内容，再按给的编号取到原文', async (t) => {
+	const lost = {}, all = [...new Set(marks([ROWS, KEYS, STEPS]))];
+	const look = async (s) => {
+		if (lost[s.role]) return;
+		const missing = lost[s.role] = [], has = s.tools.some((tool) => tool.name === 'read_memory');
+		for (const mark of all) {
+			if (!has) { if (!s.brief.includes(mark) && !s.system.includes(mark)) missing.push(mark); continue; }
+			const found = await s.call('read_memory', { find: mark }), id = /^- ([^｜：]+)[｜：]/m.exec(found)?.[1];
+			if (!id) missing.push(`${mark}找不到`); else if (!(await s.call('read_memory', { id, find: mark })).includes(mark) || /没有找到/.test(await s.call('read_memory', { id, find: mark }))) missing.push(`${mark}按「${id}」取不到`);
+		}
+	};
+	const p = await project({ autostart: false, leaves: [leaf('a')], steps: { seed: STEPS }, agent: async (s) => { await look(s); await coder(() => p.hub)(s); }, qa: async (s) => { await look(s); await approve(s); }, pmo: async (s) => { await look(s); return '没有缺口'; } });
+	t.after(p.close);
+	const db = new DatabaseSync(join(p.root, '.ai-team', 'hub.db'), { timeout: 5000 });
+	for (const [table, row] of Object.entries(ROWS)) {
+		const known = new Set(db.prepare(`pragma table_info(${table})`).all().map((column) => column.name)), names = Object.keys(row).filter((name) => known.has(name));
+		db.prepare(`insert into ${table}(${names.join(',')}) values(${names.map(() => '?').join(',')})`).run(...names.map((name) => pack(row[name])));
+	}
+	db.close();
+	p.hub.tx(() => { for (const [key, value] of Object.entries(KEYS)) p.hub.set(key, value); });
+	p.engine.start(); await p.until(() => lost.agent && lost.qa && lost.pmo && p.notices('delivered').length === 1);
+	assert.deepEqual(Object.fromEntries(Object.entries(lost).map(([role, rows]) => [role, rows.join('')])), { agent: '', qa: '', pmo: '' });
+});

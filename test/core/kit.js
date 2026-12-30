@@ -6,6 +6,9 @@ import { dirname, join } from 'node:path';
 import { Engine } from '../../lib/core/engine.js';
 import { DEFAULTS } from '../../lib/core/config.js';
 
+// 在 git 钩子里跑测试时，这些变量会让下面的 git init 写到外层仓库上
+for (const name of Object.keys(process.env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|OBJECT_DIRECTORY)$/.test(name)) delete process.env[name];
+
 const roots = [];
 process.on('exit', () => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
 
@@ -43,15 +46,17 @@ export function actor(scripts, trace = []) {
 	return async (spec) => {
 		const script = scripts[spec.role], tools = new Map(spec.tools.map((tool) => [tool.name, tool]));
 		let steps = 0, input = 0, output = 0, context = spec.system.length + spec.brief.length;
-		const row = { role: spec.role, kind: spec.kind, member: spec.member, issue: spec.issue, model: spec.model?.model, brief: spec.brief, system: spec.system, calls: [], contexts: [] };
-		trace.push(row);
+		const row = { role: spec.role, kind: spec.kind, member: spec.member, issue: spec.issue, model: spec.model?.model, brief: spec.brief, system: spec.system, calls: [], notes: [], contexts: [] };
+		trace.push(row); row.ref = `test-session-${trace.length}`; spec.begun?.(row.ref);
 		const step = (out = 200) => { if (spec.signal?.aborted) throw new End('aborted'); steps += 1; input += context; output += out; row.contexts.push(context); context += out; if (context / 2 > (scripts.window ?? Infinity)) throw new End('steps'); };
+		/** 宿主在每个工具结果之后把程序的通知插进会话，模型下一步就看到。 */
+		const news = () => { const text = spec.news?.(); if (text) { row.notes.push(text); context += text.length; } };
 		const s = {
-			...spec, step,
+			...spec, step, notes: row.notes,
 			full: () => { step(); throw new End('steps'); },
-			put: (files) => { for (const file of Object.keys(files)) { const no = spec.guard('write', { file_path: join(spec.cwd, file) }); if (no) throw new Error(no); } step(); put(spec.cwd, files); },
+			put: (files) => { for (const file of Object.keys(files)) { const no = spec.guard('write', { file_path: join(spec.cwd, file) }); if (no) throw new Error(no); } step(); put(spec.cwd, files); news(); },
 			read: (file) => read(spec.cwd, file),
-			shell: (command) => { step(); return spec.guard('bash', { command }) ?? execFileSync(command, { cwd: spec.cwd, shell: true, encoding: 'utf8' }); },
+			shell: (command) => { step(); const text = spec.guard('bash', { command }) ?? execFileSync(command, { cwd: spec.cwd, shell: true, encoding: 'utf8' }); news(); return text; },
 			async call(name, args = {}) {
 				step();
 				const tool = tools.get(name);
@@ -60,6 +65,7 @@ export function actor(scripts, trace = []) {
 				row.calls.push([name, args, text]);
 				context += text.length;
 				if (value?.end) throw new End(value.end);
+				news();
 				return text;
 			},
 			wait: (ms) => new Promise((resolve, reject) => { const t = setTimeout(resolve, ms); spec.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new End('aborted')); }); }),
@@ -73,6 +79,14 @@ export function actor(scripts, trace = []) {
 		return { ended, text, steps, input, output, handoff, error: ended === 'error' ? text : undefined };
 	};
 }
+
+/** 会话存在宿主里，核心按编号去取。这里由脚本的调用记录代替。 */
+export const transcriptOf = (trace, steps = {}) => async (ref) => {
+	if (steps[ref]) return steps[ref];
+	const row = trace.find((one) => one.ref === ref);
+	if (!row) throw new Error(`没有会话 ${ref}`);
+	return row.calls.flatMap(([name, args, text]) => [{ at: 1, kind: `用 ${name}`, text: Object.entries(args).map(([key, value]) => `${key}: ${value}`).join('\n') }, { at: 1, kind: '结果', text }]);
+};
 
 export const M = (...names) => names.map((model) => ({ provider: 'test', model }));
 /** 按任务说明里的 JSON 写文件的工程师：detail 是 {files, stuck, answer}。 */
@@ -89,18 +103,18 @@ export const approve = async (s) => { await s.call('verdict', { pass: true }); }
 export const leaf = (id, files, more = {}) => ({ id, goal: 'G1', title: id, accept: '检查全部通过', detail: JSON.stringify(files ? { files } : {}), ...more });
 
 /** 开一个项目。goals/leaves 直接以“人类已确认”的方式写入。 */
-export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock } = {}) {
+export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock, steps = {}, library = {} } = {}) {
 	const trace = [], logs = [], roster = { pmo: { name: 'PMO', models: M('m1') }, agents: agents.map((name) => ({ name, models })), qas: qas.map((name) => ({ name, models: M('m1') })) };
 	const scripts = { pmo, qa, handoff, window };
-	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), config: { ...DEFAULTS, ...config }, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
+	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: { ...DEFAULTS, ...config }, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
 	const { hub } = engine;
-		const p = { engine, hub, root, trace, logs, roster, scripts,
+	const p = { engine, hub, root, trace, logs, roster, scripts,
 		id: (name) => p.hub.issueOf(name)?.id, st: (name) => { const row = p.hub.issueOf(name); return row ? row.status : p.hub.leaf(name)?.state; },
 		main: (file) => { try { return git(root, 'show', `${engine.repo.main}:${file}`); } catch { return null; } },
 		notices: (kind) => p.hub.all('select * from notices order by id').filter((row) => !kind || row.kind === kind),
 		until: (test, ms = 30_000) => until(p, test, ms), settle: (ms) => until(p, () => p.engine.idle, ms), close: () => p.engine.stop(),
 		/** 停掉再重新打开，相当于断电重启。 */
-		reopen: async () => { await p.engine.stop(); p.engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), config: engine.config, now: clock?.now ?? Date.now, log: (row) => logs.push(row) }); p.hub = p.engine.hub; p.engine.start(); } };
+		reopen: async () => { await p.engine.stop(); p.engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: engine.config, now: clock?.now ?? Date.now, log: (row) => logs.push(row) }); p.hub = p.engine.hub; p.engine.start(); } };
 	scripts.agent = agent ?? coder(() => p.hub);
 	if (commands) { hub.setCommands(commands); if (verified === 'real') { await engine.verifyCommands(); } else if (verified) hub.commandsVerified(true); }
 	if (goals.length > 0 && leaves.length > 0) { const ok = hub.propose('示例', goals); hub.confirm(ok); hub.saveWbs({ goals, leaves, confirm: ok }); }
