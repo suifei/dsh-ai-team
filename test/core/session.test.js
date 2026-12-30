@@ -65,3 +65,20 @@ test('会话因为出错结束，诊断日志里查得到原因', async () => {
 	assert.equal(result.ended, 'down');
 	assert.deepEqual(log.map((row) => [row.ev, row.role, row.issue, row.ended, row.message]), [['core.session.fail', 'qa', 7, 'down', '网关返回 502']]);
 });
+
+test('做到一半模型服务报 5xx：算服务中断，不算工程师做不出来；认不出来的错误照旧算出错', async () => {
+	const ends = async (error) => {
+		const agents = { create: async ({ sessionId }) => {
+			const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
+			return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (_name, listen) => { listeners.push(listen); } }, cancel() {}, whenIdle: async () => {}, followup: () => {
+				emit('step/start'); emit('assistant/message', { message: { content: [{ type: 'text', text: '先看代码' }] }, ...cachedStep(0) }); emit('step/end');
+				emit('step/start'); emit('step/end'); emit('turn/end', { reason: { kind: 'error', error } });
+			} } };
+		} };
+		return (await createDshSession({ service: (name) => name === 'agents' ? agents : undefined })({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], brief: '', system: '', timeoutMs: 5000, maxSteps: 40 })).ended;
+	};
+	// 有的网关只转一句话，不带状态码
+	for (const message of ['Internal server error', '502 Bad Gateway', 'Service Unavailable', 'upstream: Gateway Timeout', 'The engine is currently overloaded']) assert.equal(await ends({ code: 'PI_AI_ERROR', message }), 'down', message);
+	assert.equal(await ends({ code: 'PI_AI_ERROR', message: '参数不对', status: 503 }), 'down');
+	assert.equal(await ends({ code: 'PI_AI_ERROR', message: 'tool call is malformed' }), 'error');
+});
