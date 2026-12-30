@@ -25,7 +25,7 @@ test('重演 8→2→1→6：变差的结果被丢弃，下一次从 1 接着做
 			s.put({ 'src/eight.mjs': bad(2) }); assert.match(await s.call('check'), /失败 2 项.*有改善，已保存/);
 			s.put({ 'src/eight.mjs': bad(1) }); assert.match(await s.call('check'), /失败 1 项.*有改善，已保存/);
 			s.put({ 'src/eight.mjs': bad(6, 1) }); assert.match(await s.call('check'), /失败 6 项.*比最佳成果差（最佳：失败 1 项）/);
-			await s.call('finish', { approach: '整体重写', note: '全部修好了' });               // 模型自称修好了
+			assert.match(await s.call('finish', { approach: '整体重写', note: '全部修好了' }), /不能交付.*失败 6 项/); return;               // 模型自称修好了
 		}
 		s.put({ 'src/eight.mjs': bad(0) }); assert.match(await s.call('check'), /全部通过.*可以调用 finish/);
 		await s.call('finish', { approach: '只改剩下的一个', note: '修好最后一个' });
@@ -103,7 +103,7 @@ test('范围外的改动：没声明就不检查，会话结束时还原；声�
 test('删掉失败的测试不算改善，也不能提交', async (t) => {
 	const files = { ...BASE, 'src/core.mjs': 'export const LIMIT = -1;\n', 'tests/more.t.mjs': 'export default { a() {}, b() {} };\n' };
 	const p = await project({ files, commands: { build: '无', test: 'node tests/run.mjs', integration: '无' }, verified: 'real', leaves: [leaf('修', {}, { setup: true })], agent: async (s) => {
-		if (p.hub.attempts(s.issue, 0).length === 0) { s.put({ 'tests/core.t.mjs': null }); assert.match(await s.call('check'), /全部通过（2 个测试）。测试少了 1 个，不能算改善/); await s.call('finish', { approach: '删测试', note: '全过了' }); }
+		if (p.hub.attempts(s.issue, 0).length === 0) { s.put({ 'tests/core.t.mjs': null }); assert.match(await s.call('check'), /全部通过（2 个测试）。测试少了 1 个，不能算改善/); assert.match(await s.call('finish', { approach: '删测试', note: '全过了' }), /不能交付.*测试少了 1 个/); return; }
 		assert.ok(s.read('tests/core.t.mjs'), '被删的测试已经恢复');
 		s.put({ 'src/core.mjs': 'export const LIMIT = 5;\n' }); await s.call('finish', { approach: '改代码', note: '好了' });
 	} });
@@ -177,7 +177,7 @@ test('断电前删掉了测试：重启后不会拿现场当基线，照样拦�
 	let cut = false, starts = 0;
 	const p = await project({ verified: 'real', leaves: [leaf('a', {})], agent: async (s) => {
 		starts += 1;
-		if (starts === 1) { s.put({ 'src/core.mjs': '坏的 {{{\n', 'tests/core.t.mjs': null }); await s.call('finish', { approach: '乱改', note: 'x' }); }
+		if (starts === 1) { s.put({ 'src/core.mjs': '坏的 {{{\n', 'tests/core.t.mjs': null }); await s.call('finish', { approach: '乱改', note: 'x' }); return; }
 		if (starts === 2) { s.put({ 'src/a.mjs': 'export {};\n', 'tests/core.t.mjs': null }); cut = true; await s.wait(60_000); }
 		assert.ok(s.read('tests/core.t.mjs'), '测试已经恢复'); s.put({ 'src/b.mjs': 'export {};\n' }); await s.call('finish', { approach: '重做', note: '好了' });
 	} });
@@ -298,7 +298,7 @@ test('开场内容长度固定：试了十几次、输出很长，也不会越�
 	const noisy = { ...EIGHT, 'accept/eight.mjs': `${EIGHT['accept/eight.mjs']}\nconsole.log('噪音'.repeat(50000));` };
 	const p = await project({ files: noisy, leaves: [eight()], agent: async (s) => {
 		const n = p.hub.attempts(s.issue, 0).length; if (n === 15) await s.call('give_up', { kind: 'missing', reason: '到此为止' });
-		s.put({ 'src/eight.mjs': bad(8 - (n % 2)) }); await s.call('check'); await s.call('finish', { approach: '很长的说明'.repeat(400), note: 'x'.repeat(5000) });
+		s.put({ 'src/eight.mjs': bad(8 - (n % 2)), 'src/n.mjs': `export const n = ${n};\n` }); await s.call('check'); await s.call('finish', { approach: '很长的说明'.repeat(400), note: 'x'.repeat(5000) });
 	} });
 	t.after(p.close);
 	await p.until(() => p.st('fix') === 'blocked', 60_000);

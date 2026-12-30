@@ -96,3 +96,40 @@ test('配置里只剩程序运转要用的数；写了已经取消的限制会�
 	assert.deepEqual(Object.keys(config('quota: 3\n')), ['main', 'quota', 'max_sessions', 'poll_seconds', 'lease_minutes', 'command_minutes', 'retry_minutes', 'roles']);
 	for (const key of ['loop', 'session_minutes', 'review_minutes', 'max_tries', 'max_round', 'max_reopen', 'remind_extra', 'max_extra']) assert.throws(() => config(`${key}: 3\n`), new RegExp(`不认识的配置项 ${key}`));
 });
+
+test('没有全部通过就交付：当场退回，写明差什么；工程师说明做不到就交给 PMO，不会换个会话从头再来', async (t) => {
+	let reply = '';
+	const p = await project({ leaves: [leaf('矛盾', {}, { checks: [`node -e "console.log('一和二不能同时成立');process.exit(1)"`] })], agent: async (s) => {
+		s.put({ 'src/a.mjs': `export const a = ${p.hub.attempts(s.issue, 0).length};\n` });
+		reply = await s.call('finish', { approach: '写了证明', note: '两条要求互相矛盾' });
+		await s.call('give_up', { kind: 'missing', reason: '两条要求互相矛盾，怎么改都做不到' });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('矛盾') === 'blocked', 6000);
+	assert.equal(sessions(p).length, 1, '同一次会话里就说清楚了');
+	assert.match(reply, /不能交付/); assert.match(reply, /一和二不能同时成立/); assert.match(reply, /give_up/);
+	assert.match(p.hub.talk(p.id('矛盾')).at(-1).body, /两条要求互相矛盾，怎么改都做不到/);
+});
+
+test('什么都没改就交付：当场退回，写明该用哪个工具；不会一直重开会话', async (t) => {
+	let reply = '';
+	const p = await project({ leaves: [leaf('不用改')], agent: async (s) => {
+		reply = await s.call('finish', { approach: '看过了，不用改', note: '已经满足' });
+		await s.call('give_up', { kind: 'missing', reason: '要求已经满足，不需要改文件' });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('不用改') === 'blocked', 6000);
+	assert.equal(sessions(p).length, 1);
+	assert.match(reply, /没有任何改动/); assert.match(reply, /already_solved/); assert.match(reply, /give_up/);
+});
+
+test('交付被退回后没有接着处理就结束：记录里写明，下一次会话看得到', async (t) => {
+	const p = await project({ leaves: [leaf('两步', {}, { checks: [`node -e "import('./src/n.mjs').then(m=>process.exit(m.n===2?0:1),()=>process.exit(1))"`] })], agent: async (s) => {
+		s.put({ 'src/n.mjs': `export const n = ${p.hub.attempts(s.issue, 0).length + 1};\n` });
+		await s.call('finish', { approach: '自称修好了', note: '好了' });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('两步') === 'closed', 15_000);
+	assert.equal(sessions(p).length, 2);
+	assert.match(sessions(p)[1].brief, /自称修好了.*没有变化。.*交付时检查没有通过/);
+});
