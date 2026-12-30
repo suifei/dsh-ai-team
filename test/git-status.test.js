@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +19,14 @@ function repo(t) {
 	git('commit', '-qm', 'base');
 	return { root, git };
 }
+
+test('the background probe never takes the index lock away from the user', async (t) => {
+	const { root } = repo(t), index = join(root, '.git', 'index');
+	utimesSync(join(root, 'a.txt'), new Date(0), new Date(0));
+	const before = readFileSync(index);
+	assert.equal((await probeGitWorkspace(root)).ready, true);
+	assert.ok(before.equals(readFileSync(index)), 'status refreshed the index, so it held the lock');
+});
 
 test('a clean committed repository is a usable baseline; probes do not change HEAD or status', async (t) => {
 	const { root, git } = repo(t);
