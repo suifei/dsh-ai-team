@@ -22,7 +22,7 @@ function fakeHost(brains, sessions = []) {
 			const agent = { id: sessionId, session: { id: sessionId }, ctx: scope, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup(message) {
 				done = (async () => {
 					const role = /工程师，一次/.test(row.system) ? 'agent' : /团队里的 QA/.test(row.system) ? 'qa' : 'pmo', brief = message.content[0].text; let concluded = false;
-					row.role = role; row.brief = brief;
+					row.role = role; row.brief = brief; row.attached = message.content.slice(1);
 					const turn = (content) => { emit('step/start'); emit('assistant/message', { message: { content }, usage: { inputTokens: 100, cacheReadTokens: 400, outputTokens: 20 } }); emit('step/end'); };
 					const s = { brief, cwd: meta.cwd, put: (files) => put(meta.cwd, files), async call(name, args = {}) { turn([]); if (stopped || signal?.aborted) throw new Error('stop'); const text = await row.tools.get(name).execute(args, { concludeTurn: () => { concluded = true; } }); if (concluded) throw new Error('stop'); return text; } };
 					let text = '';
@@ -159,4 +159,33 @@ test('新建项目时写的目标，建好仓库后先交给 PMO；“创建仓�
 	for (const body of ['目标是书架', '还要能搜索']) await call(host, 'POST', `projects/${id}/commands`, { type: 'stream.post', payload: { body } });
 	await replies(2);
 	assert.deepEqual(heard(), ['人类：项目目标：目标是书架', 'PMO：收到。', '人类：还要能搜索'], '同一个目标不交给 PMO 两次，别的话照常转达');
+});
+
+test('人类在对话里发的图片和文件原样交给 PMO：开工前发的、重启后补回来的、隔了几句话再看，都在', { timeout: 30_000 }, async (t) => {
+	const home = mkdtempSync(join(realpathSync(tmpdir()), 'ai-team-core-')), saved = { ...process.env }, all = []; let host;
+	Object.assign(process.env, { DSH_HOME: home, DSH_PROFILE: 'test', GIT_CONFIG_GLOBAL: join(home, 'gitconfig') });
+	put(home, { gitconfig: '[user]\nname = 张三\nemail = zhang@example.com\n' });
+	const boot = async () => { await host?.dispose(); host = fakeHost({ pmo: async () => '收到。' }, all); apply(host.ctx, { diagLevel: 'off', coreHome: home }); await call(host, 'GET', 'health'); };
+	t.after(async () => { await host.dispose(); for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]; Object.assign(process.env, saved); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
+	await boot();
+	const id = (letter) => `sha256:${letter.repeat(64)}`, file = { type: 'file', attachment: { attachmentId: id('a'), bytes: 53, name: '树种.csv' } };
+	const image = (letter) => ({ type: 'image', attachment: { attachmentId: id(letter), mediaType: 'image/png', bytes: 9, width: 4, height: 3 } });
+	const open = async (name, restart) => {
+		const root = join(home, name); mkdirSync(root);
+		await call(host, 'POST', 'projects/prj_main/commands', { type: 'project.create', payload: { name, goal: `目标是${name}`, workspacePath: root } });
+		const project = (await call(host, 'GET', 'bootstrap')).body.projects.find((row) => row.name === name).id;
+		const until = async (count, text) => { for (let n = 0; n < 500; n += 1) { if ((await call(host, 'GET', `bootstrap?project=${project}`)).body.stream.filter((row) => row.body?.includes(text)).length >= count) return; await new Promise((resolve) => setTimeout(resolve, 20)); } assert.fail(`${name}：等不到第 ${count} 次“${text}”`); };
+		const say = async (body, attachments) => assert.equal((await call(host, 'POST', `projects/${project}/commands`, { type: 'stream.post', payload: { body, attachments } })).status, 200);
+		await until(1, '回复“创建仓库”'); await say('按附件做', [file, image('b')]);
+		if (restart) { await until(2, '回复“创建仓库”'); await boot(); await until(3, '回复“创建仓库”'); }
+		await say('创建仓库'); await until(1, '收到。');
+		return { until, say, seen: () => { const { brief, attached } = all.findLast((row) => row.brief); return [/# 最近的对话\n([\s\S]*?)\n\n#/.exec(brief)[1].split('\n').filter((line) => /附|最后/.test(line)), attached]; } };
+	};
+	for (const restart of [false, true]) {
+		const { until, say, seen } = await open(restart ? '重启过的' : '普通的', restart); let [lines, attached] = seen();
+		assert.deepEqual(lines.slice(0, 2), ['人类：按附件做', '（附：1 张图片，1 个文件（树种.csv））']); assert.match(lines[2] ?? '', /最后.*写进任务/); assert.deepEqual(attached, [file, image('b')]);
+		await say('', [image('c')]); await until(2, '收到。'); [lines, attached] = seen();
+		assert.deepEqual(lines.slice(-3, -1), ['人类：附：1 张图片', '（附：1 张图片）']);
+		assert.deepEqual(attached, [file, image('b'), image('c')], '每次会话都是新的，看得到的对话，附件也要一起给');
+	}
 });

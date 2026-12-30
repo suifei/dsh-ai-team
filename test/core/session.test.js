@@ -143,3 +143,9 @@ test('会话里只有给这个角色的工具能用。别的插件直接加进�
 	for (const name of ['cua_run_code', 'cua', 'bash', 'web_search', 'task']) assert.match(ask(name) ?? '', /没有给你/, name);
 	assert.equal(ask('run_code'), undefined, '成员选了 PTC 预设时，这是它唯一的入口，程序里的每次工具调用另外检查');
 });
+
+test('人类发的图片和文件跟在开场消息后面，一起交给模型', async () => {
+	const file = { type: 'file', attachment: { attachmentId: `sha256:${'a'.repeat(64)}`, bytes: 53, name: '树种.csv' } };
+	assert.deepEqual((await opened({ attachments: [file] })).asked, [[{ type: 'text', text: '开场' }, file]]);
+	assert.deepEqual((await opened({})).asked, [[{ type: 'text', text: '开场' }]]);
+});
