@@ -6,6 +6,7 @@
  */
 import { join } from 'node:path';
 import { chooseMain, loadConfig } from './config.js';
+import { branchQuestion, decide, HOLD, NO_BRANCH, QUESTIONS } from './decide.js';
 import { Engine } from './engine.js';
 import { languageFor, msg, reasonOf, render } from './messages.js';
 import { initRepo, inspect, previewInit } from './repo.js';
@@ -138,13 +139,22 @@ export class Project {
 	sendNow(id) { return this.#next(() => this.#engine?.sendNow(id) ?? false); }
 	/** 撤回还没轮到的一句。 */
 	withdraw(id) { return this.#next(() => this.#engine?.hub.withdraw(id) ?? false); }
+	/** 回答程序的问题，词表没认出来的，问一次模型。没有成员能问、没答上来，都是 null：照没认出来办。 */
+	async #ask(question, text) {
+		const { session, roster, root, held, log } = this.#host;
+		return held?.() ? null : (await decide({ session, roster, cwd: root, log, signal: AbortSignal.timeout(HOLD) }, text, question)).pick;
+	}
+	async #branch(text) {
+		const names = (await inspect(this.#host.root)).branches ?? [], pick = choosing(text, names) ?? await this.#ask(branchQuestion(names), text);
+		return pick === NO_BRANCH ? null : pick;
+	}
 	/** 还没开工时，先看这句话是不是在回答程序的问题。不是的先记下，开工后交给 PMO。 */
 	async #settle(row) {
 		const { root } = this.#host, before = this.#asked;
 		this.#heard.unshift(row.text);
-		const main = before === 'no_main' ? choosing(row.text, (await inspect(root)).branches ?? []) : null;
+		const main = before === 'no_main' ? await this.#branch(row.text) : null;
 		if (main) { chooseMain(root, main); this.#asked = null; this.#answer(msg('main_is', { name: main, file: join(root, '.ai-team', 'config.yaml') })); }
-		else if (NEEDS_REPO.has(before) && creating(row.text)) { await initRepo(root); this.#asked = null; }
+		else if (NEEDS_REPO.has(before) && (creating(row.text) || await this.#ask(QUESTIONS.repository, row.text) === 'create')) { await initRepo(root); this.#asked = null; }
 		else this.#early.push(row);
 		await this.#open();
 		if (!this.#engine && before && this.#asked === before) this.#answer(msg('noted', { next: msg(NEEDS_REPO.has(before) ? 'next_create' : before === 'no_main' ? 'next_main' : 'next_fix') }));

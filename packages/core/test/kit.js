@@ -43,7 +43,15 @@ export class Down extends Error {}
 
 /** 把脚本变成会话。window 是模型自己的上下文窗口，s.full() 是单次回复到了模型的上限。脚本拿到 s：s.call(工具, 参数)、s.put(文件)、s.read(文件)、s.issue、s.brief。用量按上下文长度估算。 */
 export function actor(scripts, trace = []) {
+	/** 选择题不算会话，另外记在 trace.choices 里。scripts.decide(题, spec) 返回选哪一项；没写的都选最后一项，也就是“都不是”。 */
+	const choose = async (spec) => {
+		(trace.choices ??= []).push({ ...spec.choice, spec });
+		const last = Object.keys(spec.choice.options).at(-1), cut = new Promise((resolve) => { spec.signal?.addEventListener('abort', () => resolve({ ended: 'aborted', text: '' }), { once: true }); });
+		const answer = async () => { try { return { ended: 'done', text: await scripts.decide?.(spec.choice, spec) ?? last, steps: 1, input: 300, output: 5 }; } catch (error) { if (error instanceof Down) return { ended: 'down', text: '', error: error.message }; throw error; } };
+		return spec.signal?.aborted ? { ended: 'aborted', text: '' } : Promise.race([answer(), cut]);
+	};
 	return async (spec) => {
+		if (spec.choice) return choose(spec);
 		const script = scripts[spec.role], tools = new Map(spec.tools.map((tool) => [tool.name, tool]));
 		let steps = 0, input = 0, output = 0, context = spec.system.length + spec.brief.length;
 		const row = { role: spec.role, kind: spec.kind, member: spec.member, issue: spec.issue, model: spec.model?.model, provider: spec.model?.provider, brief: spec.brief, system: spec.system, calls: [], notes: [], files: [], contexts: [] };
@@ -105,9 +113,9 @@ export const approve = async (s) => { await s.call('verdict', { pass: true }); }
 export const leaf = (id, files, more = {}) => ({ id, goal: 'G1', title: id, accept: '检查全部通过', detail: JSON.stringify(files ? { files } : {}), ...more });
 
 /** 开一个项目。goals/leaves 直接以“人类已确认”的方式写入。language：人类用的语言，程序说给人类听的话按它来。 */
-export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock, steps = {}, library = {}, language = 'zh', offer = '示例' } = {}) {
+export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, decide, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock, steps = {}, library = {}, language = 'zh', offer = '示例' } = {}) {
 	const trace = [], logs = [], roster = { pmo: { name: 'PMO', models: M('m1') }, agents: agents.map((name) => ({ name, models })), qas: qas.map((name) => ({ name, models: M('m1') })) };
-	const scripts = { pmo, qa, handoff, window };
+	const scripts = { pmo, qa, handoff, window, decide };
 	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: { ...DEFAULTS, ...config }, language, now: clock?.now ?? Date.now, log: (row) => logs.push(row) });
 	const { hub } = engine;
 	const p = { engine, hub, root, trace, logs, roster, scripts,

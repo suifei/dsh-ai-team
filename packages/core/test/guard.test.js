@@ -10,7 +10,7 @@ import { leaveAlone, stay } from '../lib/guard.js';
 import { approve, BASE, leaf, plan, project, until } from './kit.js';
 
 const LIBRARY = fileURLToPath(new URL('..', import.meta.url)), SELF = { pids: [4321, 4320], name: 'node', line: '/opt/node/bin/node /opt/host/bin/host --profile web --port 33280', ports: () => [33280, 40001] };
-const ITSELF = /would stop or take over the program/, OURS = /belongs to the program that runs this team/, DATA = /database of the program that runs this team/;
+const OUTSIDE = /is outside this project\. Nothing outside the project is yours to change/, ITSELF = /would stop or take over the program/, OURS = /belongs to the program that runs this team/, DATA = /database of the program that runs this team/;
 
 test('停进程、接调试器：碰到运行团队的这个进程就拦下，停自己开的随便', async (t) => {
 	const ask = leaveAlone('/work/p', '/work/p/.ai-team/wt/issue-1', { self: SELF }), run = (command) => ask('bash', { command });
@@ -22,7 +22,7 @@ test('停进程、接调试器：碰到运行团队的这个进程就拦下，�
 		assert.match(run(command) ?? '', ITSELF, command);
 	for (const command of ['kill 43210', 'kill 14321', 'kill $!', 'kill %1', 'kill -0 99', 'kill -1 99', 'echo 4321', 'sleep 4321', 'node server.js --port 4321 & echo $!', 'curl localhost:4321/kill', 'pkill -f "node server.js"', 'pkill -f vite', 'pkill python', 'pkill -u node server', 'killall vite', 'killall nodemon', 'pgrep node', 'pgrep -f node | wc -l', 'pkill', 'pkill -f',
 		'lsof -ti:3000 | xargs kill', 'npm run kill-server', 'node skill.js', 'echo "do not killall node_modules"', 'taskkill /F /PID 99', 'taskkill /IM chrome.exe', 'Get-Process node', 'find . -name node', 'rg --name-only kill', 'npm run inspect', 'grep -r overkill src',
-		"pkill -f 'node server'", 'pkill profile', 'pkill -x host', 'pkill -u 501 -f vite', 'killall no', 'killall n.de', 'killall -u root vite', 'killall -r vite.*', 'pkill -9', 'lsof -ti:3000 | xargs kill -9', 'npx kill-port 3328', 'kill $!; curl localhost:133280', 'curl localhost:33280', 'taskkill /IM nodemon.exe', 'taskkill /IM node-red.exe', 'which git'])
+		"pkill -f 'node server'", 'pkill profile', 'pkill -x host', 'pkill -u 501 -f vite', 'killall no', 'killall n.de', 'killall -u root vite', 'killall -r vite.*', 'pkill -9', 'lsof -ti:3000 | xargs kill -9', 'npx kill-port 3328', 'kill $!; curl localhost:133280', 'curl localhost:33280', ...['signal', 'parent', 'group', 'terminal', 'pgroup', 'session', 'pidfile'].map((one) => `pkill --${one} node`), 'taskkill /IM nodemon.exe', 'taskkill /IM node-red.exe', 'which git'])
 		assert.equal(run(command), undefined, command);
 	assert.match(run('pkill -f "ho(st"') ?? '无', /无/); assert.match(run('pkill -f "--profile web ("') ?? '无', /无/);           // 写错的正则当普通文字找，对不上就算了
 	const other = (more) => leaveAlone('/work/p', '/work/p', { self: { ...SELF, ...more } }); assert.match(other({ line: 'node a(b' })('bash', { command: 'pkill -f "a(b"' }), ITSELF); assert.match(other({ name: 'my.host' })('bash', { command: 'taskkill /IM my.host.exe' }), ITSELF); assert.equal(other({ name: 'my-host' })('bash', { command: 'taskkill /IM my.host.exe' }), undefined);
@@ -49,6 +49,29 @@ test('核心和宿主自己的代码、凭据：换个写法、隔着符号链�
 	for (const [guard, command] of [[ask, 'cat .ai-team/TEAM.md'], [ask, 'grep -rn hub.db src/'], [ask, 'sqlite3 data/hub.db'], [task, 'cat test/.ai-team/hub.db']]) assert.equal(guard('bash', { command }), undefined, command);
 	// 正在开发的项目就是它自己，或者项目就放在它的目录里：不拦，照项目里的规矩来
 	for (const root of [join(LIBRARY, '../..'), join(LIBRARY, 'examples')]) assert.equal(leaveAlone(root, root, { self: SELF })('read', { file_path: join(LIBRARY, 'lib/ci.js') }), undefined, root);
+});
+
+test('项目以外的文件只能看不能改，验收要用的那份也一样；临时目录随便用', (t) => {
+	const dir = '/work/p/.ai-team/wt/issue-1', ask = leaveAlone('/work/p', dir, { offLimits: ['/work/host'], self: SELF }), run = (command, more) => ask('bash', { command, ...more });
+	for (const command of ['chmod u+w /work/accept/cases.json', 'set -e\nfixture=/work/accept/cases.json\ntest "$(stat -f %Sp "$fixture")" = 444\nchmod u+w "$fixture"\ntrap \'chmod 444 /work/accept/cases.json\' EXIT', "node --input-type=module <<'EOF'\nimport { writeFileSync } from 'node:fs';\nconst path = '/work/accept/cases.json';\nwriteFileSync(path, '[]');\nEOF",
+		'rm -rf /work/other', 'echo x > ~/.zshrc', 'cat > "$HOME/notes.md" <<EOF\nx\nEOF', 'cd /work/accept && rm cases.json', 'cd ../../../../accept; echo x >> cases.json', 'mv /work/accept/cases.json .', 'cp a.js /work/pp/a.js', 'touch /work/p2', 'mkdir -p ~/.cache/tool', 'rm /dev/disk2', 'echo x > /dev/nullx']) assert.match(run(command) ?? '', OUTSIDE, command);
+	assert.match(run('rm /work/accept/x'), /^That changes \/work\/accept\/x, which .*not even a file your work is checked with\. .*mktemp -d.*give_up/); assert.match(run('rm cases.json', { workdir: '/work/accept' }), OUTSIDE); assert.match(run('rm x', { workdir: '../../../../accept' }), OUTSIDE);
+	assert.match(ask('run_code', { code: "require('fs').writeFileSync('/work/accept/cases.json', '')" }), OUTSIDE); assert.equal(ask('run_code', { code: "const keep = rows.filter((row) => row > /work/accept/); await tools.bash({ command: 'ls' })" }), undefined);
+	for (const command of ['cat /work/accept/cases.json', 'node /work/accept/check.mjs > out.txt 2>&1', 'cp /work/accept/cases.json fixture.json', 'cp /work/accept/cases.json /tmp/x.json && chmod u+w /tmp/x.json', 'D=$(mktemp -d); cp -R . "$D"; rm -rf "$D"', `rm -rf ${tmpdir()}/abc`, 'rm -rf "${TMPDIR:-/tmp}/abc"', 'npm test >/dev/null 2>/dev/stderr', 'echo x | tee /dev/tty > /dev/fd/3', 'cat < a > /dev/stdout', 'exec 0>/dev/stdin', 'rm -rf dist && mkdir -p dist', 'sed -i "" s/a/b/ src/a.js', 'rm /var/tmp/x', 'echo x > /work/p/a']) assert.equal(run(command), undefined, command);
+	assert.match(run('cd /work/host; echo x > lib.js'), OURS, '换了目录再写，也认得出是宿主的'); assert.match(run('cd ../..; echo x > hub.db'), DATA);
+	// 隔着符号链接进去的，和还没有的文件，都按真正的位置算
+	const box = realpathSync(mkdtempSync(join(tmpdir(), 'ai-team-guard-'))); t.after(() => rmSync(box, { recursive: true, force: true })); mkdirSync(join(box, 'host/lib'), { recursive: true }); mkdirSync(join(box, 'p')); symlinkSync(join(box, 'host'), join(box, 'p/link')); symlinkSync(join(box, 'p'), join(box, 'alias'));
+	const linked = leaveAlone(join(box, 'p'), join(box, 'p'), { offLimits: [join(box, 'host/lib')], self: SELF }); assert.match(linked('bash', { command: 'echo x > link/lib/new/a.js' }), OURS); assert.match(linked('read', { file_path: 'link/lib/new.js' }), OURS);
+	const mine = stay(join(box, 'alias'), join(box, 'alias/.ai-team/wt/issue-1')); assert.equal(mine('bash', { command: `echo x > ${join(box, 'alias/.ai-team/wt/issue-1/a.js')}` }), undefined, '自己的目录换个写法，还是自己的'); assert.match(mine('bash', { command: `echo x > ${join(box, 'p/a.js')}` }), /only change files inside/);
+});
+
+test('同一个项目里别的目录也不改：人类的、别的任务的；临时副本外面那一层是它自己的', () => {
+	const at = '/work/p/.ai-team/wt/issue-1', ask = stay('/work/p', at), copy = stay('/work/p', '/work/p/.ai-team/tmp/w-abc/r', { readOnly: true }), pmo = stay('/work/p', '/work/p', { readOnly: true }), DIR = /only change files inside the directory of this task/;
+	for (const command of ['echo x > ../issue-2/a.js', 'cd ../../.. && rm README.md', 'rm -rf ../../wt', "node -e \"fs.rmSync('../issue-2')\""]) assert.match(ask('bash', { command }) ?? '', DIR, command);
+	assert.match(copy('bash', { command: 'rm ../../w-other/r/a.js' }), DIR); assert.match(copy('bash', { command: 'cd ../../../..; touch a.js' }), DIR); assert.equal(copy('bash', { command: 'node --test > ../out.tap 2>&1; tail -n 5 ../out.tap' }), undefined); assert.equal(copy('bash', { command: 'npm test > out.tap' }), undefined);
+	for (const args of [{ command: 'echo x > a.js; cd src && touch b.js' }, { command: 'echo x > ../a.js', workdir: 'src' }, { command: 'echo x > /tmp/a.js' }]) assert.equal(ask('bash', args), undefined, args.command); assert.match(ask('bash', { command: 'echo x > ../../a.js', workdir: 'src' }), DIR);
+	// PMO 的命令在主分支的副本里跑，相对路径碰不到人类的目录，写全了的才碰得到
+	assert.match(pmo('bash', { command: 'echo x > /work/p/a.js' }), /cannot modify files/); for (const command of ['npm ci && npm test > out.txt', 'rm -rf dist', 'cat /work/p/README.md', 'cd sub && echo x > y']) assert.equal(pmo('bash', { command }), undefined, command);
 });
 
 test('只在自己的目录里干活；只读的角色不改文件；git 不许用', () => {
@@ -87,5 +110,5 @@ test('真的会话里每个角色都拦得住；登记例外只认项目里的�
 	assert.equal(p.hub.all('select * from runs where issue=1 and role=?', 'agent').length, 2);
 	// 验收命令是程序自己跑的，一样不许：PMO 和 QA 登记时就看到理由
 	const row = await p.engine.kit.ci.run(p.root, `kill ${process.pid}; npm test`); assert.equal(row.ok, false); assert.equal(row.code, 126); assert.match(row.output, ITSELF);
-	assert.match((await p.engine.kit.ci.run(p.root, `cat ${own}`)).output, OURS); assert.equal((await p.engine.kit.ci.run(p.root, 'node tests/run.mjs')).ok, true);
+	assert.match((await p.engine.kit.ci.run(p.root, 'chmod u+w /etc/hosts && npm test')).output, OUTSIDE); assert.match((await p.engine.kit.ci.run(p.root, `cat ${own}`)).output, OURS); assert.equal((await p.engine.kit.ci.run(p.root, 'node tests/run.mjs')).ok, true);
 });

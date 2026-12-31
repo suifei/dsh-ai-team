@@ -128,17 +128,17 @@ export function approval(text) {
 const LATER = SPOKEN.flatMap((language) => words(language, 'later')).map((word) => ` ${bare(light(word))} `);
 /** 说了“做完、等……之后、如果”，就不是现在。 */
 const postponed = (text) => { const said = ` ${bare(light(text)).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')} `; return LATER.some((word) => said.includes(DENSE.test(word) ? word.trim() : word)); };
-/** 现在就要做的那一件事：开口第一句就说的；或者话很短，先说了原因再说的（“不对，停”“重启好了，继续”）。同时说了 against 的，拿不准，不算。 */
-function now(text, bit, against) {
+/** 现在就要做的那一件事：开口第一句就说的；或者话很短，先说了原因再说的（“不对，停”“重启好了，继续”）。同时说了 against 的，拿不准，不算；说了 besides 的，是另外一件事。 */
+function now(text, bit, against, besides = 0) {
 	const parts = clauses(text), all = parts.reduce((bits, part) => bits | (part.said ?? 0), 0);
 	if (!(all & bit) || (all & against)) return null;
-	if (parts.every((part) => part.said !== null)) return { whole: true };
+	if (parts.every((part) => part.said !== null)) return { whole: (all & besides) === 0 };
 	const at = parts.findIndex((part) => (part.said & bit) !== 0), ahead = parts.slice(0, at), reason = ahead.filter((part) => part.said === null).map((part) => part.text).join(' ');
 	if (ahead.some((part) => part.said & GO)) return null;                                          // “开始，暂停，重置”是在说几个按钮
 	return reason === '' || (at === parts.length - 1 && [...reason].length <= (DENSE.test(reason) ? 12 : 40) && !postponed(reason)) ? { whole: false } : null;
 }
-/** 是不是叫停。wait 只说了“等一下”：正等着人类回话时，意思是让我想想，不是叫停。不是就返回 null。 */
-export const stopping = (text) => now(text, STOP, 0) ?? (now(text, WAIT, STOP)?.whole ? { whole: true, wait: true } : null);
+/** 是不是叫停。“先停一下，方案同意”不只是叫停，还答应了提案。wait 只说了“等一下”：正等着人类回话时，意思是让我想想，不是叫停。不是就返回 null。 */
+export const stopping = (text) => now(text, STOP, 0, CONFIRM | PROPOSAL) ?? (now(text, WAIT, STOP)?.whole ? { whole: true, wait: true } : null);
 /** 是不是接着做。停下来的时候才有意义。 */
 export const resuming = (text) => now(text, GO, STOP | WAIT);
 /** 是不是同意创建仓库。 */

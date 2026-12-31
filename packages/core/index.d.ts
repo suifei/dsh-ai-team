@@ -40,8 +40,14 @@ export interface Tool {
 export interface SessionSpec {
 	role: 'pmo' | 'agent' | 'qa';
 	member: string;
-	/** 做什么：talk 回应人类，blocked 处理做不下去的任务，integrate 集成审查，stalled 项目停住，code 写代码，reply 查资料写结论，review 审查。 */
-	kind: 'talk' | 'blocked' | 'integrate' | 'stalled' | 'code' | 'reply' | 'review';
+	/** 做什么：talk 回应人类，blocked 处理做不下去的任务，integrate 集成审查，stalled 项目停住，code 写代码，reply 查资料写结论，review 审查，decide 回答一道选择题。 */
+	kind: 'talk' | 'blocked' | 'integrate' | 'stalled' | 'code' | 'reply' | 'review' | 'decide';
+	/**
+	 * 只有 decide 才有：程序拿不准的判断，交给模型选一个答案，比如人类的一句话是不是在叫停。没有工具，一问一答，人类在等，要快：
+	 * 用这个模型最低的思考档，不带项目规则和技能，不用在界面上显示成一次会话。题目已经写在 system 和 brief 里，照常问就行；
+	 * 宿主有专门的决策模型，也可以把 choice 直接交给它。选中的那一项的名字放进 result.text。
+	 */
+	choice?: { content: string; question: string; options: Record<string, string> };
 	/** 任务编号。PMO 的会话不属于哪条任务，是 null。 */
 	issue: number | null;
 	/** 给界面用的标题，已经是人类的语言。 */

@@ -270,3 +270,15 @@ test('宿主把哪几种规则文件带进了会话，由它自己发的那条�
 	await says({ kind: 'agent-instructions', baselineIdentity: JSON.stringify({ instructionFileCandidates: ['AGENTS.md', '规矩.md', 3, ''] }) }); await says({ kind: 'agent-instructions', baselineIdentity: '不是 JSON' }); await says({ kind: 'agent-instructions' }); await says({ kind: 'runtime-context', baselineIdentity: '{}' });
 	assert.deepEqual(got, [['AGENTS.md', '规矩.md'], [], []]);
 });
+
+test('一道选择题：不开会话，直接问一次模型，用它最低的思考档；用量照样按处理总量记', async () => {
+	const calls = [], answer = (parts, { efforts = [{ id: 'low' }, { id: 'high' }], fail } = {}) => ({ prepareCall: async (route, signal, configure) => {
+		if (fail) throw fail; const config = { ...route, ...configure(Object.freeze({}), { reasoning: efforts && { efforts } }) }; return { config, stream: async function* (options) { calls.push(options); for (const part of parts) yield part; } };
+	} }), usage = { type: 'usage', usage: { inputTokens: 100, cacheReadTokens: 200, outputTokens: 30 } }, stop = { type: 'finish', reason: { kind: 'stop' } };
+	const ask = (llm, more = {}) => createDshSession({ service: (name) => ({ llm, agents: { create: () => assert.fail('不该开会话') } })[name] })({ kind: 'decide', choice: {}, role: 'pmo', issue: null, cwd: '/', model: { provider: 'p', model: 'm', reasoningEffort: 'high', maxTokens: 9 }, system: 'S', brief: 'B', baseTools: [], tools: [], ...more });
+	const good = await ask(answer([{ type: 'reasoning-delta', text: '想想' }, { type: 'text-delta', text: ' st' }, { type: 'text-delta', text: 'op\n' }, usage, stop])); assert.deepEqual(good, { ended: 'done', text: 'stop', steps: 1, input: 300, output: 30, cached: 200, error: undefined });
+	assert.deepEqual(calls[0], { provider: 'p', model: 'm', reasoningEffort: 'low', system: 'S', messages: [{ role: 'user', content: [{ type: 'text', text: 'B' }] }], signal: undefined }); for (const efforts of [null, []]) { await ask(answer([stop], { efforts })); assert.ok(!('reasoningEffort' in calls.at(-1)), '不会思考的模型，不提思考档'); }
+	const failed = (failure) => [{ type: 'finish', reason: { kind: 'error', failure } }]; assert.deepEqual([await ask(answer(failed({ message: 'bad gateway' })))].map((row) => [row.ended, row.error]), [['down', 'bad gateway']]); assert.equal((await ask(answer([], { fail: new Error('没有这个模型') }))).ended, 'down'); assert.equal((await ask(undefined)).ended, 'down', '宿主没有模型服务');
+	for (const parts of [[], [{ type: 'text-delta', text: 'sto' }, { type: 'finish', reason: { kind: 'max-tokens' } }]]) { const row = await ask(answer(parts)); assert.equal(row.ended, 'error', '话没说完，不能算数'); assert.match(row.error, /ended with (nothing|max-tokens)/); }
+	assert.equal((await ask(answer([stop]), { signal: AbortSignal.abort() })).ended, 'aborted');
+});

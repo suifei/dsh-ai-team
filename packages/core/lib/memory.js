@@ -86,14 +86,14 @@ async function* everything(kit, words, self) {
 	for (const row of await repo.grep(words)) docs.set(row.file, [...(docs.get(row.file) ?? []), row]);
 	for (const [file, rows] of docs) yield page(file, file, [{ at: `Document, ${rows.length > 1 ? 'lines' : 'line'} ${firstOf(rows, 5, { show: (row) => row.line }).join(', ')}`, text: rows.map((row) => row.text).join('\n') }]);
 	for (const row of await kit.library.pages()) yield page(row.id, row.id, [{ at: 'Description', text: row.about }]);
-	const runs = hub.all('select * from runs where id is not ? order by id desc', self);                          // 自己这一次不算，刚说过的话不用再告诉它一遍
+	const runs = hub.runs(self);                                                                // 自己这一次不算，刚说过的话不用再告诉它一遍
 	for (let at = 0; at < runs.length; at += 8) yield* await Promise.all(runs.slice(at, at + 8).map((run) => sessionPage(kit, run)));
 }
 
 // ---------------------------------------------------------------- 看目录、按编号看、按关键词找
 /** 不知道有什么时看的目录：每样一行，写明看原文要填的编号。 */
 async function index(kit) {
-	const { hub, repo } = kit, { system, goals } = boardRows(hub), agreed = hub.agreements(), standing = standingPages(kit), plans = hub.all('select * from proposals order by id'), docs = await repo.docs(), more = await kit.library.pages(), said = hub.conversation().length;
+	const { hub, repo } = kit, { system, goals } = boardRows(hub), agreed = hub.agreements(), standing = standingPages(kit), plans = hub.all('select * from proposals order by id'), docs = await repo.docs(), more = await kit.library.pages(), said = hub.conversation().length, runs = hub.runs();
 	const section = (name, rows, empty) => rows.length > 0 || empty ? `## ${name}\n${listing(rows, empty)}` : '';
 	return [`The records the whole team shares. Give an id to read one, find to search all of them by keywords, or both to search in that one only.\n${system}`,
 		section('Goals and tasks', goals.map(({ goal, state, tasks }) => [`${goal.id} (${state}): ${short(goal.text)}`, ...tasks].join('\n  - ')), 'No goals yet'),
@@ -102,7 +102,7 @@ async function index(kit) {
 		section('Reference', ['project: result of the trial run, tests that get in each other’s way, files the human put into the main folder', `${TEAM_PAGE}: team rules, ${ALWAYS}`, ...(standing.length > 0 ? [`memory: ${count(standing.length, 'entry', 'entries')} written by the human; the id “memory” lists them`] : []),
 			...firstOf(docs, 30, { where: ' documents; the id “documents” lists them all', show: (row) => `${row.file}${kit.ruleFiles().includes(row.file) ? `: project rules, ${ALWAYS}` : row.title ? `: ${row.title}` : ''}` }),
 			...['skill', 'MCP'].flatMap((kind) => { const rows = more.filter((row) => row.id.startsWith(`${kind} `)); return rows.length > 0 ? [`${kind}: ${rows.length}; the id “${kind}” lists them`] : []; })]),
-		section('Latest sessions', hub.all('select * from runs order by id desc limit 20').map(runLine)), hub.count('select count(*) n from runs') > 20 ? 'For older ones use the id “sessions”, or read a task: it lists the sessions that worked on it.' : ''].filter(Boolean).join('\n\n');
+		section('Latest sessions', runs.slice(0, 20).map(runLine)), runs.length > 20 ? 'For older ones use the id “sessions”, or read a task: it lists the sessions that worked on it.' : ''].filter(Boolean).join('\n\n');
 }
 
 /** 只写了类别、没写编号的，给清单。 */
@@ -116,7 +116,7 @@ async function listOf(kit, kind) {
 		}
 		case 'proposal': return page('proposals', 'Proposals', hub.all('select * from proposals order by id').map((row) => ({ at: planPage(row).title, text: row.text })));
 		case 'chat': return chatPage(kit);
-		case 'session': return page('sessions', 'Sessions', [{ at: '', text: listing(hub.all('select * from runs order by id').map(runLine)) }]);
+		case 'session': return page('sessions', 'Sessions', [{ at: '', text: listing(hub.runs().reverse().map(runLine)) }]);
 		case 'project': return projectPage(kit);
 		case 'memory': return page('memory', 'Memory', standingPages(kit).map((one) => ({ at: one.title, text: one.parts[0].text })));
 		case 'document': return page('documents', 'Documents', [{ at: '', text: listing((await repo.docs()).map((row) => `${row.file}${row.title ? `: ${row.title}` : ''}`)) }]);

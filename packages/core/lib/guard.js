@@ -3,28 +3,35 @@
  * 防的是走错地方，不防恶意代码：只看得到命令的文字，拐个弯就认不出来。真要隔离，由宿主在系统那一层做。
  */
 import { realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, isAbsolute, relative, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { written } from './writes.js';
 
 const slash = (path) => path.replaceAll('\\', '/').replace(/\/+$/, '');
 const within = (path, top) => path === top || path.startsWith(`${top}/`);
-/** 真正的位置。包管理器装的目录常常是符号链接，同一个文件有好几个写法。 */
-const real = (path) => { try { return slash(realpathSync(path)); } catch { return slash(path); } };
+/** 真正的位置。包管理器装的目录常常是符号链接，同一个文件有好几个写法。还没有的文件，看它要放进哪个目录。 */
+function real(path) { try { return slash(realpathSync(path)); } catch { const up = dirname(path); return up === path ? slash(path) : `${real(up)}/${basename(path)}`; } }
 /** 一条命令拆成词，引号里的算一个。只用来看名字和编号，不求和命令行解释器完全一样。 */
 const words = (text) => [...text.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g)].map(([, a, b, c]) => a ?? b ?? c);
 /** 命令，或者模型写的一段程序：有的宿主让模型写代码来调工具，那里面也能直接起进程。 */
 const commandOf = (args) => args?.command ?? args?.script ?? args?.code;
+/** 不是文件的那几个，谁都可以写。要在找真正的位置之前看：它们是链接，指到哪里看标准输出接在哪。 */
+const FREE = /^\/dev\/(null|tty|std(in|out|err)|fd\/\d+)$/;
+/** 明写着要改的文件。dir：在哪个目录里跑，不知道就只看绝对路径。 */
+const writesOf = (args, dir) => written(commandOf(args), dir, { program: args.command === undefined && args.script === undefined }).filter((path) => !FREE.test(path)).map(real);
 
 /** 每个会话只在自己的目录里干活。readOnly：这个角色不改文件。 */
 export function stay(root, dir, { readOnly = false } = {}) {
-	const [top, here] = [slash(root), slash(dir)];
+	const [top, here] = [slash(root), slash(dir)], copy = here === top;                   // PMO 的命令在主分支的副本里跑，相对路径碰不到人类的目录
+	const whole = real(root), own = dirname(dirname(here)) === `${top}/.ai-team/tmp` ? dirname(real(dir)) : real(dir);        // 临时副本外面那一层也是它的，用完一起删
 	return (name, args) => {
 		const command = commandOf(args), at = args?.workdir, path = args?.file_path ?? args?.path;
 		if (typeof at === 'string' && within(slash(resolve(dir, at)), top) && !within(slash(resolve(dir, at)), here)) return `You can only work inside the directory of this task: ${dir}`;
 		if (typeof command === 'string') {
 			if (/(^|[\s;&|(`"'/\\])git(\.exe)?(?=[\s"'`;|&)])/.test(command)) return 'git commands are disabled. The program commits, syncs and merges. To see the changes, use the diff tool';
 			if (slash(command).replaceAll(here, '').includes(top)) return `You can only work inside the directory of this task: ${dir}`;
+			if (writesOf(args, copy ? undefined : resolve(dir, at ?? '.')).some((one) => within(one, whole) && (copy || !within(one, own)))) return copy ? 'You cannot modify files in this role' : `You can only change files inside the directory of this task: ${dir}`;
 		}
 		if ((name === 'write' || name === 'edit') && typeof path === 'string') {
 			if (readOnly) return 'You cannot modify files in this role';
@@ -39,6 +46,7 @@ export function stay(root, dir, { readOnly = false } = {}) {
 const LIBRARY = fileURLToPath(new URL('..', import.meta.url));
 const OURS = 'That belongs to the program that runs this team. It is not part of your task, so leave it alone. If a command you were given is wrong, do not work around it: say what is wrong with it when you stop (an engineer uses give_up), and the PMO corrects it.';
 const DATA = 'That is the database of the program that runs this team. Do not open it: read_memory shows you everything the team knows.';
+const OUTSIDE = (path) => `That changes ${path}, which is outside this project. Nothing outside the project is yours to change, not even a file your work is checked with. For scratch files use a temporary folder (mktemp -d). If the task cannot be done without it, say so when you stop (an engineer uses give_up), and the PMO sorts it out.`;
 const ITSELF = 'That would stop or take over the program that runs this whole team. Stop only the processes you started yourself, each by its own process id. If a port is taken, use another one.';
 
 /** pkill 带值的选项，后面那个词不是要找的名字。-HUP、-STOP 这样全大写的是信号。 */
@@ -73,18 +81,20 @@ const listening = () => (process._getActiveHandles?.() ?? []).filter((one) => on
 /** 现在这个进程，和起它的那个：停了哪个，团队都停。 */
 const HERE = { ports: listening, pids: [process.pid, process.ppid].filter((pid) => pid > 1), name: basename(process.execPath).replace(/\.exe$/i, '').toLowerCase(), line: [process.execPath, ...process.execArgv, ...process.argv.slice(1)].join(' ') };
 /**
- * 运行这个团队的程序，谁都别动：动了它，停下来的是所有人。
- * 有过一次：验收命令写错了，工程师为了让它通过，去改核心的代码，又把调试器接进宿主进程，整个宿主退出了。
+ * 运行这个团队的程序，和项目以外的文件，谁都别动。临时目录除外。
+ * 有过两次：验收命令写错了，工程师为了让它通过，去改核心的代码，又把调试器接进宿主进程，整个宿主退出了；
+ * 验收用例自相矛盾，工程师把项目外面共用的那份用例改成了自己的结果，别的项目跟着判错了。
  * offLimits：宿主自己的文件和目录（代码、登录凭据），核心的不用写。
  */
 export function leaveAlone(root, dir, { offLimits = [], self = HERE } = {}) {
-	const top = real(root), places = [LIBRARY, ...offLimits].map(real).filter((at) => !within(at, top) && !within(top, at));       // 正在开发的就是它自己时，照项目里的规矩来
+	const top = real(root), loose = [top, ...[tmpdir(), '/tmp', '/var/tmp'].map(real)], places = [LIBRARY, ...offLimits].map(real).filter((at) => !within(at, top) && !within(top, at));       // 正在开发的就是它自己时，照项目里的规矩来
 	const check = (path) => { const at = real(resolve(dir, path)); return at.startsWith(`${top}/.ai-team/hub.db`) ? DATA : places.some((place) => within(at, place)) ? OURS : undefined; };
 	return (_name, args) => {
 		const command = commandOf(args), path = args?.file_path ?? args?.path;
 		if (typeof command === 'string') {
 			if (hits(command, self)) return ITSELF;
 			for (const one of pathsIn(command)) { const no = check(one); if (no) return no; }
+			for (const one of writesOf(args, resolve(dir, args.workdir ?? '.'))) { const no = check(one); if (no) return no; if (!loose.some((place) => within(one, place))) return OUTSIDE(one); }
 		}
 		return typeof path === 'string' ? check(path) : undefined;
 	};

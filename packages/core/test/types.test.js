@@ -30,6 +30,7 @@ function wrong(value, type, at) {
 	if (['string', 'number', 'boolean', 'function', 'object', 'undefined'].includes(type)) return no(typeof value === type && value !== null); if (type === 'null') return no(value === null); if (type === 'unknown') return null;
 	if (/^\(.*\)$/.test(type)) return wrong(value, type.slice(1, -1), at); if (/^'.*'$/.test(type)) return no(value === type.slice(1, -1)); if (type === 'AbortSignal') return no(value instanceof AbortSignal);
 	if (type.endsWith('[]')) return Array.isArray(value) ? value.map((one, n) => wrong(one, type.slice(0, -2), `${at}[${n}]`)).find(Boolean) ?? null : no(false);
+	const [, each] = /^Record<string, (.+)>$/.exec(type) ?? []; if (each) return no(typeof value === 'object' && value !== null) ?? Object.entries(value).map(([key, one]) => wrong(one, each, `${at}.${key}`)).find(Boolean) ?? null;
 	const want = type.startsWith('{') ? fields(type.slice(1, -1)) : block(type); return typeof value === 'object' && value !== null ? same(value, want, `${at}（${type.startsWith('{') ? '' : type}）`, OPEN.has(type)) : no(false);
 }
 function same(value, want, at, open = false) {
@@ -53,7 +54,7 @@ test('会话、工具、界面：真跑一个项目，每个对象都和声明�
 	fits(project.view(), 'ProjectView'); assert.equal(await project.open(), true); fits(project.view(), 'ProjectView');
 	await project.say('做一点事', { files: [{ type: 'image', name: 'a.png', id: 7 }] }); await until((view) => view.proposal !== null); await project.say('确认'); await until((view) => view.tasks.some((row) => row.status === 'in_review')); await until((view) => view.tasks.length === 3 && view.tasks.every((row) => row.status === 'done'));
 	const both = [project.say('再来一点', { ref: '甲' }), project.say('排着的')]; await Promise.all(both); fits(project.view(), 'ProjectView'); assert.deepEqual(project.view().queue.map((row) => row.ref), ['甲', null]); await until((view) => view.proposal !== null && view.agreements.length > 0 && view.sessions.length === 3);
-	assert.deepEqual([...new Set(specs.map((spec) => spec.kind))].sort(), ['code', 'integrate', 'reply', 'review', 'talk']); for (const spec of specs) fits(spec, 'SessionSpec'); for (const result of results) fits(result, 'SessionResult');
+	assert.deepEqual([...new Set(specs.map((spec) => spec.kind))].sort(), ['code', 'decide', 'integrate', 'reply', 'review', 'talk']); for (const spec of specs) fits(spec, 'SessionSpec'); for (const result of results) fits(result, 'SessionResult');
 	for (const about of abouts) fits(about, 'About'); assert.ok(abouts.some((about) => about.answers?.includes('甲')));
 	const given = new Set(specs.flatMap((spec) => Object.keys(spec))); for (const key of block('SessionSpec').keys()) assert.ok(given.has(key), `声明了 ${key}，从来没给过`); assert.deepEqual(specs.flatMap((spec) => spec.attachments ?? []).slice(0, 1), [{ type: 'image', name: 'a.png', id: 7 }]);
 });

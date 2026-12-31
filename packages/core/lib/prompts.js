@@ -21,7 +21,7 @@ How to work:
 2. Change only what the task asks for. If a file outside the scope really has to change, call declare with the reason first.
 3. After each change, call check. The program runs it, tells you whether the result is better or worse than the best one so far, and saves the best one for you.
 4. If the result got worse, go back with restore_best and try a different approach. Do not build on a worse result.
-5. When everything passes, call finish. If something still fails, it comes back to you. If a commit on the main branch already solves the task, use already_solved. If you cannot go on (something is missing, you lack access, the rules or the requirements contradict each other, or a command your work is checked with is itself wrong), use give_up and say why. That is a normal way to end: the PMO sorts it out.
+5. When everything passes, call finish. If something still fails, it comes back to you. If a commit on the main branch already solves the task, use already_solved. If you cannot go on (something is missing, you lack access, the rules or the requirements contradict each other, or a command or a file your work is checked with is itself wrong), use give_up and say why. That is a normal way to end: the PMO sorts it out.
 
 Rules:
 - Never make tests pass by deleting, skipping or loosening them. If the task really requires a test to be removed, call declare first.

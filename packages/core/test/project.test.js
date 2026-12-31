@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Project } from '../index.js';
-import { actor, approve, BASE, COMMANDS, git, leaf, M, put, repo, transcriptOf } from './kit.js';
+import { actor, approve, BASE, COMMANDS, Down, git, leaf, M, put, repo, transcriptOf } from './kit.js';
 
 /** 新目录，身份写在单独的 git 设置里，不碰用这台电脑的人的设置。 */
 function folder(t, files = BASE, identity = '[user]\nname = 张三\nemail = zhang@example.com\n') {
@@ -21,9 +21,9 @@ const planner = (leaves) => async (s) => {
 	if (s.kind === 'talk' && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '方案：加两个常量', goals: [{ id: 'G1', text: '加两个常量' }] }); return ''; }
 	s.step(); return s.kind === 'talk' ? '收到。' : '没有缺口。';
 };
-function desk(t, { root, home, pmo = async (s) => { s.step(); return '收到。'; }, agent = engineer, tell = () => {}, ...more }) {
+function desk(t, { root, home, pmo = async (s) => { s.step(); return '收到。'; }, agent = engineer, decide, tell = () => {}, ...more }) {
 	const trace = [], logs = [], said = [], d = { trace, logs, said };
-	const make = (extra = {}) => new Project({ root, home, language: 'zh', session: actor({ pmo, agent, qa: approve }, trace), roster: () => ({ pmo: { name: 'PMO', models: M('m1') }, agents: [{ name: 'A', models: M('m1') }], qas: [{ name: 'Q', models: M('m1') }] }),
+	const make = (extra = {}) => new Project({ root, home, language: 'zh', session: actor({ pmo, agent, qa: approve, decide }, trace), roster: () => ({ pmo: { name: 'PMO', models: M('m1') }, agents: [{ name: 'A', models: M('m1') }], qas: [{ name: 'Q', models: M('m1') }] }),
 		library: { transcript: transcriptOf(trace) }, log: (row) => logs.push(row), tell: async (text, about) => { await tell(text, about); said.push({ text, ...about }); }, ...more, ...extra });
 	/** 要说的话不耽误干活，会晚一点点到。等它到了再看。 */
 	const calm = (project) => { for (const name of ['open', 'say']) { const run = project[name].bind(project); project[name] = async (...args) => { const out = await run(...args); await new Promise((resolve) => { setImmediate(resolve); }); return out; }; } return project; };
@@ -82,6 +82,17 @@ test('认不出主分支：问人类，怎么回答都认得；写进设置，�
 	await d.project.say('先做导出功能'); assert.match(d.said[1].text, /^已记下.*主分支的名字/); await d.project.say('用 develop 吧'); assert.equal(d.project.ready, true); assert.match(d.said[2].text, /^主分支用 develop，已经写进/);
 	const text = readFileSync(file, 'utf8'); assert.match(text, /^# 我们组的设置\nmain: develop/); assert.match(text, /quota: 2/); assert.equal(d.project.load.limit, 8);
 	await d.until(() => d.chat().length > 0, 'PMO'); assert.deepEqual(d.chat(), ['chat 1, human: 先做导出功能']);
+});
+
+test('开工前的问答，词表没认出来的问一次模型：建不建仓库、哪个是主分支；没答上来、没有成员、宿主不让开会话，都照没认出来办，话留给 PMO', { timeout: 60_000 }, async (t) => {
+	const { home } = folder(t), book = { 芝麻开门: 'create', 木头人: 'no', 月亮真圆: 'other', 有年头的那条: 'trunk', 新的那条: 'none of these' }, decide = async ({ content }) => book[content] ?? '说不好', asked = (d) => (d.trace.choices ?? []).map((row) => row.content);
+	const make = async (name, more = {}, branches = []) => { const root = join(home, name); mkdirSync(root); put(root, BASE); if (branches.length > 0) { git(root, 'init', '-q', '-b', branches[0]); git(root, 'add', '-A'); git(root, 'commit', '-qm', '起点'); for (const branch of branches.slice(1)) git(root, 'branch', branch); } const d = desk(t, { root, home, decide, ...more }); await d.project.open(); return d; };
+	const d = await make('a'); for (const text of ['木头人', '月亮真圆', '不好说']) { assert.equal(await d.project.say(text), 'setup'); assert.equal(d.project.ready, false, text); assert.match(d.said.at(-1).text, /^已记下[\s\S]*创建仓库/); }
+	await d.project.say('芝麻开门'); assert.equal(d.project.ready, true); assert.deepEqual(asked(d), ['木头人', '月亮真圆', '不好说', '芝麻开门']); assert.match(git(join(home, 'a'), 'log', '--format=%s'), /Initial commit/); await d.answered(); assert.deepEqual(d.chat(), ['chat 1, human: 木头人', 'chat 2, human: 月亮真圆', 'chat 3, human: 不好说'], '回答程序的那句不交给 PMO');
+	const plain = await make('b'); await plain.project.say('好'); assert.equal(plain.project.ready, true); assert.deepEqual(asked(plain), [], '词表认得的不问');
+	const m = await make('c', {}, ['trunk', 'develop']); assert.match(m.said[0].text, /trunk[\s\S]*develop|develop[\s\S]*trunk/); await m.project.say('新的那条'); assert.equal(m.project.ready, false); await m.project.say('有年头的那条'); assert.equal(m.project.ready, true); assert.match(readFileSync(join(home, 'c', '.ai-team', 'config.yaml'), 'utf8'), /main: trunk/);
+	const [row] = m.trace.choices; assert.deepEqual(Object.keys(row.options), ['develop', 'trunk', 'none of these']); assert.match(row.question, /main branch/);
+	for (const [name, more, n] of [['d', { roster: () => ({ pmo: null, agents: [], qas: [] }) }, 0], ['e', { held: () => true }, 0], ['f', { decide: async () => { throw new Down('503'); } }, 1]]) { const off = await make(name, more); await off.project.say('芝麻开门'); assert.equal(off.project.ready, false, name); assert.equal(asked(off).length, n, name); assert.match(off.said.at(-1).text, /^已记下/); }
 });
 
 test('设置写错、任务库坏了：说明原因，文件一个字节都不动；改好以后再说一句就能开工', { timeout: 30_000 }, async (t) => {

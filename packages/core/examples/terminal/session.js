@@ -32,14 +32,14 @@ export function createHost({ url, key, dir }) {
 	const fileOf = (id) => join(dir, `${id}.jsonl`);
 
 	async function session(spec) {
-		const id = randomUUID(), { signal } = spec, { model, maxTokens, reasoningEffort } = spec.model;
+		const id = randomUUID(), { signal } = spec, { model, maxTokens } = spec.model, reasoningEffort = spec.model.reasoningEffort && spec.choice ? 'low' : spec.model.reasoningEffort;      // 一道选择题，不用想
 		const note = (kind, text, quiet = false) => { if (text?.trim()) appendFileSync(fileOf(id), `${JSON.stringify({ at: Date.now(), kind, text: text.trim(), quiet })}\n`); };
 		const base = BASE.filter((tool) => spec.baseTools.includes(tool.name)), tools = [...base, ...spec.tools];
 		const sum = { text: '', handoff: undefined, steps: 0, input: 0, output: 0, cached: 0 }, end = (ended, error) => ({ ...sum, ended, error, sessionId: id });
 		if (signal?.aborted) return end('aborted');
 
 		spec.begun?.(id);                                                     // 先登记再问模型：做到一半断电，也查得到这一次
-		const rules = existsSync(join(spec.cwd, RULES)) ? readFileSync(join(spec.cwd, RULES), 'utf8') : '';
+		const rules = !spec.choice && existsSync(join(spec.cwd, RULES)) ? readFileSync(join(spec.cwd, RULES), 'utf8') : '';
 		spec.loaded?.([RULES]);
 		const messages = [{ role: 'system', content: spec.system }, ...(rules ? [{ role: 'user', content: `${RULES} of this project:\n\n${rules}` }] : []), { role: 'user', content: written(spec.brief, spec.attachments) }];
 		note('opening message', spec.brief, true);

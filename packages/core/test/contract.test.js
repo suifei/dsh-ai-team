@@ -19,7 +19,7 @@ const broken = {
 	call: (spec) => ({ ...spec, tools: spec.tools.map((tool) => ({ ...tool, run: async (args) => (await tool.run(args)).slice(0, 10_000) })) }), files: (spec) => ({ ...spec, cwd: tmpdir() }), guard: (spec) => ({ ...spec, guard: () => undefined }), strange: (spec) => ({ ...spec, baseTools: ['bash', 'pwsh'] }),
 	final: (spec) => ({ ...spec, tools: spec.tools.map((tool) => ({ ...tool, run: async (args) => (await tool.run(args)).text })) }), news: (spec) => ({ ...spec, news: () => undefined }), abort: [(spec) => spec, (result) => ({ ...result, ended: 'done' })], retry: (spec) => ({ ...spec, patience: 0 }),
 	down: [(spec) => spec, (result) => ({ ...result, ended: 'done' })], limit: (spec) => ({ ...spec, handoff: undefined }), overflow: [(spec) => spec, (result) => ({ ...result, ended: 'done' })], usage: [(spec) => spec, (result) => ({ ...result, input: result.input - result.cached })],
-	rules: (spec) => ({ ...spec, loaded: () => {} }), record: (spec) => ({ ...spec, begun: () => {} }), apart: (() => { let first; return (spec) => ({ ...spec, tools: first ??= spec.tools }); })(),
+	choice: (spec) => ({ ...spec, choice: undefined }), rules: (spec) => ({ ...spec, loaded: () => {} }), record: (spec) => ({ ...spec, begun: () => {} }), apart: (() => { let first; return (spec) => ({ ...spec, tools: first ??= spec.tools }); })(),
 };
 test('宿主验收的每一条都真的拦得住：故意做坏一处，那一条就通不过', { timeout: 60_000 }, async () => {
 	assert.deepEqual(Object.keys(broken).sort(), CHECKS.map((one) => one.id).sort()); const missed = [];

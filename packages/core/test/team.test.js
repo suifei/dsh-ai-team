@@ -157,5 +157,5 @@ test('QA 说规则互相矛盾，哪怕同时写了通过，也不能合并', as
 test('PMO 的提示词写明：开工前先把 AGENTS.md 要求的检查登记成命令，自相矛盾的先选定；工程师和 QA 的提示词各写明自己怎么上报', async (t) => {
 	const p = await project({ leaves: [leaf('a')] }); t.after(() => p.close()); await p.until(() => p.notices('delivered').length === 1); const of = (role) => p.trace.find((row) => row.role === role).system;
 	assert.match(of('pmo'), /Checks it wants before every commit \(lint, for example\) go into the commands too/); assert.match(of('pmo'), /Settle contradictions before work starts[\s\S]*ask_human/); assert.match(of('pmo'), /use recheck: QA reviews the same result again under the new rule/);
-	assert.match(of('agent'), /the rules or the requirements contradict each other, or a command your work is checked with is itself wrong\), use give_up and say why/); assert.match(of('qa'), /Fill in conflict and leave the decision to the PMO\. Do not send the work back for that/); assert.match(of('qa'), /Does anything break the rules about code in AGENTS\.md\?/);
+	assert.match(of('agent'), /the rules or the requirements contradict each other, or a command or a file your work is checked with is itself wrong\), use give_up and say why/); assert.match(of('qa'), /Fill in conflict and leave the decision to the PMO\. Do not send the work back for that/); assert.match(of('qa'), /Does anything break the rules about code in AGENTS\.md\?/);
 });

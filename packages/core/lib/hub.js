@@ -588,6 +588,10 @@ export class Hub {
 		return this.tx(() => Number(this.#run("insert into runs(issue,epoch,role,member,model,kind,steps,input,output,cached,ms,outcome,at) values(?,?,?,?,?,?,0,0,0,0,0,'running',?)",
 			row.issue ?? null, row.issue ? this.issue(row.issue)?.epoch ?? 0 : 0, row.role, row.member, row.model ?? null, row.kind, this.now()).lastInsertRowid));
 	}
+	/** 问过的一道选择题：不算会话，只记用量。 */
+	recordChoice({ member, model, ended, text, ...row }) { if (member) this.tx(() => this.recordEnd(this.recordStart({ role: 'pmo', member, model, kind: 'decide' }), { ...row, text, outcome: ended })); }
+	/** 开过的会话，新的在前。except 是自己这一次。 */
+	runs(except = null) { return this.all("select * from runs where kind is not 'decide' and id is not ? order by id desc", except); }
 	/** 每个成员正在跑的会话和最近的一次，都是新的在前。宿主拿它显示谁在忙，点开看做了什么。 */
 	sessions() { return this.all("select member, ref, outcome='running' running from runs where ref is not null and (outcome='running' or id in (select max(id) from runs where ref is not null group by member)) order by id desc"); }
 	get busy() { return this.count("select count(*) n from runs where outcome='running'"); }
@@ -668,6 +672,8 @@ export class Hub {
 	recall(who, text, files = [], at = this.now()) { this.tx(() => this.#run("insert into chat(who,text,state,at,files) values(?,?,'done',?,?)", who, text, at, files?.length > 0 ? pack('files', files) : null)); }
 	/** 以 PMO 的名义回话。what 是 PMO 写的文字，或者程序的一句话。 */
 	reply(what, answers = []) { this.tx(() => { const text = render(what, this.language); this.#run("insert into chat(who,text,state,at) values('pmo',?,'done',?)", text, this.now()); this.#notice('reply', text, null, answers.map((row) => row.ref ?? row.id)); }); }
+	/** 对话里最后一句的编号。 */
+	get last() { return this.count('select coalesce(max(id),0) n from chat'); }
 	/** 排着队的，按给 PMO 的先后。 */
 	queue() { return this.all("select * from chat where state='new' order by now desc, id"); }
 	/** 还没答完的：正在处理的在前，排着队的在后。 */

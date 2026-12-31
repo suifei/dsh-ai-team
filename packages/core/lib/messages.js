@@ -48,6 +48,7 @@ const en = {
 	// ---- 运行中，说给人类听
 	halted: () => 'Paused. No new work will start. Engineers finish what they are doing; reviews in progress are dropped and done again later. Reply “continue” to go on.',
 	resumed: () => 'Work continues.',
+	took_as: ({ text, as, then }) => `I read “${text}” as ${{ stop: 'a request to stop', resume: 'a request to go on', accept: 'a yes to the proposal' }[as]}. ${then ? `${then} ` : ''}If you meant something else, tell me.`,
 	still_halted: () => 'Confirmed. Work is still paused, though. Reply “continue” to start.',
 	model_down: ({ why, minutes }) => `The model service is not available at the moment${why ? `: ${why}` : ''}. All tasks are kept. I will try again every ${minutes} minutes.`,
 	files_kept: ({ files }) => `These files in your main folder have changes you have not committed, so I left them alone. They are based on an older version: ${files.join(', ')}`,
@@ -167,6 +168,7 @@ const zh = {
 	// ---- 运行中，说给人类听
 	halted: () => '已暂停，不再开始新的工作。工程师正在做的会做完；正在审的作废，恢复后重审。回复“继续”恢复。',
 	resumed: () => '已恢复运行。',
+	took_as: ({ text, as, then }) => `“${text}”我理解成${{ stop: '先停下来', resume: '接着做', accept: '同意这份提案' }[as]}。${then ?? ''}不是这个意思就告诉我。`,
 	still_halted: () => '已确认。不过现在还停着，回复“继续”才会开始。',
 	model_down: ({ why, minutes }) => `模型服务暂时不可用${why ? `：${why}` : ''}。任务都保留着，每 ${minutes} 分钟自动重试。`,
 	files_kept: ({ files }) => `你在主目录里改过还没提交的文件保持原样，它们基于较旧的版本：${files.join('、')}`,
