@@ -107,7 +107,7 @@ test('真的会话里每个角色都拦得住；登记例外只认项目里的�
 	for (const [, text] of got.filter(([who]) => who === 'declare')) assert.match(text, /is not a file of this project, so it cannot be declared/);
 	assert.deepEqual(of('ok'), ['Recorded', ['docs/a.md']]);
 	const HINT = /the command itself is wrong/; assert.doesNotMatch(of('first')[0], HINT); assert.match(of('second')[0], HINT); assert.match(of('finish')[0], HINT);
-	assert.equal(p.hub.all('select * from runs where issue=1 and role=?', 'agent').length, 2);
+	assert.equal(p.hub.list('runs', { issue: 1, role: 'agent' }).length, 2);
 	// 验收命令是程序自己跑的，一样不许：PMO 和 QA 登记时就看到理由
 	const row = await p.engine.kit.ci.run(p.root, `kill ${process.pid}; npm test`); assert.equal(row.ok, false); assert.equal(row.code, 126); assert.match(row.output, ITSELF);
 	assert.match((await p.engine.kit.ci.run(p.root, 'chmod u+w /etc/hosts && npm test')).output, OUTSIDE); assert.match((await p.engine.kit.ci.run(p.root, `cat ${own}`)).output, OURS); assert.equal((await p.engine.kit.ci.run(p.root, 'node tests/run.mjs')).ok, true);

@@ -1,7 +1,6 @@
 /** 协同规则：发布、领取、返工、审查、合并、暂停、异常。每条对应设计文档里的一个验收场景。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +25,7 @@ test('登记命令：数不出有几个测试的，当场告诉 PMO 怎么办；
 	} });
 	t.after(p.close);
 	p.engine.start(); p.engine.say('登记一下命令');
-	await p.until(() => p.hub.all("select 1 from chat where text='登记好了'").length === 1);
+	await p.until(() => p.hub.list('chat', { text: '登记好了' }).length === 1);
 });
 
 test('01 从空项目走到交付：提案、确认、登记命令、修通命令、拆任务、集成审查、交付', async (t) => {
@@ -49,7 +48,7 @@ test('01 从空项目走到交付：提案、确认、登记命令、修通命�
 	p.engine.say('帮我做个字符串工具');
 	await p.until(() => p.hub.pendingProposal());
 	assert.match(p.notices('proposal')[0].text, /同意就回复“确认”[^。]*马上开始执行（提案 #1）。$/);
-	assert.equal(p.hub.all('select * from issues').length, 0, '人类没确认之前不开工');
+	assert.equal(p.hub.list('issues').length, 0, '人类没确认之前不开工');
 	assert.equal(p.engine.say('确认'), 'confirmed');
 	await p.until(() => p.notices('delivered').length === 1, 60_000);
 	assert.match(p.main('src/up.mjs'), /toUpperCase/); assert.equal(p.hub.get('commands_ok'), true);
@@ -57,28 +56,11 @@ test('01 从空项目走到交付：提案、确认、登记命令、修通命�
 	assert.ok(steps.includes('integrate'));
 });
 
-test('02 八个进程抢 120 条任务，没有一条被领两次', async (t) => {
-	const p = await project({ leaves: Array.from({ length: 120 }, (_, k) => leaf(`L${k}`)), autostart: false, agents: [] });
-	t.after(() => p.hub.close());
-	const names = Array.from({ length: 8 }, (_, k) => `A${k}`);
-	const code = `import { Hub } from ${JSON.stringify(new URL('../lib/hub.js', import.meta.url).href)}; import { DEFAULTS } from ${JSON.stringify(new URL('../lib/config.js', import.meta.url).href)};
-		const hub = new Hub(process.argv[1], { ...DEFAULTS, quota: 40 }); const got = []; hub.myWork(process.argv[2]); await new Promise((r) => setTimeout(r, 300));
-		for (let k = 0; k < 60; k += 1) { got.push(...hub.claim(process.argv[2])); hub.myWork(process.argv[2]); } console.log(JSON.stringify(got));`;
-	const out = await Promise.all(names.map((name) => new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', code, join(p.root, '.ai-team/hub.db'), name]);
-		let text = '', bad = ''; child.stdout.on('data', (d) => { text += d; }); child.stderr.on('data', (d) => { bad += d; });
-		child.on('close', (status) => status === 0 ? resolve(JSON.parse(text)) : reject(new Error(bad)));
-	})));
-	const all = out.flat();
-	assert.equal(all.length, 120); assert.equal(new Set(all).size, 120);
-	assert.equal(p.hub.count("select count(*) n from issues where status='claimed'"), 120);
-});
-
-run('03 工程师失联：租约到期退回，换人接手沿用没做完的改动', { leaves: [leaf('a')], agents: ['A'], autostart: false }, async (p) => {
-	let at = Date.now(); p.hub.now = () => at;
+const clock = ticker();
+run('03 工程师失联：租约到期退回，换人接手沿用没做完的改动', { leaves: [leaf('a')], agents: ['A'], autostart: false, clock }, async (p) => {
 	p.hub.myWork('A'); const [id] = p.hub.claim('A'), { dir } = await p.engine.repo.open(id);
 	put(dir, { 'src/half.mjs': 'export const half = 1;\n' });
-	at += 6 * MIN; assert.deepEqual(p.hub.sweep(), [id]);
+	clock.add(6); assert.deepEqual(p.hub.sweep(), [id]);
 	p.roster.agents = [{ name: 'B', models: M('m1') }];
 	p.scripts.agent = async (s) => { assert.match(s.read('src/half.mjs'), /half/); s.put({ 'src/rest.mjs': 'export {};\n' }); await s.call('finish', { approach: '接着做', note: '补完' }); };
 	p.engine.start();
@@ -97,11 +79,10 @@ test('04 合并冲突：不算打回次数，先同步主分支、带着冲突�
 	const first = p.scripts.agent;
 	p.scripts.agent = async (s) => { if (/<{7}/.test(s.read('src/core.mjs'))) { seen.push([p.hub.issue(s.issue).leaf, true, /Resolve the conflicts first/.test(s.brief)]); assert.match(await s.call('check'), /1 file with unresolved conflicts/); await coder(() => p.hub)(s); } else await first(s); };
 	await p.until(() => p.st('a') === 'closed' && p.st('b') === 'closed');
-	const late = p.hub.all('select * from issues where round>0');
-	assert.equal(late.length, 0, '冲突不计入打回次数');
+	assert.ok(p.hub.list('issues').every((row) => row.round === 0), '冲突不计入打回次数');
 	assert.ok(seen.some((row) => row[1] && row[2]));
 	assert.doesNotMatch(p.main('src/core.mjs'), /<{7}|>{7}/);
-	assert.ok(p.hub.all("select body from comments where role='system'").some((row) => /conflicts with the main branch/.test(row.body)));
+	assert.ok(p.hub.list('comments', { role: 'system' }).some((row) => /conflicts with the main branch/.test(row.body)));
 });
 
 test('05 已被别的提交解决：撤销自己的改动，由 QA 在主分支上复验', async (t) => {
@@ -116,7 +97,7 @@ test('05 已被别的提交解决：撤销自己的改动，由 QA 在主分支�
 	t.after(p.close);
 	await p.until(() => p.st('a') === 'closed' && p.st('b') === 'closed');
 	await p.settle();
-	assert.equal(p.hub.all("select * from issues where mode='solved' and result='done'").length, 1);
+	assert.equal(p.hub.list('issues', { mode: 'solved', result: 'done' }).length, 1);
 	assert.doesNotMatch(git(p.root, 'branch'), /issue\//);
 	assert.match(sessions(p, 'qa').at(-1).brief, /which is already on the main branch, solves this task/);
 });
@@ -165,15 +146,6 @@ test('07 依赖没完成就搁置：不发布、不占配额，也不能把被�
 	await p.until(() => p.st('页面') === 'closed');
 });
 
-run('08 工程师放弃：原因必填，任务不关闭，别人也领不走，先等 PMO', { leaves: [leaf('a')], autostart: false }, async (p) => {
-	p.hub.myWork('A'); const [id] = p.hub.claim('A');
-	assert.match(refused(() => p.hub.block('A', id, ' ')), /Say why/);
-	assert.match(refused(() => p.hub.block('B', id, '我来')), /now belongs to someone else/);
-	p.hub.block('A', id, '没有接口文档');
-	p.hub.myWork('B'); assert.deepEqual(p.hub.claim('B'), []);
-	assert.equal(p.hub.issue(id).status, 'blocked'); assert.equal(p.hub.issue(id).result, null); assert.ok(p.hub.hasEvents('blocked'));
-});
-
 test('09 人类中途调整目标：确认后才暂停，每条没关闭的任务都要有处置，改完才恢复', async (t) => {
 	let release; const gate = new Promise((resolve) => { release = resolve; });
 	const p = await project({ config: { quota: 5 }, leaves: [leaf('留'), leaf('改'), leaf('停'), leaf('后续', null, { deps: ['停'] })], agent: async (s) => {
@@ -201,7 +173,7 @@ test('09 人类中途调整目标：确认后才暂停，每条没关闭的任�
 	await p.until(() => p.hub.leaf('停').state === 'void' && !p.hub.paused);
 	release();
 	await p.until(() => p.notices('delivered').length === 1);
-	assert.equal(p.hub.one("select text from goals").text, '新目标');
+	assert.equal(p.hub.list('goals')[0].text, '新目标');
 	assert.match(p.main('src/v2.mjs'), /2/); assert.equal(p.main('src/停.mjs'), null);
 	assert.equal(sessions(p, 'agent').find((row) => row.issue === 3).ended, 'aborted', '被终止的任务，会话立即停掉');
 	assert.match(git(p.root, 'show', 'issue/3:src/停.mjs'), /export/, '终止的任务保留分支，内容找得回来');
@@ -215,7 +187,7 @@ test('10 人类一直讨论、没有确认：系统不停，照常交付', async
 	} });
 	t.after(p.close);
 	for (let k = 0; k < 5; k += 1) { p.engine.say('要不要换个方向？我再想想'); await new Promise((resolve) => setTimeout(resolve, 60)); }
-	await p.until(() => p.notices('delivered').length === 1 && p.hub.unheard().length === 0);
+	await p.until(() => p.notices('delivered').length === 1 && p.hub.chat.unheard().length === 0);
 	assert.equal(p.hub.paused, null); assert.ok(p.notices('reply').length >= 2);
 });
 
@@ -268,7 +240,7 @@ test('12 模型服务中断：不算任务失败，不计返工和审查次数�
 	t.after(p.close);
 	const revive = async (role) => { down[role] = false; clock.add(11); p.engine.kick(); };
 	await p.until(() => sessions(p, 'agent').length === 2 && p.engine.idle);
-	assert.equal(p.st('a'), 'claimed'); assert.equal(p.hub.all('select * from attempts').length, 0);
+	assert.equal(p.st('a'), 'claimed'); assert.equal(p.hub.list('attempts').length, 0);
 	p.engine.kick(); await p.settle(); assert.equal(sessions(p, 'agent').length, 2, '10 分钟内不反复重试');
 	await revive('agent');
 	await p.until(() => p.st('a') === 'in_review' && p.st('b') === 'in_review' && sessions(p, 'qa').length === 1 && p.engine.idle);
@@ -276,7 +248,7 @@ test('12 模型服务中断：不算任务失败，不计返工和审查次数�
 	await p.until(() => p.st('a') === 'closed' && p.st('b') === 'closed' && sessions(p, 'pmo').length > 0 && p.engine.idle);
 	await revive('pmo');
 	await p.until(() => p.notices('delivered').length === 1);
-	assert.equal(p.hub.count('select coalesce(sum(round),0) n from issues'), 0);
+	assert.ok(p.hub.list('issues').every((row) => row.round === 0));
 });
 
 for (const [name, point] of [['更新主分支之前', 'before'], ['更新主分支之后、关闭任务之前', 'after']]) test(`13 合并途中断电（${name}）：重启后接着完成，主分支没有坏代码，也不误报外来提交`, async (t) => {
@@ -287,7 +259,7 @@ for (const [name, point] of [['更新主分支之前', 'before'], ['更新主分
 	await p.until(() => hit);
 	await p.reopen();
 	await p.until(() => p.notices('delivered').length === 1);
-	assert.equal(p.hub.all("select * from issues where result='done'").length, 2);
+	assert.equal(p.hub.list('issues', { result: 'done' }).length, 2);
 	assert.equal(p.hub.get('outside'), null);
 	assert.equal(git(p.root, 'worktree', 'list').split('\n').length, 1);
 });
@@ -367,8 +339,8 @@ test('18 测试不能同时跑：登记不通过，先发布的只有负责修�
 	const result = await p.engine.verifyCommands();
 	assert.equal(result.ok, false); assert.match(result.detail, /The tests pass when run alone, but \d of 3 copies running at the same time failed/);
 	p.engine.start();
-	await p.until(() => p.hub.all('select * from issues').length > 0);
-	assert.deepEqual(p.hub.all('select leaf from issues').map((row) => row.leaf), ['让测试能并行']);
+	await p.until(() => p.hub.list('issues').length > 0);
+	assert.deepEqual(p.hub.list('issues').map((row) => row.leaf), ['让测试能并行']);
 	await p.until(() => p.st('普通') === 'closed', 60_000);
 	assert.equal(p.hub.get('commands_ok'), true);
 });
@@ -384,17 +356,6 @@ test('19 审查时撞上环境冲突：独占重跑能过就不打回，记下�
 	await p.until(() => p.notices('delivered').length === 1);
 	assert.equal(p.hub.issue(1).round, 0); assert.equal(p.hub.get('flaky').length, 1);
 	assert.match(sessions(p, 'pmo', 'integrate')[0].brief, /Commands that pass alone but fail when several run at the same time/);
-});
-
-run('20 同一条任务同时只有一个 QA；换人后，旧结论作废', { leaves: [leaf('a')], autostart: false }, async (p) => {
-	p.hub.myWork('A'); const [id] = p.hub.claim('A'), head = git(p.root, 'rev-parse', 'HEAD');
-	p.hub.submit('A', id, { mode: 'code', head, note: '好了' });
-	assert.match(refused(() => p.hub.submit('A', id, { mode: 'code', head, note: '再交一次' })), /This task is in_review, so nothing can be handed in/);
-	assert.equal(p.hub.dispatch('Q1').id, id); assert.equal(p.hub.dispatch('Q2'), null); assert.equal(p.hub.issue(id).reviewer, 'Q1');
-	p.hub.undispatch('Q1', id); assert.equal(p.hub.dispatch('Q2').id, id);
-	assert.match(refused(() => p.hub.verdict('Q1', id, { head, pass: true })), /This verdict is out of date/);
-	assert.match(refused(() => p.hub.verdict('Q2', id, { head, pass: false })), /Say what the problems are/);
-	p.hub.verdict('Q2', id, { head, pass: true }); assert.equal(p.hub.issue(id).status, 'merging');
 });
 
 test('22 非编程任务：答复写进任务，QA 审过就关闭，没有分支；空答复交不上去', async (t) => {
@@ -420,36 +381,18 @@ test('22b 答复类任务到了模型自己的上限：笔记留给下一次会�
 	assert.equal(sessions(p, 'agent').length, 2);
 });
 
-run('23 按产能发布：在线工程师数 × 配额，待审的不占', { leaves: Array.from({ length: 20 }, (_, k) => leaf(`L${k}`, null, { prio: k === 19 ? 9 : 0 })), autostart: false }, async (p) => {
-	const total = () => p.hub.count('select count(*) n from issues'), head = git(p.root, 'rev-parse', 'HEAD');
-	assert.equal(total(), 0); p.hub.myWork('A'); assert.equal(total(), 3); p.hub.myWork('B'); assert.equal(total(), 6);
-	assert.equal(p.hub.issue(1).leaf, 'L19', '优先级高的先发');
-	const got = p.hub.claim('A'); assert.equal(got.length, 3); assert.deepEqual(p.hub.claim('A'), []);
-	p.hub.submit('A', got[0], { mode: 'code', head, note: '好了' }); p.hub.myWork('A');
-	assert.equal(total(), 7); assert.equal(p.hub.claim('A').length, 1);
-});
-
 test('24 补充任务要挂目标；补多少轮都行，只计数；其他目标不受影响', async (t) => {
 	let k = 0;
 	const p = await project({ goals: [{ id: 'G1', text: '做一个好用的系统' }, { id: 'G2', text: '另一个' }], leaves: [leaf('a'), leaf('z', null, { goal: 'G2' })], pmo: async (s) => {
-		if (k >= 11 || !p.hub.openGoals().some((goal) => goal.id === 'G1')) return '没有缺口';
+		if (k >= 11 || p.hub.list('goals', { id: 'G1' })[0].state !== 'open') return '没有缺口';
 		assert.match(await s.call('save_wbs', { leaves: [leaf('无主', null, { goal: 'G9' })] }), /does not belong to any goal/);
 		k += 1; assert.match(await s.call('save_wbs', { leaves: [leaf(`补${k}`)] }), /^Saved\./);
 		return '还差一点';
 	} });
 	t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1, 90_000);
-	assert.equal(p.hub.one("select extra from goals where id='G1'").extra, 11); assert.equal(p.hub.one("select state from goals where id='G2'").state, 'closed');
+	assert.equal(p.hub.list('goals', { id: 'G1' })[0].extra, 11); assert.equal(p.hub.list('goals', { id: 'G2' })[0].state, 'closed');
 	assert.deepEqual([...new Set(p.notices().map((row) => row.kind))].filter((kind) => kind !== 'reply' && kind !== 'team'), ['delivered'], '补充轮次不打扰人类');      // team：第一次打开项目时说一次守则在哪
-});
-
-run('26 待审期间工程师下线：不影响审查；打回后没人返工就退回，换人接着改', { leaves: [leaf('a')], autostart: false }, async (p) => {
-	let at = Date.now(); p.hub.now = () => at;
-	p.hub.myWork('A'); const [id] = p.hub.claim('A'), head = git(p.root, 'rev-parse', 'HEAD'); p.hub.submit('A', id, { mode: 'code', head, note: '好了' });
-	at += 20 * MIN; p.hub.sweep(); assert.equal(p.hub.issue(id).status, 'in_review');
-	p.hub.dispatch('Q'); p.hub.verdict('Q', id, { head, pass: false, problems: '不对' }); assert.equal(p.hub.issue(id).status, 'changes_requested');
-	at += 6 * MIN; p.hub.sweep(); assert.equal(p.hub.issue(id).status, 'open'); assert.equal(p.hub.issue(id).round, 1);
-	p.hub.myWork('B'); assert.deepEqual(p.hub.claim('B'), [id]);
 });
 
 test('27 有任务卡住就不交付，也不无声停住：PMO 试过两次仍没结果，告诉人类一次', async (t) => {
@@ -508,25 +451,12 @@ test('30 提交用用户自己的身份，不出现任何 Agent 标识；不触�
 run('31 确认只认人类明确的话；一份提案只能抵一次，之后再补充就计轮次', { leaves: [leaf('a')], autostart: false }, async (p) => {
 	const { engine, hub } = p, id = hub.propose('加目标', [{ id: 'G2', text: '第二个' }]);
 	for (const text of ['确认一下进度', '我不同意', '可以，但是再改改', '确认 #99', '同意大方向，细节再聊']) { engine.say(text); assert.ok(hub.pendingProposal(), text); }
-	assert.equal(engine.say('确认。'), 'confirmed'); assert.equal(hub.queue().at(-1).offer, id, '排着队，轮到就照着做');
+	assert.equal(engine.say('确认。'), 'confirmed'); assert.equal(hub.chat.queue().at(-1).offer, id, '排着队，轮到就照着做');
 	hub.saveWbs({ goals: ['G2'], leaves: [leaf('g2', null, { goal: 'G2' })], confirm: id });
-	assert.equal(hub.one("select extra from goals where id='G2'").extra, 0);
-	hub.saveWbs({ leaves: [leaf('g3', null, { goal: 'G2' })], confirm: id }); assert.equal(hub.one("select extra from goals where id='G2'").extra, 1);
+	assert.equal(hub.list('goals', { id: 'G2' })[0].extra, 0);
+	hub.saveWbs({ leaves: [leaf('g3', null, { goal: 'G2' })], confirm: id }); assert.equal(hub.list('goals', { id: 'G2' })[0].extra, 1);
 	assert.match(refused(() => hub.saveWbs({ goals: ['G3'] })), /Only the human decides on new or changed goals/);
 	const old = hub.propose('旧', []), fresh = hub.propose('新', []); assert.match(refused(() => hub.confirm(old)), /is no longer waiting for an answer/); hub.confirm(fresh);
-});
-
-run('32 同一条卡住的任务重开几次都行，不用人类确认；次数记着，PMO 看得到', { leaves: [leaf('a')], autostart: false }, async (p) => {
-	const { hub } = p; hub.myWork('A');
-	for (let k = 0; k < 8; k += 1) { const [id] = hub.claim('A'); hub.block('A', id, '不行'); hub.resolve(id, { action: 'reopen', note: '再试' }); }
-	assert.equal(hub.issue(1).status, 'open'); assert.equal(hub.issue(1).reopened, 8);
-});
-
-run('33 WBS 校验：成环、缺依赖、没有验收标准、编号重复，全部整批退回', { leaves: [leaf('a')], autostart: false }, async ({ hub }) => {
-	const n = () => hub.count('select count(*) n from wbs');
-	for (const [leaves, want] of [[[leaf('b', null, { deps: ['c'] }), leaf('c', null, { deps: ['b'] })], /The dependencies form a loop: b → c → b/], [[leaf('b', null, { deps: ['没有'] })], /b depends on 没有, which does not exist/], [[leaf('ok'), leaf('b', null, { accept: ' ' })], /“b” has no acceptance criteria/], [[leaf('a')], /There is already a task a/], [[leaf('b', null, { kind: 'x' })], /kind must be code or reply/], [[leaf('b', null, { checks: 'npm test' })], /checks must be a list of texts/]]) { assert.match(refused(() => hub.saveWbs({ leaves })), want); assert.equal(n(), 1); }
-	assert.equal(hub.one('select extra from goals').extra, 0, '被退回的不计轮次');
-	hub.myWork('A'); assert.match(refused(() => hub.saveWbs({ change: { a: { title: 'x' } } })), /a has been published and can no longer be changed here/); assert.match(refused(() => hub.saveWbs({ drop: ['a'] })), /a has been published and can no longer be deleted here/);
 });
 
 test('34 集成测试没过而 PMO 没补任务：不闭环，会再催，最后告诉人类', async (t) => {
@@ -591,7 +521,7 @@ test('41 几个工程师轮流领任务，不会全被第一个领走', async (t
 	const p = await project({ agents: ['A', 'B', 'C'], leaves: ['a', 'b', 'c'].map((id) => leaf(id)) });
 	t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1);
-	assert.deepEqual(p.hub.all('select owner from issues order by id').map((row) => row.owner), ['A', 'B', 'C']);
+	assert.deepEqual(p.hub.list('issues').map((row) => row.owner), ['A', 'B', 'C']);
 });
 
 test('40 每个会话都带项目命令，用量按角色记录', async (t) => {
@@ -599,31 +529,7 @@ test('40 每个会话都带项目命令，用量按角色记录', async (t) => {
 	t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1);
 	for (const row of p.trace) assert.match(row.system, /Build: node -e/);
-	const rows = p.hub.all('select role,sum(input+output) used from runs group by role');
-	assert.deepEqual(rows.map((row) => row.role).sort(), ['agent', 'pmo', 'qa']); assert.ok(rows.every((row) => row.used > 0));
-});
-
-run('42 命令跑不通时，setup 任务不能排在普通任务后面：两边会互相等，保存时就退回并说明怎么改', { autostart: false, leaves: [leaf('修好命令', null, { setup: true })] }, async (p) => {
-	const { hub } = p, save = (leaves, more = {}) => refused(() => hub.saveWbs({ leaves, ...more }));
-	hub.commandsVerified(false, '集成测试没有通过'); hub.myWork('A'); const [id] = hub.claim('A'); hub.block('A', id, '太大');
-	// 原任务太大，拆成一串：只有最后收口的那条标了 setup
-	const chain = (...setup) => ['解析', '匹配', '收口'].map((name, n, all) => leaf(name, null, { deps: n > 0 ? [all[n - 1]] : [], setup: setup.includes(name) }));
-	assert.match(save(chain('收口')), /Until the project commands pass, only setup tasks are published\. “收口” waits for “解析”, which is not marked setup/);
-	assert.match(save(chain('解析', '收口')), /“收口” waits for “匹配”/, '只标第一条，做完它又会停住');
-	assert.equal(save(chain('解析', '匹配', '收口')), null);
-	assert.equal(refused(() => hub.resolve(id, { action: 'void', note: '拆小' })), null); hub.publish(); assert.equal(p.st('解析'), 'open');
-	assert.equal(save([leaf('文档', null, { deps: ['收口'] })]), null, '普通任务排在 setup 后面没有问题');
-	// 已有的任务也能补标，不用删掉重建
-	assert.equal(save([], { change: { 文档: { setup: true } } }), null); assert.equal(hub.leaf('文档').setup, 1);
-	hub.commandsVerified(true); assert.equal(save([leaf('清理'), leaf('打包', null, { setup: true, deps: ['清理'] })]), null, '命令跑通之后不拦');
-});
-
-run('43 拆分卡住的 setup 任务：新计划还没理顺，不能先把原任务终止', { autostart: false, leaves: [leaf('修好命令', null, { setup: true })] }, async (p) => {
-	const { hub } = p; hub.saveWbs({ leaves: [leaf('解析'), leaf('收口', null, { deps: ['解析'] })] });
-	hub.commandsVerified(false, '集成测试没有通过'); hub.myWork('A'); const [id] = hub.claim('A'); hub.block('A', id, '太大');
-	assert.match(refused(() => hub.resolve(id, { action: 'void', note: '拆小' })), /needs a task marked setup/); assert.equal(hub.issue(id).status, 'blocked');
-	hub.saveWbs({ change: { 解析: { setup: true } } });
-	assert.equal(refused(() => hub.resolve(id, { action: 'void', note: '拆小' })), null); hub.publish(); assert.equal(p.st('解析'), 'open');
+	const used = Map.groupBy(p.hub.list('runs'), (row) => row.role); assert.deepEqual([...used.keys()].sort(), ['agent', 'pmo', 'qa']); for (const rows of used.values()) assert.ok(rows.reduce((sum, row) => sum + row.input + row.output, 0) > 0);
 });
 
 test('44 修命令的活可以拆成几条 setup 依次做：前面几条不要求集成测试已经全部通过，提示词要写明', async (t) => {
@@ -711,11 +617,11 @@ test('48 人类说“确认，选 A”：程序不替他拿主意，PMO 读懂�
 	await p.until(() => p.hub.pendingProposal() && p.engine.idle);
 	assert.match(p.notices('proposal')[0].text, /要改或者要选别的方案，直接说。同意就回复“确认”[^。]*马上开始执行（提案 #1）。$/);
 	assert.equal(p.engine.say('B 要多久？'), 'heard');
-	await p.until(() => p.hub.unheard().length === 0 && p.engine.idle);
+	await p.until(() => p.hub.chat.unheard().length === 0 && p.engine.idle);
 	assert.equal(p.hub.pendingProposal().id, 1);
 	assert.equal(p.engine.say('确认，选 A'), 'heard');
 	await p.until(() => p.notices('reply').at(-1)?.text === '开工了' && p.engine.idle);
-	assert.equal(p.hub.pendingProposal(), undefined); assert.equal(p.hub.one('select state from proposals').state, 'confirmed');
+	assert.equal(p.hub.pendingProposal(), undefined); assert.equal(p.hub.list('proposals')[0].state, 'confirmed');
 	assert.deepEqual(sessions(p, 'pmo').map((row) => row.kind), ['talk', 'talk', 'talk', 'talk']);
 });
 
@@ -775,7 +681,7 @@ test('51 确认过的目标只写编号就能写入，原文由程序取：不�
 	t.after(p.close);
 	p.engine.say('做个工具'); await p.until(() => p.hub.pendingProposal() && p.engine.idle);
 	p.engine.say('确认'); await p.until(() => p.notices('delivered').length === 1);
-	assert.equal(p.hub.one("select text from goals where id='G1'").text, text);
+	assert.equal(p.hub.list('goals', { id: 'G1' })[0].text, text);
 });
 
 test('52 QA 的打回意见缺了一项，当场退回补全：工程师看到的意见必须是完整的', async (t) => {

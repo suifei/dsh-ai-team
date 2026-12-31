@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { boolean, choice, integer, list, params, refusal, take, text } from '../lib/args.js';
-import { ISSUE_EDITABLE, LEAF_EDITABLE } from '../lib/hub.js';
+import { Hub } from '#hub';
 import { leaf, project } from './kit.js';
 
 const got = (schema, value) => { const faults = [], out = take(params({ it: schema }), { it: value }, faults); return faults.length > 0 ? faults.join('; ') : out.it; };
@@ -56,7 +56,7 @@ test('真的工具：PMO 把要改的内容写错了层、漏了、写成别的�
 	} });
 	t.after(p.close);
 	p.engine.start(); p.engine.say('改一下计划'); await p.until(() => said.wrong);
-	assert.deepEqual(said.fields.map((row) => row.toSorted()), [[...LEAF_EDITABLE].sort(), [...ISSUE_EDITABLE].sort(), [...ISSUE_EDITABLE].sort()], '工具里列的，就是接口允许改的');
+	assert.deepEqual(said.fields.map((row) => row.toSorted()), [[...Hub.LEAF_FIELDS].sort(), [...Hub.ISSUE_FIELDS].sort(), [...Hub.ISSUE_FIELDS].sort()], '工具里列的，就是接口允许改的');
 	assert.match(said.level, /^Not carried out: change\[0\]\.set is missing; there is no field change\[0\]\.title \(put it into change\[0\]\.set\)\./);
 	assert.match(said.unknown, /^Not carried out: there is no field change\[0\]\.set\.name \(the fields are title, detail, accept, checks, scope, goal, kind, deps, prio, setup\)\./);
 	assert.equal(said.before, 'b'); assert.ok(p.hub.leaf('a'), '有一处不对，删除也不做');

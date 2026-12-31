@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { Hub } from '#hub';
 import { languageFor, MESSAGES, msg, Problem, reasonOf, render, spoken } from '../lib/messages.js';
 
 const HERE = fileURLToPath(new URL('..', import.meta.url)), HAN = /\p{Script=Han}/u;
@@ -75,7 +76,7 @@ test('每一句都有地方在用，用到的每一句都写了', () => {
 	const source = globSync(['lib/**/*.js'], { cwd: HERE }).filter((file) => !file.endsWith('messages.js')).map((file) => readFileSync(`${HERE}${file}`, 'utf8')).join('\n');
 	const used = new Set([...source.matchAll(/\bmsg\(\s*'(\w+)'/g)].map((row) => row[1]));
 	assert.deepEqual([...used].filter((name) => !(name in MESSAGES.en)), [], '没有写的句子');
-	assert.deepEqual(Object.keys(MESSAGES.en).filter((name) => !used.has(name) && !source.includes(`'${name}'`)), [], '没有地方用的句子');
+	assert.deepEqual(Object.keys(MESSAGES.en).filter((name) => !(name in Hub.MESSAGES.en) && !used.has(name) && !source.includes(`'${name}'`)), [], '没有地方用的句子');
 });
 
 test('句子里可以再套句子，整句写成同一种语言；没有的语言用英文；普通文字原样', () => {

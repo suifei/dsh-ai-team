@@ -1,12 +1,12 @@
 /** QA 和 PMO 的执行器。能用程序判断的不启动模型；模型只交结论，结论由程序执行。 */
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { Refused } from './hub.js';
+import { Refused } from '#hub';
 import { boolean, choice, integer, list, params, text } from './args.js';
 import { LIBRARY, READ_TOOLS } from './loop.js';
 import { msg, Problem } from './messages.js';
 import { SHELL } from './proc.js';
-import { boardText, pmoBrief, qaBrief, resultOf } from './prompts.js';
+import { boardText, pmoBrief, qaBrief, resultOf, unclosed } from './prompts.js';
 import { clip, describe, firstOf, short } from './score.js';
 
 /** 验收命令怎么跑。PMO 和 QA 都能写，工程师改不了，写错了任务就卡住，所以写之前要知道。 */
@@ -33,7 +33,7 @@ export async function review(kit, qa, issue, signal) {
 		const answer = issue.mode === 'reply' ? resultOf(talk) : '';
 		const session = await kit.session({
 			role: 'qa', member: qa.name, kind: 'review', issue: id, title: msg('title_review', { id, title: issue.title }), cwd: dir, model: qa.models[0], baseTools: issue.mode === 'reply' ? [...READ_TOOLS, 'web_search', 'web_fetch'] : READ_TOOLS, guard: kit.guard(dir, { readOnly: true }),
-			since: hub.live, base,
+			since: hub.agreements.live, base,
 			brief: qaBrief({ hub, issue, talk: issue.mode === 'reply' ? talk.filter((row) => row.body !== answer) : talk, answer, score,
 				stat: base ? await repo.diff(base, issue.head, { stat: true }) : '', diff: base ? await repo.diff(base, issue.head) : '', later: base ? (await repo.log({ from: base, merges: true })).map((row) => `- ${row.title}`).join('\n') : '', save: kit.save }),
 			signal,
@@ -84,13 +84,13 @@ export function pmoTools(kit, { dir, signal, tell }) {
 		} },
 		{ name: 'propose', final: true, description: 'Make a proposal to the human. Required before goals are added or changed and before the direction changes. If there are several options, put only the one you recommend into goals: that is the one carried out when the human agrees. If they prefer another one they will say so, and you propose again.', parameters: params({ text: text('The options, your recommendation, and what it costs'), goals: list('The goals in this proposal, word for word. Leave it empty if it is not about goals', GOAL) }), run: (args) => {
 			const id = hub.propose(args.text, args.goals);
-			hub.notice('proposal', msg('proposal', { id, text: args.text, goals: args.goals }));
+			hub.chat.notice('proposal', msg('proposal', { id, text: args.text, goals: args.goals }));
 			return `Proposal #${id} has been sent to the human together with a note on how to agree. The program tells you when they do. You can finish now; do not repeat the proposal in your reply, and do not ask them to choose something and agree in the same sentence.`;
 		} },
 		{ name: 'accept_proposal', final: true, description: 'The human has accepted the proposal that is waiting, but not with a plain yes, so the program left it to you. Use this only if they accept it as it stands. If they want something different, make a new proposal.', parameters: params({ said: integer('The chat line in which the human accepts it. For chat 37, fill in 37') }), run: async ({ said }) => { const id = await kit.accept(said, signal); return { text: `Proposal #${id} is confirmed. You will be called again to carry it out.`, end: 'done' }; } },
 		{ name: 'set_commands', final: true, description: `Register the build, test and integration test commands. They run in the project root with ${SHELL}. The program tries them right away and returns the result.`, parameters: params({ build: text('Build, including installing the dependencies. “none” if there is no such step'), test: text('Tests'), integration: text('Integration test') }), run: async (args) => {
 			await kit.ensureIgnored();
-			hub.setCommands(args);
+			hub.tx(() => { hub.setCommands(args); hub.set('main_tests', null); });                   // 换了命令，数法也变了
 			const result = await kit.verifyCommands();
 			if (result.ok && result.uncounted) return 'The trial run passed. The commands are ready to use. One thing: the program cannot tell from the output how many tests ran, so it will not notice if tests disappear later. If the test tool has an option that lists every test or prints a summary (go test needs -v, for example), register the command with it. Or let the command print the line AI_TEAM_RESULT passed=12 failed=0 at the end.';
 			return result.ok ? 'The trial run passed. The commands are ready to use.' : `The trial run failed: ${result.detail}\nChange the commands and register them again, or put a setup task into the WBS that fixes it. Until it is fixed only setup tasks are published. If it is a lot of work, split it into several tasks that follow one another, all marked setup.`;
@@ -99,14 +99,15 @@ export function pmoTools(kit, { dir, signal, tell }) {
 			goals: list('Ids of the goals to write, for example G1. The program fills in the text the human confirmed, so do not copy it'), leaves: list('New tasks', NEW_TASK),
 			change: list('Changes to tasks that have not been published', params({ id: text('Task id'), set: set({ ...TASK, ...PLAN }) })),
 			drop: list('Ids of unpublished tasks to delete'), confirm: integer('Number of the proposal the human confirmed') }, []), run: (args) => {
+			if (!hub.commands) throw new Refused('Register the project commands first');
 			const ids = hub.saveWbs({ ...args, change: Object.fromEntries((args.change ?? []).map((row) => [row.id, row.set])) });
 			return `Saved.${ids.length > 0 ? ` Published: ${ids.map((id) => `#${id}`).join(', ')}.` : ''}\n${boardText(hub)}`;
 		} },
-		{ name: 'pause', final: true, description: 'Pause the work so that you can revise the plan, once the human has confirmed a change of goals.', parameters: params({ confirm: integer('Number of the proposal the human confirmed') }), run: (args) => { hub.pause(args); return `Paused. Tasks that are not closed:\n${hub.all("select id,title,status from issues where status!='closed'").map((row) => `#${row.id} ${row.title} (${row.status})`).join('\n') || 'None'}\nWhen the WBS is ready, call resume and say what happens to each of them.`; } },
+		{ name: 'pause', final: true, description: 'Pause the work so that you can revise the plan, once the human has confirmed a change of goals.', parameters: params({ confirm: integer('Number of the proposal the human confirmed') }), run: (args) => { hub.pause(args); return `Paused. Tasks that are not closed:\n${unclosed(hub).map((row) => `#${row.id} ${row.title} (${row.status})`).join('\n') || 'None'}\nWhen the WBS is ready, call resume and say what happens to each of them.`; } },
 		{ name: 'resume', final: true, description: 'The revision is finished: resume the work. Say for every task that is not closed what happens to it. keep: it stays as it is; rewrite: adjust it to the new goals; void: cancel it.', parameters: params({ changes: list('One entry for every task that is not closed', params({ issue: integer('Task number'), action: choice(['keep', 'rewrite', 'void']), note: text('Explanation. Not needed for keep'), set: set(TASK) }, ['issue', 'action'])) }), run: (args) => { hub.resume({ changes: args.changes }); return hub.paused ? 'The plan is saved. The human has stopped the work, so it goes on when they say so.' : 'Work continues.'; } },
 		{ name: 'resolve', final: true, description: 'Deal with a stuck task. reopen: open it again after changing the requirements or the approach; recheck: it got stuck in review and the rules are settled now, so QA reviews the same result again; void: cancel it.', parameters: params({ issue: integer('Task number'), action: choice(['reopen', 'recheck', 'void']), note: text('What you decided and why. The engineer and QA will see it'), set: set(TASK), restart: boolean('Only for reopen. true: drop the old code and start again from the main branch (default); false: go on from the best result') }, ['issue', 'action', 'note']), run: ({ issue, ...rest }) => { hub.resolve(issue, rest); return 'Done.'; } },
 		{ name: 'mark_file', description: 'Record what a file is for that the human put into the main folder.', parameters: params({ path: text('File'), use: choice(['use', 'manage', 'ignore'], 'use: for reference; manage: should become part of the project; ignore: has nothing to do with the project'), note: text('What it is') }), run: (args) => { hub.tx(() => hub.set('human_files', { ...(hub.get('human_files') ?? {}), [args.path]: { mark: kit.humanFiles?.[args.path] ?? null, use: args.use, note: args.note } })); return 'Recorded'; } },
-		{ name: 'ask_human', final: true, description: 'Ask the human a question. It is put into the conversation; do not wait for the answer.', parameters: params({ question: text('The question, with the options and your recommendation') }), run: (args) => { hub.notice('question', args.question); return 'Sent to the human'; } },
+		{ name: 'ask_human', final: true, description: 'Ask the human a question. It is put into the conversation; do not wait for the answer.', parameters: params({ question: text('The question, with the options and your recommendation') }), run: (args) => { hub.chat.notice('question', args.question); return 'Sent to the human'; } },
 		...(tell ? [{ name: 'tell_human', description: 'Answer the human right away and go on working. Only for a message they sent you while you were at work, when they should not have to wait until you are finished. Otherwise put it into the text you finish with.', parameters: params({ text: text('What to tell them') }), run: (args) => tell(args.text) }] : []),
 	];
 }

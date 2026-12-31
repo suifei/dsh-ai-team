@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { coder, COMMANDS, Down, git, leaf, plan, project, put, repo } from './kit.js';
 
 const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-test('源码里除了词表和说给人类听的话，没有写死的中文；老任务库里原来存的那几个词除外', () => {
+test('源码里除了词表和说给人类听的话，没有写死的中文', () => {
 	const root = join(import.meta.dirname, '..'), left = [];
 	for (const file of globSync('lib/*.js', { cwd: root })) {
 		if (/(messages|names|questions)\.js$/.test(file)) continue;
-		const code = readFileSync(join(root, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (all) => all.replace(/[^\n]/g, '')).replace(/(^|\s)\/\/.*$/gm, '$1'), old = file.endsWith('hub.js') ? code.slice(code.indexOf('const STEPS'), code.indexOf('const JSON_COLUMNS')) : '';
-		for (const [at, line] of code.replace(old, () => old.replace(/[^\n]/g, '')).split('\n').entries()) if (HAN.test(line)) left.push(`${file}:${at + 1} ${line.trim().slice(0, 120)}`);
+		const code = readFileSync(join(root, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (all) => all.replace(/[^\n]/g, '')).replace(/(^|\s)\/\/.*$/gm, '$1');
+		for (const [at, line] of code.split('\n').entries()) if (HAN.test(line)) left.push(`${file}:${at + 1} ${line.trim().slice(0, 120)}`);
 	}
 	assert.deepEqual(left, []);
 });
@@ -44,7 +44,7 @@ async function busy(t, language, w) {
 			s.step(); return w.done;
 		} });
 	t.after(p.close); const { engine, hub } = p, done = (n) => p.until(() => p.notices('delivered').length === n && engine.idle);
-	engine.say(w.hello); await p.until(() => p.notices('question').length === 1); engine.say(w.extra); await p.until(() => hub.unheard().length === 0); engine.say(w.stop); engine.say(w.go); await done(1);
+	engine.say(w.hello); await p.until(() => p.notices('question').length === 1); engine.say(w.extra); await p.until(() => hub.chat.unheard().length === 0); engine.say(w.stop); engine.say(w.go); await done(1);
 	put(root, { 'AGENTS.md': `# Rules\n- ${w.rule}\n- ${w.extra}\n`, 'notes.txt': `${w.readme}\n` }); git(root, 'commit', '-qam', 'New rule'); const ok = hub.propose(w.offer, [{ id: 'G2', text: w.goal }]); engine.say(`${w.yes} #${ok}`); hub.saveWbs({ goals: ['G2'], leaves: [one('e', { 'src/e.mjs': 'export const e = 5;\n' }, { goal: 'G2' })], confirm: ok }); engine.kick(); await done(2);
 	down = true; engine.say(w.hello); await p.until(() => p.notices('down').length === 1);
 	return { p, tools };

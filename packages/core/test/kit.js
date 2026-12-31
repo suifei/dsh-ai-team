@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Engine } from '../lib/engine.js';
 import { DEFAULTS } from '../lib/config.js';
 import { agreement } from '../lib/questions.js';
@@ -125,7 +126,9 @@ export async function project({ files, root = repo(files), leaves = [], goals = 
 	const p = { engine, hub, root, trace, logs, roster, scripts,
 		id: (name) => p.hub.issueOf(name)?.id, st: (name) => { const row = p.hub.issueOf(name); return row ? row.status : p.hub.leaf(name)?.state; },
 		main: (file) => { try { return git(root, 'show', `${engine.repo.main}:${file}`); } catch { return null; } },
-		notices: (kind) => p.hub.all('select * from notices order by id').filter((row) => !kind || row.kind === kind),
+		notices: (kind) => p.hub.list('notices', kind ? { kind } : {}),
+		/** 把几张表清空，不用另开一个项目。 */
+		wipe: (...tables) => { const db = new DatabaseSync(join(root, '.ai-team', 'hub.db')); try { for (const table of tables) db.exec(`delete from ${table}`); } finally { db.close(); } },
 		until: (test, ms = 30_000) => until(p, test, ms), settle: (ms) => until(p, () => p.engine.idle, ms), close: () => p.engine.stop(),
 		/** 停掉再重新打开，相当于断电重启。 */
 		reopen: async () => { await p.engine.stop(); p.engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: engine.config, language, now: clock?.now ?? Date.now, log: (row) => logs.push(row) }); p.hub = p.engine.hub; p.engine.start(); } };
@@ -137,7 +140,7 @@ export async function project({ files, root = repo(files), leaves = [], goals = 
 }
 
 export async function until(p, test, ms = 30_000) {
-	ms = Math.min(ms, Number(process.env.CORE_TEST_WAIT ?? ms));
+	ms = Number(process.env.CORE_TEST_WAIT) || ms;                         // 机器忙的时候放宽，找得出毛病的测试不受影响
 	const end = Date.now() + ms;
 	for (;;) {
 		const broken = p.trace.find((row) => row.error?.code === 'ERR_ASSERTION');      // 脚本里的断言失败要立刻报出来
@@ -145,7 +148,7 @@ export async function until(p, test, ms = 30_000) {
 		if (await test()) { await new Promise((resolve) => setImmediate(resolve)); if (await test()) return; }
 		if (Date.now() > end) {
 			const fails = p.logs.filter((row) => /fail/.test(row.ev)).slice(-3).map((row) => `${row.ev} ${row.name ?? row.tool} ${row.message}`);
-			throw new Error(`等待超时。运行中：${p.engine.running.join(',') || '无'}\n${p.hub.all('select id,leaf,status,result,owner,round from issues').map((row) => JSON.stringify(row)).join('\n')}\n${fails.join('\n')}\n${p.trace.filter((row) => row.error).slice(-2).map((row) => row.error.stack).join('\n')}`);
+			throw new Error(`等待超时。运行中：${p.engine.running.join(',') || '无'}\n${p.hub.list('issues').map((row) => JSON.stringify(row)).join('\n')}\n${fails.join('\n')}\n${p.trace.filter((row) => row.error).slice(-2).map((row) => row.error.stack).join('\n')}`);
 		}
 		await new Promise((resolve) => setTimeout(resolve, 15));
 	}

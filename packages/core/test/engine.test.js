@@ -1,7 +1,6 @@
 /** 调度的边角：两件事凑到一起、做到一半情况变了。平时很少碰到，碰到了不能记错、不能重复。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inScope } from '../lib/scope.js';
 import { approve, BASE, coder, COMMANDS, git, leaf, project, put } from './kit.js';
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -34,6 +33,18 @@ test('主分支上出现人类自己的提交：轮询和合并同时看到，�
 	assert.equal(heard.join('\n').split('缩进用制表符').length - 1, 1, heard.join('\n'));
 });
 
+for (const [name, what] of [['seeMain', '不会把程序自己的合并当成外来提交'], ['watchRules', '规则不会倒着再通知一遍']]) test(`刚看完主分支在哪，还没来得及比，正好合并完一条：手里的位置已经旧了，${what}`, async (t) => {
+	const heard = []; let trying = false, held = 0;
+	const p = await project({ files: { ...BASE, 'AGENTS.md': '缩进用两个空格\n' }, config: { poll_seconds: 0.02 }, agents: ['A', 'B'], leaves: [leaf('a', { 'src/a.mjs': 'export {};\n', 'AGENTS.md': '缩进用制表符\n' }), leaf('b', { 'src/b.mjs': 'export {};\n' })], autostart: false,
+		agent: async (s) => { if (s.issue === p.id('b')) { await p.until(() => p.st('a') === 'closed'); await wait(300); for (let n = 0; n < 2; n += 1) { s.step(); await s.call('main_log'); } heard.push(...s.notes); } await coder(() => p.hub)(s); } });
+	const { repo, ci } = p.engine, head = repo.head.bind(repo), trial = ci.trial.bind(ci); t.after(p.close);
+	ci.trial = async (...args) => { trying = true; await p.until(() => held > 0); return trial(...args); };      // 合并的人自己已经看过主分支了，这时候来看的是轮询
+	repo.head = async (...args) => { const mine = trying && held === 0 && new Error().stack.includes(`#${name}`), sha = await head(...args); if (mine) { held += 1; await p.until(() => p.st('a') === 'closed' && p.hub.get('rules_head') !== sha); } return sha; };
+	p.engine.start(); await p.until(() => p.st('a') === 'closed' && p.st('b') === 'closed' && p.engine.idle); await wait(100);
+	assert.equal(held, 1); assert.deepEqual(p.logs.filter((row) => row.ev === 'core.main.outside'), []); assert.equal(p.hub.get('rules_head'), git(p.root, 'rev-parse', 'main').trim());
+	assert.equal(heard.join('\n').split('缩进用制表符').length - 1, 1, heard.join('\n')); assert.doesNotMatch(heard.join('\n'), /两个空格/);
+});
+
 test('git 卡住的时候，看主分支不会一次一次叠上去；通了以后接着看', async (t) => {
 	const p = await project({ autostart: false, config: { poll_seconds: 0.02 }, leaves: [] }), { repo } = p.engine, head = repo.head.bind(repo); let calls = 0, open; const stuck = new Promise((resolve) => { open = resolve; });
 	repo.head = async (...args) => { calls += 1; await stuck; return head(...args); }; t.after(p.close); p.engine.start(); await wait(400); assert.equal(calls, 1);
@@ -41,7 +52,7 @@ test('git 卡住的时候，看主分支不会一次一次叠上去；通了以�
 });
 
 test('写答复写到一半，任务取消或者改写了：这次会话马上放下，不算出错；改写过的从头写', async (t) => {
-	const change = (p, action, set) => { const id = p.hub.propose('改', [{ id: 'G1', text: '示例目标，第二版' }]); p.hub.confirm(id); p.hub.pause({ confirm: id }); p.hub.resume({ changes: p.hub.all("select id from issues where status!='closed'").map((row) => ({ issue: row.id, ...row.id === 1 ? { action, note: '目标变了', set } : { action: 'keep' } })) }); };
+	const change = (p, action, set) => { const id = p.hub.propose('改', [{ id: 'G1', text: '示例目标，第二版' }]); p.hub.confirm(id); p.hub.pause({ confirm: id }); p.hub.resume({ changes: p.hub.list('issues').filter((row) => row.status !== 'closed').map((row) => ({ issue: row.id, ...row.id === 1 ? { action, note: '目标变了', set } : { action: 'keep' } })) }); };
 	for (const action of ['void', 'rewrite']) {
 		const briefs = [], p = await project({ leaves: [leaf('查资料', null, { kind: 'reply', detail: '查清楚甲' })], agent: async (s) => {
 			briefs.push(s.brief); if (briefs.length === 1) { change(p, action, action === 'rewrite' ? { detail: '改查乙' } : undefined); await s.wait(20_000); }
@@ -71,13 +82,4 @@ test('还没改东西时看差异，说清楚没有改动；交出去的就是�
 	}, qa: async (s) => { const issue = p.hub.issue(1); seen.same = issue.best === issue.head; await approve(s); } });
 	t.after(p.close); await p.until(() => p.st('a') === 'closed');
 	assert.match(seen.empty, /^No changes/); assert.match(seen.diff, /\+export const a = 1;/); assert.equal(seen.same, true); assert.match(p.main('src/a.mjs'), /补一句说明/);
-});
-
-test('允许改哪些文件：目录、文件、通配符各管各的，名字只是开头像的不算', () => {
-	const table = [
-		[['src/a'], ['src/a', 'src/a/x.js', 'src/a/b/c.js'], ['src/ab.mjs', 'src/a.js', 'x/src/a']], [['src/'], ['src/x.js', 'src/a/b.js'], ['src', 'srcs/x.js', 'lib/src/x.js']], [['./src/a.js'], ['src/a.js'], ['src/a.jsx', 'src/axjs']],
-		[['src/*.js'], ['src/a.js'], ['src/a/b.js', 'src/a.jsx']], [['src/**'], ['src/a.js', 'src/a/b/c.js'], ['lib/a.js']], [['**/*.test.js'], ['a.test.js', 'x/y/a.test.js'], ['a.js']], [['src/?.js'], ['src/a.js'], ['src/ab.js', 'src//.js']],
-		[['docs/a+b (1).md'], ['docs/a+b (1).md'], ['docs/aab 1.md']], [['a', 'b/'], ['a', 'b/c'], ['c']], [[], [], ['a']],
-	];
-	for (const [scope, yes, no] of table) { for (const file of yes) assert.equal(inScope(file, scope), true, `${scope} ${file}`); for (const file of no) assert.equal(inScope(file, scope), false, `${scope} ${file}`); }
 });

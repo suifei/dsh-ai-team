@@ -109,13 +109,13 @@ export class Project {
 		});
 		// 开工前重启过，内存里的话会丢：最后几句还没人回应的补回来。宿主已经直接送来的不算，免得说两遍
 		const waiting = talk.slice(talk.findLastIndex((row) => row.who !== 'human') + 1).filter((row) => !own(row) && this.#host.now() - row.at < RECENT);
-		for (const row of talk) if (!waiting.includes(row) && !own(row)) hub.recall(row.who === 'human' ? 'human' : 'team', row.text, row.files, row.at);
-		if (leftovers.length > 0) hub.recall('system', `Tasks that were not finished before. They were not carried over and are listed for reference only:\n${leftovers.map((title) => `- ${title}`).join('\n')}`);
+		for (const row of talk) if (!waiting.includes(row) && !own(row)) hub.chat.recall(row.who === 'human' ? 'human' : 'team', row.text, row.files, row.at);
+		if (leftovers.length > 0) hub.chat.recall('system', `Tasks that were not finished before. They were not carried over and are listed for reference only:\n${leftovers.map((title) => `- ${title}`).join('\n')}`);
 		if (stopped) hub.pause({ byHuman: true });
 		// 有的界面会把目标当第一句话再发一遍，不能交给 PMO 两次
 		const aim = goal.trim(), said = [...talk, ...known].map((row) => row.text);
-		if (aim && leftovers.length === 0 && talk.every((row) => row.who === 'human') && !said.some((text) => text.includes(aim))) { hub.hear(`Project goal: ${aim}`); this.#goal = aim; }
-		for (const row of waiting) hub.hear(row.text, 'new', row.files);
+		if (aim && leftovers.length === 0 && talk.every((row) => row.who === 'human') && !said.some((text) => text.includes(aim))) { hub.chat.hear(`Project goal: ${aim}`); this.#goal = aim; }
+		for (const row of waiting) hub.chat.hear(row.text, 'new', row.files);
 		hub.tx(() => hub.set('adopted', true));
 	}
 
@@ -140,7 +140,7 @@ export class Project {
 	/** 排着队的一句（view 里的 queue），不等了，马上送进正在跑的那次会话。@returns {Promise<boolean>} 已经轮到了、撤回了，就是 false */
 	sendNow(id) { return this.#next(() => this.#engine?.sendNow(id) ?? false); }
 	/** 撤回还没轮到的一句。 */
-	withdraw(id) { return this.#next(() => this.#engine?.hub.withdraw(id) ?? false); }
+	withdraw(id) { return this.#next(() => this.#engine?.hub.chat.withdraw(id) ?? false); }
 	/** 人类怎么回答程序的问题。词表认不得的问一次模型；不能问、没答上来，都是 null，照没认出来办。 */
 	async #ask(name, question, text) {
 		const { session, roster, root, held, log } = this.#host;
@@ -168,7 +168,7 @@ export class Project {
 
 	/** 和人类说话用哪种语言。开工以后由任务库判断，之前看他说过的话。 */
 	get language() {
-		if (this.ready) return this.#engine.hub.language;
+		if (this.ready) return this.#engine.hub.chat.language;
 		return languageFor([...this.#heard, ...(this.#host.history().rows ?? []).filter((row) => row.who === 'human').slice(-20).reverse().map((row) => row.text)], this.#host.language);
 	}
 	#speak(text, about) { const sent = this.#out.then(() => this.#host.tell(text, about)); this.#out = sent.catch(() => {}); return sent; }
@@ -179,26 +179,26 @@ export class Project {
 	#deliver() {
 		if (this.#telling || !this.ready) return;
 		const { hub } = this.#engine;
-		if (!hub.untold()) return;
+		if (!hub.chat.untold()) return;
 		this.#telling = (async () => {
-			for (let row; !this.#closing && (row = hub.untold());) {
+			for (let row; !this.#closing && (row = hub.chat.untold());) {
 				if (row.kind !== 'delivered') await this.#speak(row.text, { kind: row.kind, setup: false, ...(row.issue ? { issue: row.issue } : {}), ...(row.answers?.length > 0 ? { answers: row.answers } : {}) });
-				hub.told(row.id);
+				hub.chat.told(row.id);
 			}
 		})().catch(this.#lost).finally(() => { this.#telling = null; });
 	}
 
 	// ---------------------------------------------------------------- 给界面看的
 	/** 现在有几次模型会话在跑，最多同时跑几次。 */
-	get load() { return { running: this.ready ? this.#engine.hub.busy : 0, limit: this.#engine?.config.max_sessions ?? null }; }
+	get load() { return { running: this.ready ? this.#engine.hub.runs.busy : 0, limit: this.#engine?.config.max_sessions ?? null }; }
 	/** human 人类叫停了；goal 目标正在修订；null 没有停。 */
 	get paused() { return this.ready ? this.#engine.hub.paused : this.#halted ? 'human' : null; }
 	/** 目标、任务、留言、共识和谁在忙，文字都用人类的语言写好。每次都是重新读的，改了也没有用。没开工时都是空的。 */
 	view() {
 		const base = { ready: this.ready, paused: this.paused, goals: [], tasks: [], agreements: [], proposal: null, queue: [], sessions: [] };
 		if (!this.ready) return base;
-		const { hub } = this.#engine, { language } = hub, tasks = [];
-		for (const leaf of hub.all('select * from wbs order by seq')) {
+		const { hub } = this.#engine, { language } = hub.chat, tasks = [];
+		for (const leaf of hub.list('wbs')) {
 			const issue = hub.issueOf(leaf.id), from = issue ?? leaf;
 			tasks.push({
 				id: leaf.id, number: issue?.id ?? null, goal: leaf.goal, deps: leaf.deps, kind: leaf.kind, setup: leaf.setup === 1, title: from.title, detail: from.detail, accept: from.accept, checks: from.checks, scope: from.scope,
@@ -208,8 +208,8 @@ export class Project {
 			});
 		}
 		const pending = hub.pendingProposal();
-		return { ...base, tasks, goals: hub.all('select id, text, state from goals order by id'), proposal: pending ? { id: pending.id, text: pending.text, goals: pending.goals, at: pending.at } : null,
-			queue: hub.unheard().map(({ id, ref, text, files, at, state, now }) => ({ id, ref, text, files: files ?? [], at, state: state === 'taken' ? 'working' : now ? 'now' : 'waiting' })), sessions: hub.sessions().map((row) => ({ ...row, running: row.running === 1 })),
-			agreements: hub.agreements().map(({ id, kind, text, why, applies, by, at }) => ({ id, kind, text, why, applies, by, at })) };
+		return { ...base, tasks, goals: hub.list('goals').map(({ id, text, state }) => ({ id, text, state })), proposal: pending ? { id: pending.id, text: pending.text, goals: pending.goals, at: pending.at } : null,
+			queue: hub.chat.unheard().map(({ id, ref, text, files, at, state, now }) => ({ id, ref, text, files: files ?? [], at, state: state === 'taken' ? 'working' : now ? 'now' : 'waiting' })), sessions: hub.runs.latest().map((row) => ({ ...row, running: row.running === 1 })),
+			agreements: hub.agreements.active().map(({ id, kind, text, why, applies, by, at }) => ({ id, kind, text, why, applies, by, at })) };
 	}
 }

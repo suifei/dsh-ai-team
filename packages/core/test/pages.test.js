@@ -8,8 +8,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { Hub } from '#hub';
 import { DEFAULTS } from '../lib/config.js';
-import { Hub } from '../lib/hub.js';
 import { readMemory } from '../lib/memory.js';
 import { SHELL } from '../lib/proc.js';
 import { agentBrief, boardText, changesText, pmoBrief, projectRulesText, qaBrief, replyBrief, rulesText, standingText, steerText, systemPrompt } from '../lib/prompts.js';
@@ -36,14 +36,14 @@ function briefs(s) {
 	const { hub, score, sha } = s, issue = hub.issue(4), best = { score: score(2, { names: ['导出空账本', '导出后能再读回来'], output: 'not ok 1 - 导出空账本' }) };
 	page('工程师：第一次做', agentBrief({ hub, issue: { ...issue, id: 9, round: 0 }, best: { score: score(1) }, files: [], attempts: [], mode: 'fresh', conflicts: [], save }));
 	page('工程师：打回以后', agentBrief({ hub, issue: { ...hub.issue(1), round: 1 }, best: { score: score(0) }, files: ['src/add.js'], attempts: [], mode: 'fresh', conflicts: [], save }));
-	page('工程师：接手，要解决冲突', agentBrief({ hub, issue, best, files: ['src/export.js', 'tests/export.t.mjs'], attempts: hub.attempts(4, 0), mode: 'takeover', conflicts: ['src/export.js'], save }));
+	page('工程师：接手，要解决冲突', agentBrief({ hub, issue, best, files: ['src/export.js', 'tests/export.t.mjs'], attempts: hub.list('attempts', { issue: 4, epoch: 0 }), mode: 'takeover', conflicts: ['src/export.js'], save }));
 	page('工程师：写答复', replyBrief({ hub, issue: hub.issue(2), save }));
 	page('QA：代码', qaBrief({ hub, issue: { ...issue, mode: 'code', head: sha('d') }, talk: hub.talk(1), diff: 'diff --git a b', stat: 'src/export.js | 12 ++', score: score(0), later: 'c3f56f5 别的任务', save }));
 	page('QA：已经解决了', qaBrief({ hub, issue: { ...hub.issue(1), mode: 'solved' }, talk: [], score: score(0), later: '', save }));
 	page('QA：答复', qaBrief({ hub, issue: hub.issue(2), talk: [], answer: '答案全文', later: '', save }));
 	const base = { hub, chat: [], files: [], issues: [], save };
-	page('PMO：和人类沟通', pmoBrief({ ...base, kind: 'talk', chat: hub.conversation(), files: ['新来的.txt'] }));
-	page('PMO：提案确认了', pmoBrief({ ...base, kind: 'talk', confirmed: hub.one('select * from proposals where id=2') }));
+	page('PMO：和人类沟通', pmoBrief({ ...base, kind: 'talk', chat: hub.chat.conversation(), files: ['新来的.txt'] }));
+	page('PMO：提案确认了', pmoBrief({ ...base, kind: 'talk', confirmed: hub.list('proposals', { id: 2 })[0] }));
 	page('PMO：任务卡住', pmoBrief({ ...base, kind: 'blocked', issues: [4, 1] }));
 	page('PMO：集成审查，没通过', pmoBrief({ ...base, kind: 'integrate', issues: [1, 3], integration: { ok: false, output: 'not ok 3 - 合起来跑', log: 'abc 记一笔' }, rules: ['AGENTS.md', 'docs/AGENTS.md (deleted)'] }));
 	page('PMO：集成审查，人类自己提交的', pmoBrief({ ...base, kind: 'integrate', issues: [], integration: { ok: true, output: '', log: 'abc 记一笔' } }));
@@ -52,10 +52,10 @@ function briefs(s) {
 
 /** 中途的通知和系统提示词。 */
 function notices(s) {
-	const { hub } = s, changed = [1, 5, 6].map((id) => hub.agreed(id));
+	const { hub } = s, changed = [1, 5, 6].map((id) => hub.agreements.get(id));
 	page('通知：共识变了，给工程师', changesText(hub, changed, 'agent')); page('通知：共识变了，给 QA', changesText(hub, changed.slice(0, 1), 'qa'));
 	page('通知：守则变了', rulesText('新的守则')); page('通知：守则清空了', rulesText('')); page('通知：项目规则变了', projectRulesText([{ file: 'AGENTS.md', text: '新的规则\n' }, { file: 'docs/AGENTS.md', text: null }]));
-	const said = [{ id: 21, who: 'human', text: '导出的文件名也要能选', files: [{ type: 'image', name: '截图.png' }] }, { id: 22, who: 'human', text: '确认', offer: 2 }], plan = hub.one('select * from proposals where id=2');
+	const said = [{ id: 21, who: 'human', text: '导出的文件名也要能选', files: [{ type: 'image', name: '截图.png' }] }, { id: 22, who: 'human', text: '确认', offer: 2 }], plan = hub.list('proposals', { id: 2 })[0];
 	page('通知：人类送进来一句', steerText({ rows: said.slice(0, 1), save })); page('通知：人类点了头', steerText({ rows: said.slice(1), offers: [plan], save })); page('通知：人类送进来两句，其中一句是点头，还叫了停', steerText({ rows: said, offers: [plan], halted: true, save })); page('通知：人类叫停了', steerText({ rows: [], halted: true, save })); page('通知：人类让继续', steerText({ rows: [], halted: false, save }));
 	const standing = standingText([{ category: 'instruction', body: '回复用中文' }, { category: 'reference', body: '不该出现' }, { category: 'preference', body: '先出能跑的' }]);
 	page('系统提示词：工程师', systemPrompt('agent', { rules: '（守则）', commands: hub.commands, extra: standing })); page('系统提示词：QA', systemPrompt('qa', { rules: '（守则）', commands: hub.commands, extra: '' })); page('系统提示词：PMO，项目命令登记过了', `…\n${systemPrompt('pmo', { rules: '', commands: hub.commands }).split('\n').slice(-6).join('\n')}`); page('系统提示词：PMO', systemPrompt('pmo', { rules: '', commands: null, extra: standingText([{ category: 'reference', body: '不该出现' }]) }));
@@ -75,10 +75,10 @@ const cut = (text) => text.replace(/(.)\1{99,}/gu, (run, letter) => `〔${letter
 /** 做了很久的任务：太多、太长的都要省略，而且写明省了多少、去哪里看。 */
 async function worn(t) {
 	const { hub, score, some, long } = await heavy(t), issue = hub.issue(3), best = { score: score(some(25, '用例'), long('错', 5000)) }, talk = hub.talk(3);
-	page('很久的任务：工程师', cut(agentBrief({ hub, issue, best, files: some(65, 'src/').map((file) => `${file}.js`), attempts: hub.attempts(3, 0), mode: 'fresh', conflicts: [], save })));
+	page('很久的任务：工程师', cut(agentBrief({ hub, issue, best, files: some(65, 'src/').map((file) => `${file}.js`), attempts: hub.list('attempts', { issue: 3, epoch: 0 }), mode: 'fresh', conflicts: [], save })));
 	page('很久的任务：QA', cut(qaBrief({ hub, issue: { ...issue, mode: 'code', head: 'd'.repeat(40), round: 3 }, talk, diff: long('改', 31_000), stat: long('文', 21_000), score: score([], ''), later: long('新', 2500), save })));
 	page('很久的任务：QA 审答复', cut(qaBrief({ hub, issue: hub.issue(1), talk: [], answer: long('答', 25_000), later: '', save })));
-	page('很久的任务：PMO', cut(pmoBrief({ hub, kind: 'blocked', chat: hub.conversation(30), files: [], issues: [3], save })));
+	page('很久的任务：PMO', cut(pmoBrief({ hub, kind: 'blocked', chat: hub.chat.conversation(30), files: [], issues: [3], save })));
 }
 
 /** 数量的两头：什么都没有、正好一件、多到要省略。 */

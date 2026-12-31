@@ -41,7 +41,7 @@ test('删掉就按默认内容重新创建；清空就什么都不加；读不�
 });
 
 test('文件和记录的每一种组合：换不换、说不说、记成什么', () => {
-	const mark = (text) => { const kept = {}; new Team({ dir: mkdtempSync(join(tmpdir(), 'ai-team-rules-')), standard: text, hub: { get: () => undefined, set: (_, value) => Object.assign(kept, value), tx: (work) => work(), notice: () => {} } }).ensure(); return kept.seen; };
+	const mark = (text) => { const kept = {}; new Team({ dir: mkdtempSync(join(tmpdir(), 'ai-team-rules-')), standard: text, hub: { get: () => undefined, set: (_, value) => Object.assign(kept, value), tx: (work) => work(), chat: { notice: () => {} } } }).ensure(); return kept.seen; };
 	const old = mark('旧的'), now = mark('新的'), both = { wrote: now, seen: now }; assert.notEqual(old, now);
 	for (const [name, file, kept, want] of [
 		['第一次打开', null, undefined, { file: '新的', kept: both, told: ['rules_created'] }], ['被人删了', null, { wrote: old, seen: old }, { file: '新的', kept: both, told: [] }], ['被人删了，默认的没更新过', null, both, { file: '新的', kept: null, told: [] }],
@@ -51,7 +51,7 @@ test('文件和记录的每一种组合：换不换、说不说、记成什么',
 		['人又改回程序当初写的', '旧的', { wrote: old, seen: now }, { file: '新的', kept: both, told: [] }], ['清空了，默认的更新了', '', { wrote: old, seen: old }, { file: null, kept: { wrote: old, seen: now }, told: ['rules_updated'] }],
 	]) {
 		const dir = mkdtempSync(join(tmpdir(), 'ai-team-rules-')), path = join(dir, 'TEAM.md'), told = []; let wrote = null; if (file !== null) writeFileSync(path, file); const was = file === null ? null : statSync(path).ino;
-		new Team({ dir, standard: '新的', hub: { get: () => kept, set: (_, value) => { wrote = value; }, tx: (work) => work(), notice: (_, what) => told.push(what.say) } }).ensure();
+		new Team({ dir, standard: '新的', hub: { get: () => kept, set: (_, value) => { wrote = value; }, tx: (work) => work(), chat: { notice: (_, what) => told.push(what.say) } } }).ensure();
 		assert.deepEqual({ file: statSync(path).ino === was ? null : readFileSync(path, 'utf8'), kept: wrote, told }, want, name); if (want.file === null) assert.equal(readFileSync(path, 'utf8'), file, `${name}：一个字节都不动`);
 	}
 });
@@ -92,7 +92,7 @@ test('别处已经写明的不再记成共识：先退回来，写明在哪份�
 	const got = {}, copy = '所有给用户看的错误信息均使用中文，格式为“错误：原因”，输出到标准错误，退出码统一为 2。', fresh = '四个命令统一实现为 src/commands 下的 run(args, io)，入口只负责分派。';
 	const p = await still(t, { leaves: [leaf('a')], goals: [{ id: 'G1', text: '做一个命令行记账工具，支持 add、list、sum、export 四个命令，每个命令都要有自动化测试。' }] }); p.engine.say('退出码改成 3，其余不变');
 	p.scripts.pmo = async (s) => { if (s.kind !== 'talk') return '没有缺口'; const add = (text, more = {}) => s.call('record_agreement', { kind: 'convention', text, why: '统一', ...more });
-		got.copy = await add(copy); got.doc = await add('数据存在 ledger.json，内容是 version 和 items 两个字段，以后加字段时 version 加 1。'); got.goal = await add('支持 add、list、sum、export 四个命令，每个命令都要有自动化测试'); got.count = p.hub.agreements().length;
+		got.copy = await add(copy); got.doc = await add('数据存在 ledger.json，内容是 version 和 items 两个字段，以后加字段时 version 加 1。'); got.goal = await add('支持 add、list、sum、export 四个命令，每个命令都要有自动化测试'); got.count = p.hub.agreements.active().length;
 		got.fresh = await add(fresh); got.near = await add('四个命令统一实现为 src/commands 下的 run(args, io, now)，入口只负责分派。'); got.replace = await add('四个命令统一实现为 src/commands 下的 run(args, io, now)，入口只负责分派。', { replaces: 1 }); got.again = await add(copy); got.said = await add('金额一律用整数分计算和保存，只在显示时换算成元，保留两位小数。', { said: 1 }); got.team = await add('Several copies of the tests run on this machine at the same time, so never hard-code ports, temporary directories or databases; use AI_TEAM_SLOT.'); return '好的'; };
 	p.engine.start(); await p.until(() => got.team !== undefined);
 	assert.match(got.copy, /^Not recorded yet[\s\S]*AGENTS\.md, line 3: [\s\S]*退出码一律是 2/); assert.match(got.doc, /docs\/格式\.md, line 3: /); assert.match(got.goal, /- goal G1: /); assert.equal(got.count, 0);
@@ -124,7 +124,7 @@ for (const { project: name, files, goal, rows } of JSON.parse(readFileSync(new U
 		pmo: async (s) => { if (s.kind === 'talk') for (const row of rows) got.push([row, await s.call('record_agreement', { kind: 'convention', text: row.text, why: '统一口径' })]); return '好的'; },
 		agent: async (s) => { await idle(s, () => got.length === rows.length); if (got[0][0].copied) assert.match(await s.call('record_agreement', { kind: 'convention', text: rows[0].text, why: '统一口径' }), /^Not recorded yet[\s\S]*AGENTS\.md, line 3: [\s\S]*that is not for you to decide: use give_up/); await coder(() => p.hub)(s); } });
 	p.engine.say('开始吧'); p.engine.start(); await p.until(() => p.notices('delivered').length === 1);
-	for (const [row, answer] of got) assert.match(answer, row.copied ? /^Not recorded yet/ : /^Recorded as agreement/, row.text); assert.equal(p.hub.agreements().length, rows.filter((row) => !row.copied).length);
+	for (const [row, answer] of got) assert.match(answer, row.copied ? /^Not recorded yet/ : /^Recorded as agreement/, row.text); assert.equal(p.hub.agreements.active().length, rows.filter((row) => !row.copied).length);
 });
 
 test('项目规则叫什么名字由宿主说了算：它认的规则文件都一样对待；删掉了也会通知；程序没开着的时候改的，打开后 PMO 照样知道', async (t) => {

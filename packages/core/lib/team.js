@@ -112,8 +112,8 @@ export class Team {
 		}
 		if (seen === latest && (!ours || wrote === latest)) return;
 		hub.tx(() => hub.set('team', { wrote: ours ? latest : wrote, seen: latest }));
-		if (now === null && seen === undefined) hub.notice('team', msg('rules_created', { file: this.file }));
-		else if (!ours && seen !== undefined) hub.notice('team', msg('rules_updated', { file: this.file }));
+		if (now === null && seen === undefined) hub.chat.notice('team', msg('rules_created', { file: this.file }));
+		else if (!ours && seen !== undefined) hub.chat.notice('team', msg('rules_updated', { file: this.file }));
 	}
 
 	/** 现在的全文。每一步都来看一次，人类什么时候改都算数；清空就是什么都不加。 */

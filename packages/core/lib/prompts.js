@@ -2,9 +2,18 @@
  * 三个角色的提示词。给模型看的一律用英文，人写的字原样给；模型写给人看的，用人的语言。
  * 系统提示词只放不变的内容，每次的任务内容放在开场消息里。人和成员写的话给全，特别长的只放开头和结尾，全文存成文件并写明路径。
  */
-import { authorOf, CANCEL, refOf, ruleOf } from './hub.js';
+import { Hub } from '#hub';
 import { count, msg, render } from './messages.js';
 import { clip, describe, firstOf } from './score.js';
+
+/** 一条共识要大家做什么，一句话。 */
+export const ruleOf = (row, language) => row.kind === Hub.CANCEL ? render(msg('cancelling', { id: row.replaces }), language) : row.text;
+/** 提到一条变化时怎么称呼它：取消的说被取消的是哪一条。 */
+const refOf = (row) => msg('agreement_ref', row.kind === Hub.CANCEL ? { id: row.replaces, gone: true } : { id: row.id, gone: false });
+/** 留言是谁说的。工程师写名字，其余写角色。 */
+const signed = (row) => ({ pmo: 'PMO', qa: 'QA', system: 'Program', handoff: 'Handoff' })[row.role] ?? row.member;
+/** 没关闭的任务。 */
+export const unclosed = (hub) => hub.list('issues').filter((row) => row.status !== 'closed');
 
 /** 项目命令只有 PMO 改得了。别的角色发现写错了，也得知道往哪儿说。 */
 const FIXED = 'Set by the PMO, run by the program. You cannot change them.', COMMANDS = {
@@ -131,7 +140,7 @@ export const requirement = (issue) => [`# Task #${issue.id} (${issue.leaf}): ${i
 function talkText(rows, round, save, id) {
 	const now = rows.filter((row) => row.round >= round), before = rows.filter((row) => row.round < round), old = before.slice(-4), gone = before.length - old.length;
 	const note = gone > 0 || old.some((row) => row.body.length > 300) ? [`The comments of earlier rounds are shortened${gone > 0 ? `, and ${gone} of them left out` : ''}; read_memory with the id #${id} shows them in full`] : [];
-	return listing([...note, ...old.map((row) => `(earlier) ${row.who}: ${clip(row.body, 300)}`), ...now.map((row) => `${row.who}: ${whole(save, `note-${row.id}`, row.body)}`)]);
+	return listing([...note, ...old.map((row) => `(earlier) ${signed(row)}: ${clip(row.body, 300)}`), ...now.map((row) => `${signed(row)}: ${whole(save, `note-${row.id}`, row.body)}`)]);
 }
 
 /** 一次尝试写成一句话，给谁看就用谁的语言。 */
@@ -142,14 +151,14 @@ const attemptsText = (rows, id) => listing([...older(rows.length - 10, 'attempt'
 // ---------------------------------------------------------------- 做事的人必须知道的背景
 export const PLAN = { pending: 'waiting for the human', confirmed: 'confirmed by the human', superseded: 'replaced by a newer proposal' };
 /** 目标出自哪份提案。方案的取舍、细节只写在提案里，不指出来，做任务的人不知道有它。 */
-export const planOf = (hub, goal) => hub.all("select * from proposals where state='confirmed' order by id desc").find((row) => row.goals.some((one) => one.id === goal.id));
+export const planOf = (hub, goal) => hub.list('proposals', { state: 'confirmed' }).findLast((row) => row.goals.some((one) => one.id === goal.id));
 
 /** 谁定的，一句话。 */
-export const authorText = (row) => ({ human: 'set by the human', pmo: 'set by the PMO', agent: `proposed by ${row.by}` })[authorOf(row)];
+export const authorText = (row) => ({ human: 'set by the human', pmo: 'set by the PMO', agent: `proposed by ${row.by}` })[row.author];
 const labelOf = (row) => [row.kind, authorText(row), row.state === 'draft' ? 'not reviewed yet' : '', row.applies.length > 0 ? `only for ${row.applies.join(', ')}` : ''].filter(Boolean).join(', ');
 export const agreedLine = (row) => `agreement ${row.id} (${labelOf(row)}): ${ruleOf(row)}`;
 /** 待审的那条要连原因一起给：判断它对不对，要看凭什么这样定。 */
-const draftLine = (hub, row) => { const old = row.replaces === null ? null : hub.agreed(row.replaces); return `${agreedLine(row)}${old ? row.kind === CANCEL ? `, which says: ${old.text}` : `\n  Replaces agreement ${old.id}: ${ruleOf(old)}` : ''}\n  Reason: ${row.why}`; };
+const draftLine = (hub, row) => { const old = row.replaces === null ? null : hub.agreements.get(row.replaces); return `${agreedLine(row)}${old ? row.kind === Hub.CANCEL ? `, which says: ${old.text}` : `\n  Replaces agreement ${old.id}: ${ruleOf(old)}` : ''}\n  Reason: ${row.why}`; };
 
 /** 工程师每次交付时写的话。做不下去的那种不算。 */
 const handedIn = (talk) => talk.filter((row) => row.role === 'agent' && !row.auto).map((row) => row.body);
@@ -167,7 +176,7 @@ function depsText(hub, issue, save) {
  * 工程师、答复、QA 三种会话都从这里取背景。各拼各的会漏：以前目标原文只有 PMO 看得到，验收标准引用的条款别人只能猜。
  */
 function background(hub, issue, save, { only, agreed, drafts }) {
-	const goal = hub.goalOf(issue), rows = hub.agreements(issue), mine = hub.drafts(issue.id), plan = goal && planOf(hub, goal);
+	const [goal] = hub.list('goals', { id: hub.leaf(issue.leaf)?.goal ?? null }), rows = hub.agreements.active(issue), mine = hub.agreements.drafts(issue.id), plan = goal && planOf(hub, goal);
 	return [goal ? `## Goal ${goal.id}\n${whole(save, `goal-${issue.id}`, goal.text)}\n\nSeveral tasks reach this goal together. It is here so that you can look up what the task refers to. ${only}${plan ? ` The options and trade-offs are in proposal ${plan.id}, which the human has confirmed; use read_memory if you need the details.` : ''}` : '',
 		rows.length > 0 ? `## Agreements\n${agreed} Use read_memory for the reasons and the history.\n${whole(save, `agreed-${issue.id}`, listing(rows.map(agreedLine)))}` : '',
 		mine.length > 0 ? `${drafts}\n${listing(mine.map((row) => draftLine(hub, row)))}` : '', depsText(hub, issue, save)];
@@ -183,8 +192,8 @@ export const projectRulesText = (rows) => `The project rules on the main branch 
 /** 会话开始以后共识变了，用这段告诉正在做的人。 */
 export function changesText(hub, rows, role) {
 	const lines = rows.map((row) => {
-		const old = hub.ancestors(row).map((one) => one.id).reverse(), gone = old.length > 1 ? [`agreements ${old.join(', ')}`, 'apply'] : [`agreement ${old[0]}`, 'applies'];       // 他手里的可能是更早的一条，所以全写上
-		return row.kind === CANCEL ? `${gone.join(' no longer ')}. Reason: ${row.why}` : `${agreedLine(row)}${old.length > 0 ? `\n  Replaces ${gone.join(', which no longer ')}` : ''}`;
+		const old = hub.agreements.ancestors(row).map((one) => one.id).reverse(), gone = old.length > 1 ? [`agreements ${old.join(', ')}`, 'apply'] : [`agreement ${old[0]}`, 'applies'];       // 他手里的可能是更早的一条，所以全写上
+		return row.kind === Hub.CANCEL ? `${gone.join(' no longer ')}. Reason: ${row.why}` : `${agreedLine(row)}${old.length > 0 ? `\n  Replaces ${gone.join(', which no longer ')}` : ''}`;
 	});
 	return `Notice from the program: the agreements have changed. From now on follow the new version:\n${listing(lines)}\n${role === 'qa' ? 'Review against the agreements as they are now. If the result does not follow a new one, send it back and say that this agreement is new.' : 'Check what you have already finished as well, and change whatever does not follow them. Where an agreement differs from the task, follow the agreement and say so in your note when you hand in.'}`;
 }
@@ -194,7 +203,7 @@ const ENDED = { running: 'still running', done: 'finished', steps: 'reached the 
 const DOING = { code: 'worked on', reply: 'wrote the answer for', review: 'reviewed', talk: 'talked with the human', blocked: 'dealt with stuck tasks', integrate: 'did the integration review', stalled: 'looked into a standstill' };
 export const runLine = (row) => `session ${row.id}: ${row.member} ${DOING[row.kind]}${row.issue ? ` #${row.issue}` : ''}, ${when(row.at)}, ${ENDED[row.outcome]}`;
 function runsText(hub, id) {
-	const all = hub.all("select * from runs where issue=? and role='agent' and outcome<>'running' order by id", id), rows = all.slice(-6);
+	const all = hub.list('runs', { issue: id, role: 'agent' }).filter((row) => row.outcome !== 'running'), rows = all.slice(-6);
 	return rows.length > 0 ? `## Earlier sessions on this task\nUse read_memory to see what they read and what they did, so that you do not have to start from scratch.\n${listing([...older(all.length - rows.length, 'session', `#${id}`), ...rows.map(runLine)])}` : '';
 }
 
@@ -233,11 +242,11 @@ const needs = (leaf) => leaf.deps.length > 0 ? `, depends on ${leaf.deps.join(',
 
 /** 目标和任务的全貌。对话里的进度、read_memory 的目录都从这里取。 */
 export function boardRows(hub) {
-	const leaves = hub.all('select * from wbs order by seq');
+	const leaves = hub.list('wbs');
 	const state = (leaf, issue) => leaf.state === 'planned' ? 'not published' : `${issue ? `#${issue.id} ` : ''}${leaf.state === 'done' ? 'done' : leaf.state === 'void' ? 'cancelled' : `${STATUS[issue.status]}${issue.owner ? `, ${issue.owner}` : ''}`}`;
 	const paused = { human: 'paused by the human', goal: 'paused while the goals are being revised' }[hub.paused] ?? 'running', works = { true: 'working', false: `not working: ${clip(hub.get('commands_detail'), 300)}`, null: 'being tried' }[String(hub.get('commands_ok'))];
 	return { system: `The project is ${paused}. Project commands: ${hub.commands ? works : 'not registered'}`,
-		goals: hub.all('select * from goals order by id').map((goal) => ({ goal, state: `${goal.state === 'open' ? 'in progress' : 'done'}${goal.extra > 0 ? `, tasks added ${count(goal.extra, 'time')}` : ''}`,
+		goals: hub.list('goals').map((goal) => ({ goal, state: `${goal.state === 'open' ? 'in progress' : 'done'}${goal.extra > 0 ? `, tasks added ${count(goal.extra, 'time')}` : ''}`,
 			tasks: leaves.filter((row) => row.goal === goal.id).map((leaf) => `${leaf.id} ${quoted(leaf.title)}: ${state(leaf, hub.issueOf(leaf.id))}${needs(leaf)}`) })) };
 }
 export function boardText(hub) {
@@ -252,9 +261,9 @@ const historyOf = (issue) => [issue.round > 0 ? `sent back by QA ${times(issue.r
 export function taskParts(hub, leaf, issue) {
 	const part = `part of goal ${leaf.goal}${needs(leaf)}`;
 	if (!issue) return [...demands(leaf), { at: 'Status', text: `not published; ${part}` }];
-	const runs = hub.all('select * from runs where issue=? order by id', issue.id), agreed = hub.all("select * from agreements where issue=? and state<>'void' order by id", issue.id);
-	const story = [...hub.all('select * from attempts where issue=? order by id', issue.id).map((row) => ({ when: row.at, at: `Attempt ${row.n}, ${when(row.at)}${row.model ? `, ${row.model}` : ''}`, text: render(attemptLine(row)) })),
-		...hub.talk(issue.id).map((row) => ({ when: row.at, at: `${row.role === 'handoff' ? 'Handoff note' : issue.kind === 'reply' && row.role === 'agent' && !row.auto ? 'Answer' : 'Comment'}, ${when(row.at)}, ${row.role === 'handoff' ? row.member : row.who}${row.role === 'qa' && row.member ? ` (${row.member})` : ''}`, text: row.body }))];
+	const runs = hub.list('runs', { issue: issue.id }), agreed = hub.list('agreements', { issue: issue.id, state: ['draft', 'active', 'replaced'] });
+	const story = [...hub.list('attempts', { issue: issue.id }).map((row) => ({ when: row.at, at: `Attempt ${row.n}, ${when(row.at)}${row.model ? `, ${row.model}` : ''}`, text: render(attemptLine(row)) })),
+		...hub.talk(issue.id).map((row) => ({ when: row.at, at: `${row.role === 'handoff' ? 'Handoff note' : issue.kind === 'reply' && row.role === 'agent' && !row.auto ? 'Answer' : 'Comment'}, ${when(row.at)}, ${row.role === 'handoff' ? row.member : signed(row)}${row.role === 'qa' && row.member ? ` (${row.member})` : ''}`, text: row.body }))];
 	return [...demands(issue),
 		{ at: 'Status', text: [issue.result === 'void' ? 'cancelled' : issue.result === 'done' ? 'done' : STATUS[issue.status], ...historyOf(issue), part, issue.owner ? `engineer: ${issue.owner}` : '', issue.best_score ? `best result: ${result(issue.best_score)}` : ''].filter(Boolean).join('; ') },
 		{ at: 'Declared exceptions', text: declaredText(issue) },
@@ -266,16 +275,16 @@ const declaredText = (issue) => issue.declared.length > 0 ? listing(issue.declar
 
 /** 交给 PMO 处理的任务：要求、最近的来回、尝试过什么。更早的用 read_memory 看。 */
 export function issueText(hub, id, save) {
-	const issue = hub.need(id), attempts = hub.all('select * from attempts where issue=? order by id', id), talk = hub.talk(id), said = comments(talk), note = talk.findLast((row) => row.role === 'handoff'), drafts = hub.drafts(id);
+	const issue = hub.need(id), attempts = hub.list('attempts', { issue: id }), talk = hub.talk(id), said = comments(talk), note = talk.findLast((row) => row.role === 'handoff'), drafts = hub.agreements.drafts(id);
 	return [requirement(issue), `Status: ${[STATUS[issue.status], ...historyOf(issue)].join(', ')}. For the full history use read_memory with the id #${id}.`,
 		attempts.length > 0 ? `## What has been tried\n${attemptsText(attempts, id)}` : '', drafts.length > 0 ? `## Agreements the engineer proposed in this task, not in force yet\n${listing(drafts.map((row) => draftLine(hub, row)))}` : '',
-		`## Comments\n${listing([...older(said.length - 12, 'comment', `#${id}`), ...said.slice(-12).map((row) => `${row.who}: ${whole(save, `note-${row.id}`, row.body)}`)])}`,
+		`## Comments\n${listing([...older(said.length - 12, 'comment', `#${id}`), ...said.slice(-12).map((row) => `${signed(row)}: ${whole(save, `note-${row.id}`, row.body)}`)])}`,
 		note ? `## Latest handoff note\nThe engineer wrote it when a session reached its limit. If you split the task, put whatever is still useful into the new tasks; whoever does those will not see this note.\n${whole(save, `note-${note.id}`, note.body)}` : ''].filter(Boolean).join('\n\n');
 }
 
 /** 集成审查时还有别的任务在做。不写明的话，PMO 会把没合并的内容当成缺口，再建一条重复的任务。 */
 function unfinished(hub) {
-	const rows = [...hub.all("select id,title,status from issues where status<>'closed' order by id").map((row) => `#${row.id} ${quoted(row.title)} (${STATUS[row.status]})`), ...hub.all("select id,title from wbs where state='planned' order by seq").map((row) => `${row.id} ${quoted(row.title)} (not published)`)];
+	const rows = [...unclosed(hub).map((row) => `#${row.id} ${quoted(row.title)} (${STATUS[row.status]})`), ...hub.list('wbs', { state: 'planned' }).map((row) => `${row.id} ${quoted(row.title)} (not published)`)];
 	return rows.length > 0 ? `\nTasks that are not finished yet: ${rows.join(', ')}. What they cover is not on the main branch yet. That is not a gap, so do not create the same tasks again.` : '';
 }
 
@@ -304,9 +313,9 @@ export function steerText({ rows, offers = [], halted = null, save }) {
 }
 
 export function pmoBrief({ kind, hub, chat, files, issues, integration, confirmed, note = '', rules = [], save }) {
-	const parts = [`# Where things stand\n${boardText(hub)}`], agreed = hub.agreements();
+	const parts = [`# Where things stand\n${boardText(hub)}`], agreed = hub.agreements.active();
 	if (agreed.length > 0) parts.push(`# Agreements\nWhat the whole team is following. Use record_agreement to add, replace or cancel one.\n${whole(save, 'agreed', listing(agreed.map(agreedLine)))}`);
-	const before = chat.length > 0 ? hub.conversation().length - chat.length : 0;
+	const before = chat.length > 0 ? hub.chat.conversation().length - chat.length : 0;
 	if (chat.length > 0) parts.push(`# The latest conversation\n${before > 0 ? `(${count(before, 'earlier line')} left out here; read_memory with the id “conversation” shows ${before === 1 ? 'it' : 'them'})\n` : ''}${chat.map((row) => chatLine(row, save)).join('\n')}${chat.some((row) => row.files) ? '\nThe images and files in the conversation are attached at the end of this message, in the same order. The others find the paths of the files with read_memory under “conversation”; put what they need into the task.' : ''}`);
 	const pending = hub.pendingProposal();
 	if (pending) parts.push(`# Proposal #${pending.id} is waiting for the human\n${whole(save, `proposal-${pending.id}`, pending.text)}\n\nThe program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.`);
@@ -318,7 +327,7 @@ export function pmoBrief({ kind, hub, chat, files, issues, integration, confirme
 	if (kind === 'blocked') parts.push(`# What to do now\nThese tasks are stuck. Deal with them one by one:\n\n${issues.map((id) => issueText(hub, id, save)).join('\n\n---\n\n')}`);
 	const fresh = kind === 'integrate' ? agreed.filter((row) => issues.includes(row.issue)) : [];
 	if (fresh.length > 0) parts.push(`# Agreements that have just come into force\nEngineers proposed them in the tasks that were just closed, and QA has reviewed them. See whether finished tasks go against them and whether unpublished tasks have to be adjusted. If one is not right, replace or cancel it.\n${listing(fresh.map((row) => `${agreedLine(row)}\n  Reason: ${row.why}`))}`);
-	const late = kind === 'integrate' ? issues.map((id) => hub.issue(id)).filter((issue) => issue?.result === 'done').map((issue) => [issue, hub.changes(issue, issue.agreed)]).filter(([, rows]) => rows.length > 0) : [];
+	const late = kind === 'integrate' ? issues.map((id) => hub.issue(id)).filter((issue) => issue?.result === 'done').map((issue) => [issue, hub.agreements.changes(issue, issue.agreed)]).filter(([, rows]) => rows.length > 0) : [];
 	if (late.length > 0) parts.push(`# Agreements that changed after a review\nThese agreements did not exist yet when the tasks below were reviewed, so nobody has compared the results with them. Where a result does not follow them, add a task to change it:\n${listing(late.map(([issue, rows]) => `#${issue.id} ${quoted(issue.title)}: ${render(rows.map(refOf)).join(', ')}`))}`);
 	if (rules.length > 0) parts.push(`# The project rules have changed\n${listing(rules)}\nYou can read them in your directory. Whoever is at work has been told. Check whether finished tasks go against the new rules; if so, add tasks.`);
 	if (kind === 'integrate') parts.push(`# What to do now\nIntegration review. ${issues.length > 0 ? `Tasks that have just been closed: ${issues.map((id) => `#${id} ${quoted(hub.issue(id)?.title)}${hub.issue(id)?.result === 'void' ? ' (cancelled)' : ''}`).join(', ')}.` : 'There are commits on the main branch that the program did not merge.'}\nIntegration test on the latest main branch: ${integration.ok ? 'passed' : `failed\n${clip(integration.output, 4000)}`}\nLatest commits:\n${integration.log}${unfinished(hub)}\nCompare all this with the goals and the agreements and look for gaps. If there are any, add tasks. If not, give your conclusion in one or two sentences.`);

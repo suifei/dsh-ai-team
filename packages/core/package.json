@@ -15,7 +15,8 @@
   "types": "./index.d.ts",
   "imports": {
     "#intent": "./deps/intent.js",
-    "#git": "./deps/git.js"
+    "#git": "./deps/git.js",
+    "#hub": "./deps/hub.js"
   },
   "exports": {
     ".": {

@@ -12,7 +12,7 @@ const rounds = async (p, clock, role, count) => { const seen = []; for (let k = 
 
 test('一次会话 100 步、一条任务试 15 次、处理几千万 token，都接着做，直到做完', async (t) => {
 	const p = await project({ leaves: [leaf('大任务', {}, { checks: [`node -e "import('./src/n.mjs').then(m=>process.exit(m.n>=16?0:1),()=>process.exit(1))"`] })], agent: async (s) => {
-		const n = p.hub.attempts(s.issue, 0).length + 1;
+		const n = p.hub.list('attempts', { issue: s.issue, epoch: 0 }).length + 1;
 		if (n === 1) for (let k = 0; k < 100; k += 1) s.step(9000);
 		for (let k = 0; k < (n === 1 ? 6 : 1); k += 1) { s.put({ 'src/n.mjs': `export const n = ${n}; // ${k}\n` }); await s.call('check'); }        // 连着几次检查都没有改善，也不结束会话
 		await s.call('finish', { approach: `第 ${n} 段`, note: '好了' });
@@ -21,7 +21,7 @@ test('一次会话 100 步、一条任务试 15 次、处理几千万 token，�
 	await p.until(() => p.st('大任务') === 'closed', 60_000);
 	const all = sessions(p), id = p.id('大任务');
 	assert.equal(all.length, 16); assert.ok(all.every((row) => row.ended === 'done')); assert.ok(all[0].steps > 100);
-	assert.ok(p.hub.one("select sum(input+output) n from runs where role='agent'").n > 40_000_000);
+	assert.ok(p.hub.list('runs', { role: 'agent' }).reduce((sum, row) => sum + row.input + row.output, 0) > 40_000_000);
 	assert.ok(all.every((row) => !/You are taking over|limit/.test(row.brief))); assert.equal(p.hub.issue(id).tier, 0);
 });
 
@@ -40,7 +40,7 @@ for (const [name, broken, why] of [
 	const clock = ticker(), p = await project({ clock, leaves: [leaf('a')], agent: broken });
 	t.after(p.close);
 	assert.deepEqual(await rounds(p, clock, 'agent', 3), [1, 2, 3]);
-	assert.equal(p.st('a'), 'blocked'); assert.match(p.hub.talk(p.id('a')).filter((row) => row.who === 'A').at(-1).body, why);
+	assert.equal(p.st('a'), 'blocked'); assert.match(p.hub.talk(p.id('a')).filter((row) => row.member === 'A').at(-1).body, why);
 });
 
 test('隔几次才出一回错不算连续：中间做得好好的，次数重新算', async (t) => {
@@ -86,9 +86,9 @@ test('工程师说解决不了：先换更强的模型；没有更强的才交�
 	await p.until(() => p.st('a') === 'blocked');
 	const id = p.id('a'); assert.deepEqual(sessions(p).map((row) => row.model), ['弱', '强']);
 	assert.equal(git(p.root, 'show', `issue/${id}:src/n.mjs`), 'export const n = 6;');
-	const report = p.hub.talk(id).filter((row) => row.who === 'A').at(-1).body;
+	const report = p.hub.talk(id).filter((row) => row.member === 'A').at(-1).body;
 	assert.match(report, /Best result so far: 3 failing \(tests: all pass\)\./); assert.match(report, /Attempt 1 \(弱\)[\s\S]*Attempt 2 \(强\)/, '两次都记在案');
-	assert.equal(p.hub.all('select verdict from attempts').length, 2);
+	assert.equal(p.hub.list('attempts').length, 2);
 });
 
 test('配置里只剩程序运转要用的数；写了已经取消的限制会报错，不会悄悄忽略', () => {
@@ -100,7 +100,7 @@ test('配置里只剩程序运转要用的数；写了已经取消的限制会�
 test('没有全部通过就交付：当场退回，写明差什么；工程师说明做不到就交给 PMO，不会换个会话从头再来', async (t) => {
 	let reply = '';
 	const p = await project({ leaves: [leaf('矛盾', {}, { checks: [`node -e "console.log('一和二不能同时成立');process.exit(1)"`] })], agent: async (s) => {
-		s.put({ 'src/a.mjs': `export const a = ${p.hub.attempts(s.issue, 0).length};\n` });
+		s.put({ 'src/a.mjs': `export const a = ${p.hub.list('attempts', { issue: s.issue, epoch: 0 }).length};\n` });
 		reply = await s.call('finish', { approach: '写了证明', note: '两条要求互相矛盾' });
 		await s.call('give_up', { kind: 'missing', reason: '两条要求互相矛盾，怎么改都做不到' });
 	} });
@@ -125,7 +125,7 @@ test('什么都没改就交付：当场退回，写明该用哪个工具；不�
 
 test('交付被退回后没有接着处理就结束：记录里写明，下一次会话看得到', async (t) => {
 	const p = await project({ leaves: [leaf('两步', {}, { checks: [`node -e "import('./src/n.mjs').then(m=>process.exit(m.n===2?0:1),()=>process.exit(1))"`] })], agent: async (s) => {
-		s.put({ 'src/n.mjs': `export const n = ${p.hub.attempts(s.issue, 0).length + 1};\n` });
+		s.put({ 'src/n.mjs': `export const n = ${p.hub.list('attempts', { issue: s.issue, epoch: 0 }).length + 1};\n` });
 		await s.call('finish', { approach: '自称修好了', note: '好了' });
 	} });
 	t.after(p.close);

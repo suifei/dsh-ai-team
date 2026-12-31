@@ -6,6 +6,7 @@
  *
  * 加一种语言：照着 en 再写一份，测试会检查有没有漏。
  */
+import { Hub } from '#hub';
 import { languageOf } from './text.js';
 
 /** 英文里带数字的说法：1 file、2 files。 */
@@ -66,10 +67,6 @@ const en = {
 	proposal: ({ id, text, goals }) => parts(text, goals.length > 0 && `Goals:\n${lines(goals.map((goal) => `${goal.id}: ${goal.text}`))}`, `If you want changes or prefer another option, just say so. If you agree, reply “confirm” (“ok” or “yes” will do) and work starts (proposal #${id}).`),
 	rules_created: ({ file }) => `The team rules are ready: ${file}\nEvery member reads them first in every session: which rule wins when something conflicts with AGENTS.md, where things are written down, and how to look things up. You can edit the file in any language; changes apply as soon as you save.\nRules about the code still belong in AGENTS.md. That file is yours and the program never writes to it.`,
 	rules_updated: ({ file }) => `The default team rules have been updated. You have edited ${file}, so I left it alone and your version still applies. To get the new one, rename or delete the file and the program will create it again.`,
-	agreed: ({ id, by, member, issue, scope, text, why, old }) => `${{ human: 'Recorded as', pmo: 'The PMO has set', agent: `Proposed by ${member} in #${issue} and approved in review:` }[by]} agreement ${id}${scope.length > 0 ? ` (only for ${scope.join(', ')})` : ''}. The whole team follows it from now on: ${text}\nReason: ${why}${old ? `\nIt replaces agreement ${old.id}: ${old.rule}` : ''}\nIf this is wrong, just say so.`,
-	agreement_cancelled: ({ old, text, why }) => `Agreement ${old} is cancelled and no longer applies: ${text}\nReason: ${why}\nIf this is wrong, just say so.`,
-	agreement_dropped: ({ id, issue, old, now, rule, text }) => `Agreement ${id} did not take effect. While #${issue} was being merged, agreement ${old}, which it was meant to replace, became agreement ${now}: ${rule}\nWhat did not take effect: ${text}`,
-	cancelling: ({ id }) => `cancel agreement ${id}`,
 	// ---- 为什么停住了
 	written_before: () => '(I wrote this before I saw what you said last. I am dealing with that next.)',
 	trying: () => 'Got it. The model service was not available just now. I am trying again right away and will answer as soon as it works.',
@@ -81,18 +78,8 @@ const en = {
 	goal_idle: ({ id, failing }) => `Goal ${id} has no open tasks left, but ${failing ? 'the integration tests fail' : 'it is not finished'}.`,
 	cannot_publish: () => 'There are tasks that cannot be published.',
 	// ---- 任务里的留言
-	recheck: ({ changed }) => `The agreements changed after the review: ${changed.join(', ')}. The result has to be reviewed again against the current ones.`,
-	agreement_ref: ({ id, gone }) => gone ? `agreement ${id} was cancelled` : `agreement ${id}`,
-	outdated: ({ rows }) => `${rows.map((row) => `Agreement ${row.id} was meant to replace agreement ${row.old}, which no longer applies. The current one is agreement ${row.now}: ${row.rule}`).join('\n')}\nIf it still needs to change, record a new agreement that replaces the current one. If not, cancel your own.`,
-	task_void: ({ note }) => `The goal has changed and this task is cancelled: ${note}`,
-	task_rewritten: ({ note }) => `The requirements have been updated to the new goal: ${note}`,
-	gave_up: ({ why }) => `Gave up: ${why}`,
 	work_failed: ({ why }) => `Something went wrong 3 times in a row: ${why}`,
 	review_failed: ({ why }) => `The review went wrong 3 times in a row: ${why}`,
-	no_verdict: ({ what }) => `The rules contradict each other, so this cannot be judged: ${what}`,
-	approved: ({ note }) => `Approved: ${note}`,
-	merged: ({ sha }) => `Merged into the main branch as ${sha}.`,
-	owner_lost: () => 'The engineer is gone. The task is open again.',
 	stronger: ({ why, model }) => `${why} A stronger model takes over: ${model}.`,
 	unsolved: ({ why }) => `Not solved: ${why}.`,
 	stuck: ({ why, score, attempts }) => `${why}\nBest result so far: ${score}. It is kept on the task's branch.${attempts.length > 0 ? `\nAttempts:\n${lines(attempts)}` : ''}`,
@@ -190,10 +177,6 @@ const zh = {
 	proposal: ({ id, text, goals }) => parts(text, goals.length > 0 && `目标：\n${lines(goals.map((goal) => `${goal.id}：${goal.text}`))}`, `要改或者要选别的方案，直接说。同意就回复“确认”，说“好”“可以”也行，马上开始执行（提案 #${id}）。`),
 	rules_created: ({ file }) => `团队守则写好了：${file}\n每个成员开工都会先读它：和 AGENTS.md 冲突时听谁的、什么写在哪里、用什么工具查。你可以直接改，用中文写也行，保存就生效。\n代码的规矩照旧写在 AGENTS.md，那是你的文件，程序不会写它。`,
 	rules_updated: ({ file }) => `程序默认的团队守则有更新。你改过 ${file} ，所以没有动它，还是按你的来。想换成新的，把它改名或者删掉，程序会重新创建。`,
-	agreed: ({ id, by, member, issue, scope, text, why, old }) => `${{ human: '已记为', pmo: 'PMO 定了', agent: `${member}在 #${issue} 里提的，审查已通过：` }[by]}共识 ${id}${scope.length > 0 ? `（只针对 ${scope.join('、')}）` : ''}，全队照此执行：${text}\n原因：${why}${old ? `\n取代共识 ${old.id}：${old.rule}` : ''}\n不对的话直接说。`,
-	agreement_cancelled: ({ old, text, why }) => `共识 ${old} 取消，不再要求：${text}\n原因：${why}\n不对的话直接说。`,
-	agreement_dropped: ({ id, issue, old, now, rule, text }) => `共识 ${id} 没有生效：就在 #${issue} 合并的时候，它要取代的共识 ${old} 改成了共识 ${now}：${rule}\n没有生效的内容：${text}`,
-	cancelling: ({ id }) => `取消共识 ${id}`,
 	// ---- 为什么停住了
 	written_before: () => '（写这段的时候还没看到你刚说的话，接着就处理。）',
 	trying: () => '收到。模型服务刚才用不了，我现在就再试一次，通了马上回你。',
@@ -205,18 +188,8 @@ const zh = {
 	goal_idle: ({ id, failing }) => `目标 ${id} 没有未完成的任务，但${failing ? '集成测试没有通过' : '还没闭环'}。`,
 	cannot_publish: () => '有任务发布不出去。',
 	// ---- 任务里的留言
-	recheck: ({ changed }) => `审查之后共识有变化：${changed.join('、')}。对照现在的共识再审一次。`,
-	agreement_ref: ({ id, gone }) => gone ? `共识 ${id} 取消` : `共识 ${id}`,
-	outdated: ({ rows }) => `${rows.map((row) => `共识 ${row.id} 要取代的共识 ${row.old} 已经不作数了，现在是共识 ${row.now}：${row.rule}`).join('\n')}\n仍然要改的，重新记一条取代现在有效的那条；不用改了，就取消自己提的这条。`,
-	task_void: ({ note }) => `目标调整，任务终止：${note}`,
-	task_rewritten: ({ note }) => `要求已按新目标修改：${note}`,
-	gave_up: ({ why }) => `放弃：${why}`,
 	work_failed: ({ why }) => `系统连续 3 次出错：${why}`,
 	review_failed: ({ why }) => `审查连续 3 次出错：${why}`,
-	no_verdict: ({ what }) => `规则互相矛盾，没法判断对错：${what}`,
-	approved: ({ note }) => `审查通过：${note}`,
-	merged: ({ sha }) => `已合并到主分支，提交 ${sha}。`,
-	owner_lost: () => '负责人失联，任务退回待领取。',
 	stronger: ({ why, model }) => `${why}换用更强的模型 ${model}。`,
 	unsolved: ({ why }) => `没能解决：${why}。`,
 	stuck: ({ why, score, attempts }) => `${why}\n最佳成果：${score}，已保留在任务分支上。${attempts.length > 0 ? `\n尝试记录：\n${lines(attempts)}` : ''}`,
@@ -262,7 +235,8 @@ const zh = {
 	title_stalled: () => '项目停住',
 };
 
-export const MESSAGES = { en, zh };
+/** 任务中心自己的句子由它带着，这里只多写它没有的语言、没有的句子。两边都有的，以这里为准。 */
+export const MESSAGES = { en: { ...Hub.MESSAGES.en, ...en }, zh: { ...Hub.MESSAGES.zh, ...zh } };
 /** 有这种语言就用，没有就用英文。zh-CN 这样带地区的写法也认。 */
 export const spoken = (language) => { const [name] = String(language ?? '').toLowerCase().split(/[-_]/); return Object.hasOwn(MESSAGES, name) ? name : 'en'; };
 

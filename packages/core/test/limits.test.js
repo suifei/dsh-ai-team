@@ -13,10 +13,10 @@ const CUT = /left out|and \d+ more|…/, SCORE = { pass: false, failed: 1, total
 const files = new Map(), save = (name, text) => { files.set(name, text); return `/saved/${name}`; };
 function desk() {
 	const { hub } = center({ leaves: [LEAF('T1'), LEAF('T2', { deps: ['T1'] })] }); hub.myWork('A'); hub.claim('A', 1);
-	const agent = (more = {}) => agentBrief({ hub, issue: hub.issue(1), best: { score: SCORE }, files: [], attempts: hub.attempts(1, 0), mode: 'fresh', conflicts: [], save, ...more }), pmo = (more) => pmoBrief({ hub, kind: 'talk', chat: hub.conversation(30), files: [], issues: [], save, ...more });
+	const agent = (more = {}) => agentBrief({ hub, issue: hub.issue(1), best: { score: SCORE }, files: [], attempts: hub.list('attempts', { issue: 1, epoch: 0 }), mode: 'fresh', conflicts: [], save, ...more }), pmo = (more) => pmoBrief({ hub, kind: 'talk', chat: hub.chat.conversation(30), files: [], issues: [], save, ...more });
 	const qa = (more = {}) => qaBrief({ hub, issue: { ...hub.issue(1), mode: 'code', head: HEAD, round: 0 }, talk: [], diff: 'd', stat: 's', score: SCORE, later: '', save, ...more });
 	/** T1 交了合并，T2 依赖它。 */
-	const after = (note) => { hub.submit('A', 1, { mode: 'code', head: HEAD, note }); hub.dispatch('Q'); hub.verdict('Q', 1, { head: HEAD, pass: true, agreed: hub.live }); hub.merged(1, HEAD); hub.publish(); return agent({ issue: hub.issue(2) }); };
+	const after = (note) => { hub.submit('A', 1, { mode: 'code', head: HEAD, note }); hub.dispatch('Q'); hub.verdict('Q', 1, { head: HEAD, pass: true, agreed: hub.agreements.live }); hub.merged(1, HEAD); hub.publish(); return agent({ issue: hub.issue(2) }); };
 	return { hub, agent, pmo, qa, after };
 }
 const times = (n, work) => { for (let at = 1; at <= n; at += 1) work(at); };
@@ -30,9 +30,9 @@ test('正好到上限时全给，多一个就写明省了什么', () => {
 		['以前几轮的留言', 4, (n) => { const d = desk(); times(n, (at) => d.hub.say(1, 'qa', `第 ${at} 句`)); return d.agent({ issue: { ...d.hub.issue(1), round: 1 } }); }],
 		['以前几轮的一句话', 300, (n) => { const d = desk(); d.hub.say(1, 'qa', letters(n)); return d.agent({ issue: { ...d.hub.issue(1), round: 1 } }); }],
 		['这一轮的一句话', 20_000, (n) => { const d = desk(); d.hub.say(1, 'qa', letters(n)); return d.agent(); }],
-		['以前的会话', 6, (n) => { const d = desk(); times(n, () => d.hub.recordEnd(d.hub.recordStart({ issue: 1, role: 'agent', member: 'A', kind: 'code' }), { ms: 1, outcome: 'done' })); return d.agent(); }],
+		['以前的会话', 6, (n) => { const d = desk(); times(n, () => d.hub.runs.end(d.hub.runs.start({ issue: 1, role: 'agent', member: 'A', kind: 'code' }), { ms: 1, outcome: 'done' })); return d.agent(); }],
 		['依赖的任务交了什么', 1000, (n) => desk().after(letters(n))], ['改了哪几处', 30_000, (n) => desk().qa({ diff: letters(n) })], ['主分支上新合并的', 2000, (n) => desk().qa({ later: letters(n) })],
-		['和 PMO 的对话', 30, (n) => { const d = desk(); times(n - d.hub.conversation().length, (at) => d.hub.hear(`第 ${at} 句`, 'done')); return d.pmo(); }],
+		['和 PMO 的对话', 30, (n) => { const d = desk(); times(n - d.hub.chat.conversation().length, (at) => d.hub.chat.hear(`第 ${at} 句`, 'done')); return d.pmo(); }],
 		['命令跑不通的原因', 300, (n) => { const d = desk(); d.hub.commandsVerified(false, letters(n)); return d.pmo({ chat: [] }); }],
 		['集成测试的输出', 4000, (n) => desk().pmo({ kind: 'integrate', chat: [], integration: { ok: false, output: letters(n), log: 'l' } })],
 		['卡住的任务的留言', 12, (n) => { const d = desk(); times(n, (at) => d.hub.say(1, 'qa', `第 ${at} 句`)); return d.pmo({ kind: 'blocked', chat: [], issues: [1] }); }],

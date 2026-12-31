@@ -1,7 +1,7 @@
 /** 执行闭环：最佳成果保护、程序判定进退、换模型接手、限定改动范围。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { render } from '../lib/messages.js';
 import { describe } from '../lib/score.js';
@@ -17,7 +17,7 @@ const CHECK = 'node accept/eight.mjs';
 const eight = (id = 'fix', more = {}) => leaf(id, {}, { title: '修好 8 个函数', checks: [CHECK], ...more });
 const failing = (root) => { try { git(root, 'status'); } catch { return null; } return (read(root, 'src/eight.mjs')?.match(/=> -1/g) ?? []).length; };
 const sessions = (p, role = 'agent') => p.trace.filter((row) => row.role === role);
-const verdicts = (p, id) => p.hub.all('select verdict,before,after from attempts where issue=? order by id', id).map((row) => `${row.before.failed}→${row.after.failed} ${row.verdict}`);
+const verdicts = (p, id) => p.hub.list('attempts', { issue: id }).map((row) => `${row.before.failed}→${row.after.failed} ${row.verdict}`);
 
 test('重演 8→2→1→6：变差的结果被丢弃，下一次从 1 接着做，不是从 6', async (t) => {
 	const starts = [];
@@ -43,7 +43,7 @@ test('重演 8→2→1→6：变差的结果被丢弃，下一次从 1 接着做
 
 test('做不成时，最佳成果留在任务分支上，交给 PMO 的是完整记录', async (t) => {
 	const p = await project({ files: EIGHT, leaves: [eight()], agent: async (s) => {
-		const n = p.hub.attempts(s.issue, 0).length;
+		const n = p.hub.list('attempts', { issue: s.issue, epoch: 0 }).length;
 		s.put({ 'src/eight.mjs': [bad(2), bad(1), bad(6, 1), bad(5, 1), bad(7, 1), bad(3, 1)][n] ?? bad(4, 1) });
 		if (n === 6) await s.call('give_up', { kind: 'hard', reason: '六种做法都不行' });
 		await s.call('finish', { approach: `做法${n + 1}`, note: '好了' });
@@ -99,14 +99,14 @@ test('范围外的改动：没声明就不检查，会话结束时还原；声�
 	}, qa: async (s) => { assert.match(s.brief, /## Exceptions the engineer declared\n- a file outside the scope, src\/core\.mjs: 上限要一起改/); await approve(s); } });
 	t.after(p.close);
 	await p.until(() => p.st('fix') === 'closed');
-	assert.deepEqual(p.hub.all('select note from attempts order by id')[0].note[0], { say: 'reverted_outside', files: ['docs/a.md', 'src/core.mjs'] });
+	assert.deepEqual(p.hub.list('attempts')[0].note[0], { say: 'reverted_outside', files: ['docs/a.md', 'src/core.mjs'] });
 	assert.match(p.main('src/core.mjs'), /11/); assert.equal(p.main('docs/a.md'), null);
 });
 
 test('删掉失败的测试不算改善，也不能提交', async (t) => {
 	const files = { ...BASE, 'src/core.mjs': 'export const LIMIT = -1;\n', 'tests/more.t.mjs': 'export default { a() {}, b() {} };\n' };
 	const p = await project({ files, commands: { build: '无', test: 'node tests/run.mjs', integration: '无' }, verified: 'real', leaves: [leaf('修', {}, { setup: true })], agent: async (s) => {
-		if (p.hub.attempts(s.issue, 0).length === 0) { s.put({ 'tests/core.t.mjs': null }); assert.match(await s.call('check'), /^Result: everything passes \(2 tests\)\. 1 test is missing compared with the main branch, so this does not count as better\./); assert.match(await s.call('finish', { approach: '删测试', note: '全过了' }), /^This cannot be handed in yet.*1 test is missing/); return; }
+		if (p.hub.list('attempts', { issue: s.issue, epoch: 0 }).length === 0) { s.put({ 'tests/core.t.mjs': null }); assert.match(await s.call('check'), /^Result: everything passes \(2 tests\)\. 1 test is missing compared with the main branch, so this does not count as better\./); assert.match(await s.call('finish', { approach: '删测试', note: '全过了' }), /^This cannot be handed in yet.*1 test is missing/); return; }
 		assert.ok(s.read('tests/core.t.mjs'), '被删的测试已经恢复');
 		s.put({ 'src/core.mjs': 'export const LIMIT = 5;\n' }); await s.call('finish', { approach: '改代码', note: '好了' });
 	} });
@@ -117,7 +117,7 @@ test('删掉失败的测试不算改善，也不能提交', async (t) => {
 
 test('回复到了模型自己的上限还没做完：保留进度接着做，不当成做完，也不退回', async (t) => {
 	const p = await project({ leaves: [leaf('大功能', {})], agent: async (s) => {
-		const n = p.hub.attempts(s.issue, 0).length + 1;
+		const n = p.hub.list('attempts', { issue: s.issue, epoch: 0 }).length + 1;
 		assert.equal(s.read(`src/part${n - 1}.mjs`) !== null, n > 1, '上一段的成果还在');
 		s.put({ [`src/part${n}.mjs`]: `export const p = ${n};\n` });
 		if (n === 4) await s.call('finish', { approach: '分段完成', note: '四部分都写完了' });
@@ -179,7 +179,7 @@ test('语法写坏了，测试一个都跑不起来：这不是“只剩一处�
 	} });
 	t.after(p.close);
 	await p.until(() => p.st('修') === 'closed');
-	assert.deepEqual(p.hub.all('select verdict from attempts').map((row) => row.verdict), ['solved']); assert.equal(p.main('src/five.mjs'), five(0).trim());
+	assert.deepEqual(p.hub.list('attempts').map((row) => row.verdict), ['solved']); assert.equal(p.main('src/five.mjs'), five(0).trim());
 });
 
 test('写坏了又断电：重启后拿现场和最佳成果比，跑不起来的半成品退掉', async (t) => {
@@ -270,7 +270,7 @@ test('资料太长，超出模型的上下文窗口：到上限时写下交接�
 	await p.until(() => p.st('a') === 'closed');
 	assert.equal(reads, 1); const [, second, third] = sessions(p), id = p.id('a');
 	assert.match(second.brief, /## Handoff note from the last session\n[\s\S]*规则：围栏里的不算点名/); assert.doesNotMatch(second.brief, /## Comments/, '笔记单独成段，不和留言混在一起');
-	assert.deepEqual(p.hub.attempts(id, 0)[0].note.map((row) => row.say), ['session_limit', 'left_note', 'left_nothing']);
+	assert.deepEqual(p.hub.list('attempts', { issue: id, epoch: 0 })[0].note.map((row) => row.say), ['session_limit', 'left_note', 'left_nothing']);
 	assert.match(third.brief, /## Handoff note from an earlier session\n[\s\S]*may already be done\.\n规则：围栏里的不算点名/, '返工时还在，并说明是之前写的');
 	assert.deepEqual(p.hub.talk(id).filter((row) => row.role === 'handoff').map((row) => row.body), ['规则：围栏里的不算点名'], '任务的留言里看得到');
 	for (const row of p.trace.filter((one) => one.role === 'qa')) assert.doesNotMatch(row.brief, /围栏里的不算点名/, 'QA 独立审查，不看工程师的笔记');
@@ -310,6 +310,39 @@ test('别的任务先合进主分支后，diff 只显示这条任务自己的改
 	assert.match(seen, /\+export const second = 2;/); assert.doesNotMatch(seen, /first/);
 });
 
+test('合不到一起、文件里又看不出来的冲突（图片、一边删了一边改了）：git 留了哪一边，写进任务，工程师和 QA 都看得到；已经说过的不重复', async (t) => {
+	const image = (text) => `\0图${text}`, mine = { 'img.bin': image('乙'), 'old.txt': '一\n乙改的\n' };
+	const p = await project({ agents: ['A', 'B'], files: { ...BASE, 'img.bin': image('旧'), 'old.txt': '一\n二\n' }, leaves: [leaf('甲'), leaf('乙')], agent: async (s) => {
+		if (s.issue === p.id('甲')) { s.put({ 'img.bin': image('甲'), 'old.txt': null }); await s.call('finish', { approach: '换图', note: '好了' }); }
+		if (p.hub.issue(s.issue).status === 'changes_requested') { assert.equal(s.read('img.bin'), mine['img.bin']); await s.call('finish', { approach: '看过了，都要留', note: '看过了' }); }
+		s.put(mine); await p.until(() => p.st('甲') === 'closed'); await s.call('finish', { approach: '也换图', note: '好了' });
+	} });
+	t.after(p.close); await p.until(() => p.st('乙') === 'closed'); await p.settle();
+	const told = /git could not combine these files, so it kept one side[\s\S]*- img\.bin: both sides changed it; the version of this task was kept\n- old\.txt: deleted on the main branch, changed in this task; it was kept/, id = p.id('乙');
+	const [first, again] = sessions(p).filter((row) => row.issue === id); assert.doesNotMatch(first.brief, told); assert.match(again.brief, told); assert.doesNotMatch(again.brief, /Resolve the conflicts first/, '没有标记可删'); assert.match(sessions(p, 'qa').findLast((row) => row.issue === id).brief, told);
+	assert.equal(p.hub.talk(id).filter((row) => told.test(row.body)).length, 1); assert.equal(p.hub.issue(id).round, 0); assert.match(p.hub.talk(id, 'zh').map((row) => row.body).join('\n'), /只留了一边[\s\S]*- img\.bin：两边都改了，留的是这条任务的\n- old\.txt：主分支删了，这条任务改过，留了下来/);
+	assert.equal(p.main('img.bin'), mine['img.bin']); assert.equal(p.main('old.txt'), mine['old.txt'].trim());
+});
+
+test('写的东西有收不进去的（目录里另有一个仓库）：当场说清是哪个、怎么办，不处理就交不上去；处理了照样收下', async (t) => {
+	const got = [], inner = (cwd) => { mkdirSync(join(cwd, 'src/lib')); git(join(cwd, 'src/lib'), 'init', '-q'); put(cwd, { 'src/lib/x.mjs': 'export {};\n' }); };
+	const p = await project({ leaves: [leaf('a')], agent: async (s) => {
+		if (got.length === 0) { inner(s.cwd); got.push(await s.call('check'), await s.call('finish', { approach: '抄来一个库', note: '好了' })); return ''; }      // 不理会，就这样结束
+		got.push(s.brief); rmSync(join(s.cwd, 'src/lib/.git'), { recursive: true }); await s.call('finish', { approach: '去掉里面的 .git', note: '好了' });
+	} });
+	t.after(p.close); await p.until(() => p.st('a') === 'closed'); const id = p.id('a');
+	for (const text of got.slice(0, 2)) assert.match(text, /part of your work cannot be saved:\n- src\/lib\/ is a git repository of its own, so nothing in it becomes part of your work\. If its files belong to the project, delete the \.git folder inside it/); assert.match(got[1], /^This cannot be handed in yet/);
+	assert.deepEqual(p.hub.list('attempts', { issue: id, epoch: 0 }).map((row) => row.verdict), ['same', 'solved']); assert.match(got[2], /these could not be saved: src\/lib\//, '下一次会话也知道'); assert.equal(p.main('src/lib/x.mjs'), 'export {};');
+});
+
+test('做完的任务，目录删不掉（容器里的程序留下的文件）：记一次，不会一直重试、别的照样做；下次打开再试', async (t) => {
+	const p = await project({ leaves: [leaf('a'), leaf('b', null, { deps: ['a'] })], autostart: false }), { repo: tree } = p.engine, close = tree.close.bind(tree), tried = []; t.after(p.close);
+	tree.close = async (name, options) => { tried.push(name); return name === 1 ? false : close(name, options); };
+	p.engine.start(); await p.until(() => p.notices('delivered').length === 1 && p.engine.idle); for (let n = 0; n < 5; n += 1) { p.engine.kick(); await p.settle(); }
+	assert.deepEqual(tried, [1, 2]); assert.equal(p.logs.filter((row) => row.ev === 'core.reap.left').length, 1); assert.deepEqual(tree.copies(), ['1']);
+	await p.reopen(); await p.until(() => p.engine.repo.copies().length === 0);
+});
+
 test('本来就全部通过的项目：边写边 check 不算没有改善，不会写到一半被结束、把半成品交上去', async (t) => {
 	const p = await project({ leaves: [leaf('a')], agent: async (s) => {
 		for (let n = 1; n <= 6; n += 1) { s.put({ [`src/part${n}.mjs`]: `export const part = ${n};\n` }); assert.match(await s.call('check'), /^Result: everything passes/); }
@@ -318,7 +351,7 @@ test('本来就全部通过的项目：边写边 check 不算没有改善，不�
 	t.after(p.close);
 	await p.until(() => p.st('a') === 'closed');
 	assert.deepEqual(sessions(p).map((row) => row.ended), ['done']); assert.ok(p.main('src/part6.mjs') !== null);
-	assert.equal(p.hub.attempts(p.id('a'), 0)[0].approach, '分六步写完');
+	assert.equal(p.hub.list('attempts', { issue: p.id('a'), epoch: 0 })[0].approach, '分六步写完');
 });
 
 test('检查命令顺手生成、改动的文件不算成果：不进提交，也不留在 QA 的目录里；工程师自己写的照常保存', async (t) => {
@@ -343,13 +376,13 @@ test('检查命令顺手生成、改动的文件不算成果：不进提交，�
 
 test('会话只读资料、没动手就到了上限：记录写明是到上限结束的，下一次会话和 PMO 都看得到', async (t) => {
 	const p = await project({ files: EIGHT, leaves: [eight()], window: 20_000, agent: async (s) => {
-		if (p.hub.attempts(s.issue, 0).length === 2) await s.call('give_up', { kind: 'missing', reason: '资料太多，读不完' });
+		if (p.hub.list('attempts', { issue: s.issue, epoch: 0 }).length === 2) await s.call('give_up', { kind: 'missing', reason: '资料太多，读不完' });
 		for (;;) s.step(9000);
 	} });
 	t.after(p.close);
 	await p.until(() => p.st('fix') === 'blocked' && p.engine.idle);
 	const id = p.id('fix'), note = 'the session reached the limit of the model before it was finished; left no changes';
-	assert.deepEqual(p.hub.attempts(id, 0).map((row) => render(row.note).join('; ')), [note, note], '缺资料不是做得不好，不算一次尝试');
+	assert.deepEqual(p.hub.list('attempts', { issue: id, epoch: 0 }).map((row) => render(row.note).join('; ')), [note, note], '缺资料不是做得不好，不算一次尝试');
 	assert.match(sessions(p)[1].brief, /no change\. the session reached the limit of the model/, '下一次会话知道上一次为什么没成果');
 	assert.ok(p.hub.talk(id).at(-1).body.includes(note), '交给 PMO 的记录写明原因');
 });
@@ -357,7 +390,7 @@ test('会话只读资料、没动手就到了上限：记录写明是到上限�
 test('开场内容长度固定：试了十几次、输出很长，也不会越滚越长', async (t) => {
 	const noisy = { ...EIGHT, 'accept/eight.mjs': `${EIGHT['accept/eight.mjs']}\nconsole.log('噪音'.repeat(50000));` };
 	const p = await project({ files: noisy, leaves: [eight()], agent: async (s) => {
-		const n = p.hub.attempts(s.issue, 0).length; if (n === 15) await s.call('give_up', { kind: 'missing', reason: '到此为止' });
+		const n = p.hub.list('attempts', { issue: s.issue, epoch: 0 }).length; if (n === 15) await s.call('give_up', { kind: 'missing', reason: '到此为止' });
 		s.put({ 'src/eight.mjs': bad(8 - (n % 2)), 'src/n.mjs': `export const n = ${n};\n` }); await s.call('check'); await s.call('finish', { approach: '很长的说明'.repeat(400), note: 'x'.repeat(5000) });
 	} });
 	t.after(p.close);

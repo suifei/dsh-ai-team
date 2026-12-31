@@ -64,8 +64,8 @@ async function code(kit, agent, id, signal) {
 	if (signal.aborted || !mine(hub, agent, id, epoch)) return 'stale';
 	const started = score;
 	const best = { sha: await copy.head(), score };
-	const attempts = hub.attempts(id, epoch);
-	hub.track(id, { fresh: false, best: best.sha, best_score: score, base_score: issue.base_score ?? score, ...(attempts.length === 0 && issue.tier === 0 ? { tier: startTier(hub, agent.models) } : {}) });
+	const attempts = () => hub.list('attempts', { issue: id, epoch });
+	hub.track(id, { fresh: false, best: best.sha, best_score: score, base_score: issue.base_score ?? score, ...(attempts().length === 0 && issue.tier === 0 ? { tier: startTier(hub, agent.models) } : {}) });
 
 	const keepBest = (sha, value) => { best.sha = sha; best.score = value; hub.track(id, { best: sha, best_score: value }); };
 	const stronger = (issue, why) => {
@@ -75,7 +75,7 @@ async function code(kit, agent, id, signal) {
 		return true;
 	};
 	const stuck = (why) => {
-		hub.block(agent.name, id, msg('stuck', { why, score: describe(best.score), attempts: attemptsOf(hub.attempts(id, epoch)) }));
+		hub.block(agent.name, id, msg('stuck', { why, score: describe(best.score), attempts: attemptsOf(attempts()) }));
 		return 'blocked';
 	};
 
@@ -83,7 +83,7 @@ async function code(kit, agent, id, signal) {
 		issue = mine(hub, agent, id, epoch);
 		if (signal.aborted || !issue) return 'stale';
 		if (hub.paused) return 'paused';
-		const tried = hub.attempts(id, epoch);
+		const tried = attempts();
 		const mode = tried.at(-1) && tried.at(-1).tier < issue.tier ? 'takeover' : 'normal';       // 刚换了更强的模型
 		const from = await copy.head(), before = best.score, model = agent.models[Math.min(issue.tier, agent.models.length - 1)];
 
@@ -145,7 +145,7 @@ async function code(kit, agent, id, signal) {
 		];
 		const session = await kit.session({
 			role: 'agent', member: agent.name, kind: 'code', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: FILE_TOOLS, guard: kit.guard(dir), tools,
-			base: await copy.base(), since: hub.live,                           // 写在 brief 前面：准备开场消息期间变的，宁可说两遍，不能漏
+			base: await copy.base(), since: hub.agreements.live,                           // 写在 brief 前面：准备开场消息期间变的，宁可说两遍，不能漏
 			brief: agentBrief({ hub, issue, best, files: await repo.touched(from), attempts: tried, mode, conflicts: copy.markers(conflicts), save: kit.save }),
 			signal, handoff: HANDOFF,
 		});
@@ -189,7 +189,7 @@ async function code(kit, agent, id, signal) {
 		}
 		// 会话本身出了问题，不是做得不好。交给调度歇一会儿再试，连续几次就转 PMO；马上重来会空转
 		if (session.ended === 'error') throw new Error(session.error);
-		if (session.ended === 'done' && !said.finished && sha === from) throw new Problem(msg('nothing_done', { returned: said.returned ?? null }));
+		if (session.ended === 'done' && !said.finished && sha === from && left.length === 0) throw new Problem(msg('nothing_done', { returned: said.returned ?? null }));
 		kit.steady(`issue:${id}`);
 	}
 }
@@ -204,7 +204,7 @@ async function answer(kit, agent, id, signal) {
 		const said = {}, model = agent.models[Math.min(issue.tier, agent.models.length - 1)];
 		const session = await repo.temp(null, ({ dir }) => kit.session({
 			role: 'agent', member: agent.name, kind: 'reply', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: [...READ_TOOLS, 'web_search', 'web_fetch'], guard: kit.guard(dir, { readOnly: true }),
-			since: hub.live, brief: replyBrief({ hub, issue, save: kit.save }), signal, handoff: HANDOFF,
+			since: hub.agreements.live, brief: replyBrief({ hub, issue, save: kit.save }), signal, handoff: HANDOFF,
 			tools: [
 				{ name: 'answer', final: true, description: 'Hand in the answer to this task.', parameters: params({ text: text('The complete answer') }), run: (args) => { said.text = args.text; return { text: 'Received', end: 'done' }; } },
 				{ name: 'give_up', final: true, description: 'You cannot go on. Say why and what is missing.', parameters: params({ reason: text('Why, and what it would take to go on') }), run: (args) => { said.gaveUp = args.reason; return { text: 'Received', end: 'done' }; } },

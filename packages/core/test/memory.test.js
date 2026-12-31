@@ -62,7 +62,7 @@ test('仓库文档、技能、MCP、人类发的附件、人类放在主目录�
 
 test('同一段内容在很多次会话里出现过，只列一次，其余写编号', async (t) => {
 	const p = await project({ autostart: false }); t.after(p.close); const { hub } = p, steps = [{ at: 1, kind: 'result', text: '税率按 2026 年的新表' }];
-	const runs = [1, 2, 3].map(() => { const id = hub.recordStart({ role: 'qa', member: 'Q', kind: 'review' }); hub.recordRef(id, `s${id}`); hub.recordEnd(id, { ms: 1, outcome: 'done' }); return id; });
+	const runs = [1, 2, 3].map(() => { const id = hub.runs.start({ role: 'qa', member: 'Q', kind: 'review' }); hub.runs.ref(id, `s${id}`); hub.runs.end(id, { ms: 1, outcome: 'done' }); return id; });
 	const kit = { ...p.engine.kit, library: { ...p.engine.kit.library, transcript: async () => steps } }, text = await readMemory(kit, { find: '税率' });
 	assert.equal(text.match(/税率按 2026/g).length, 1); assert.match(text, new RegExp(`- session ${runs[2]} \\| [\\s\\S]*The same content is also in: session ${runs[1]}, session ${runs[0]}`));
 	assert.doesNotMatch(await readMemory(kit, { find: '税率' }, runs[2]), new RegExp(`session ${runs[2]}`), '正在查的这次会话自己说过的不算');
@@ -96,10 +96,10 @@ test('会话做到一半断电：记录还在，接着做的工程师开场就�
 	} });
 	t.after(() => p.close());
 	await p.until(() => p.trace[0]?.calls.length === 1);
-	p.hub.recordEnd = () => {};                                   // 断电：进程没了，来不及写结束
+	p.hub.runs.end = () => {};                                   // 断电：进程没了，来不及写结束
 	await p.reopen(); await p.until(() => p.notices('delivered').length === 1);
 	assert.match(before, /called check/); assert.match(before, /interrupted/);
-	assert.equal(p.hub.count("select count(*) n from runs where outcome='running'"), 0, '没有一直显示进行中的会话');
+	assert.equal(p.hub.count('runs', { outcome: 'running' }), 0, '没有一直显示进行中的会话');
 });
 
 test('分句：句号后面没有空格的英文点号不断开，文件名、版本号才不会被切碎', () => {

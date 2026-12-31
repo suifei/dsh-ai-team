@@ -1,0 +1,35 @@
+{
+  "name": "@suifei/agent-task-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "几个智能体（或者几个人）一起干活的任务中心：计划、领取、交付、审查、共识、和人类的对话，规则由程序强制执行。一个 SQLite 文件，断电也接得上。没有依赖",
+  "license": "MIT",
+  "author": "suifei",
+  "homepage": "https://github.com/suifei/dsh-ai-team/tree/main/packages/hub",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suifei/dsh-ai-team.git",
+    "directory": "packages/hub"
+  },
+  "sideEffects": false,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib/**/*.js"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.19"
+  }
+}

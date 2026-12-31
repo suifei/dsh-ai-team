@@ -7,11 +7,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coder, Down, leaf, project } from './kit.js';
 
-const talks = (p) => p.trace.filter((row) => row.role === 'pmo' && row.kind === 'talk'), replies = (p) => p.notices('reply').map((row) => row.text), waiting = (p) => p.hub.queue().map((row) => row.text);
+const talks = (p) => p.trace.filter((row) => row.role === 'pmo' && row.kind === 'talk'), replies = (p) => p.notices('reply').map((row) => row.text), waiting = (p) => p.hub.chat.queue().map((row) => row.text);
 /** 只有 PMO，没有工程师：只看对话。steps 是 PMO 第几次开会话时怎么做。 */
 async function chatting(t, steps, more = {}) {
 	const p = await project({ agents: [], qas: [], goals: [], pmo: async (s) => { const step = steps[talks(p).length - 1]; return typeof step === 'function' ? step(s) : step ?? '好的'; }, ...more });
-	t.after(() => p.close()); return Object.assign(p, { calm: () => p.until(() => p.engine.idle && p.hub.unheard().length === 0), say: (text, more, files = []) => p.engine.say(text, files, '', more), now: (text, files = []) => p.engine.say(text, files, '', { now: true }) });
+	t.after(() => p.close()); return Object.assign(p, { calm: () => p.until(() => p.engine.idle && p.hub.chat.unheard().length === 0), say: (text, more, files = []) => p.engine.say(text, files, '', more), now: (text, files = []) => p.engine.say(text, files, '', { now: true }) });
 }
 /** 找一个工具来走一步：看记录，什么都不改。 */
 const look = (s) => s.call('read_memory', {}), asking = (p) => talks(p).map((row) => [.../^chat \d+, human, not answered yet: (.*)$/gm[Symbol.matchAll](row.brief)].map(([, text]) => text));
@@ -29,7 +29,7 @@ test('一句一句按先后处理：一次会话只答一句，后面排着的�
 
 test('挑一句立即发送：下一步就送进正在跑的会话，同一次里答完，不另开；只给一遍；没挑的照常排队', async (t) => {
 	const p = await chatting(t, [async (s) => {
-		p.say('排着的'); p.say('先别做导出'); const [, picked] = p.hub.queue(); assert.equal(p.engine.sendNow(picked.id), true); assert.deepEqual(s.notes, []); await look(s); assert.equal(s.notes.length, 1, '工具一返回就送进去'); await look(s); assert.equal(s.notes.length, 1, '只给一遍');
+		p.say('排着的'); p.say('先别做导出'); const [, picked] = p.hub.chat.queue(); assert.equal(p.engine.sendNow(picked.id), true); assert.deepEqual(s.notes, []); await look(s); assert.equal(s.notes.length, 1, '工具一返回就送进去'); await look(s); assert.equal(s.notes.length, 1, '只给一遍');
 		assert.equal(p.engine.sendNow(picked.id), false, '已经送进去了'); assert.deepEqual(waiting(p), ['排着的']); return '好，导出先不做'; }, '答排着的']);
 	p.say('做个待办工具'); await p.calm(); const [row, next] = talks(p); assert.equal(talks(p).length, 2); assert.deepEqual(replies(p), ['好，导出先不做', '答排着的']);
 	assert.match(row.notes[0], /^The human wants you to see this now, while you are still working on their message:\nchat 3, human: 先别做导出\n\nIt belongs to what you are doing: it changes or adds to it\. Where it differs from what they said before, this is what counts/); assert.match(row.notes[0], /record that with record_agreement/); assert.match(row.notes[0], /The text you finish with has to answer this as well/); assert.doesNotMatch(row.notes[0], /排着的/);
@@ -39,13 +39,13 @@ test('挑一句立即发送：下一步就送进正在跑的会话，同一次�
 
 test('挑了好几句：一起送进去，先后不乱；重看任务说明时也在', async (t) => {
 	let again = '';
-	const p = await chatting(t, [async (s) => { for (const line of ['二', '三']) p.say(line); for (const row of p.hub.queue().reverse()) p.engine.sendNow(row.id); await look(s); p.now('四'); await look(s); again = await s.call('read_task'); return '都看到了'; }]);
+	const p = await chatting(t, [async (s) => { for (const line of ['二', '三']) p.say(line); for (const row of p.hub.chat.queue().reverse()) p.engine.sendNow(row.id); await look(s); p.now('四'); await look(s); again = await s.call('read_task'); return '都看到了'; }]);
 	p.say('一'); await p.calm(); const [row] = talks(p); assert.equal(talks(p).length, 1);
 	assert.match(row.notes[0], /chat 2, human: 二\nchat 3, human: 三\n/); assert.match(row.notes[1], /chat 4, human: 四\n/); assert.doesNotMatch(row.notes[1], /二|三/); assert.match(again, /chat 1, human, not answered yet: 一[\s\S]*chat 2, human: 二\nchat 3, human: 三[\s\S]*chat 4, human: 四/);
 });
 
 test('最后一步里才挑的，这次来不及看：接着就处理它，排在别的前面；先前那段回复写明是没看到的时候写的。只是排着队的不用写', async (t) => {
-	const p = await chatting(t, [async (s) => { s.step(); p.say('排着的'); p.say('不对，我说的是网页版'); p.engine.sendNow(p.hub.queue()[1].id); return '命令行版的方案是……'; }, '明白，网页版', '答排着的']);
+	const p = await chatting(t, [async (s) => { s.step(); p.say('排着的'); p.say('不对，我说的是网页版'); p.engine.sendNow(p.hub.chat.queue()[1].id); return '命令行版的方案是……'; }, '明白，网页版', '答排着的']);
 	p.say('做个待办工具'); await p.calm(); assert.deepEqual(talks(p)[0].notes, []); assert.deepEqual(asking(p), [['做个待办工具'], ['不对，我说的是网页版'], ['排着的']]);
 	assert.deepEqual(replies(p), ['（写这段的时候还没看到你刚说的话，接着就处理。）\n\n命令行版的方案是……', '明白，网页版', '答排着的']);
 });
@@ -57,7 +57,7 @@ test('没有会话在跑，或者 PMO 在忙自己的事：挑的那句下一个
 test('会话断在半路：开场的话算听过，请人类再说；中途送进去的不一定看到了，排到最前面重来。断线的全部重来', async (t) => {
 	for (const [name, end, again] of [['出错', () => { throw new Error('坏了'); }, [['一'], ['二'], ['排着的']]], ['到了模型的上限', (s) => s.full(), [['一'], ['二'], ['排着的']]], ['断线', () => { throw new Down('503'); }, [['一'], ['一'], ['排着的']]]]) {
 		const clock = { extra: 0, now: () => Date.now() + clock.extra }, p = await chatting(t, [async (s) => { p.say('排着的'); p.now('二'); await look(s); assert.equal(s.notes.length, 1); return end(s); }, async (s) => { await look(s); return '这回好了'; }], { clock });
-		p.say('一'); await p.until(() => { if (p.engine.idle && p.hub.unheard().length === 0) return true; clock.extra += 60_000; p.engine.kick(); return false; });
+		p.say('一'); await p.until(() => { if (p.engine.idle && p.hub.chat.unheard().length === 0) return true; clock.extra += 60_000; p.engine.kick(); return false; });
 		assert.deepEqual(asking(p), again, name); if (name === '断线') assert.match(talks(p)[1].notes[0], /chat 3, human: 二/, '原来是送进去的，这次也送进去'); else assert.match(replies(p)[0], /这次没能处理完/); assert.equal(replies(p).at(-2), '这回好了'); assert.equal(replies(p).at(-1), '好的'); await p.close();
 	}
 });
@@ -70,7 +70,7 @@ test('断电：处理到一半的、送进去的、排着队的，重新打开�
 test('收不回来的事，看完送进来的话才许做：发布计划、提案、认提案、记共识、提问、登记命令。只是排着队的不碍事', async (t) => {
 	const binding = { propose: { text: '方案', goals: [{ id: 'G9', text: 'x' }] }, save_wbs: { leaves: [] }, set_commands: { build: '无', test: '无', integration: '无' }, ask_human: { question: '？' }, record_agreement: { kind: 'design', text: '金额存整数分', why: 'x' }, accept_proposal: { said: 1 }, pause: { confirm: 1 }, resume: { changes: [] }, resolve: { issue: 1, action: 'void', note: 'x' } };
 	for (const [name, args] of Object.entries(binding)) {
-		const p = await chatting(t, [async (s) => { p.now('先等等看'); const state = () => JSON.stringify([p.hub.all('select * from proposals'), p.hub.all('select * from agreements'), p.hub.get('commands'), p.notices('question')]), before = state(); const text = await s.call(name, args);
+		const p = await chatting(t, [async (s) => { p.now('先等等看'); const state = () => JSON.stringify([p.hub.list('proposals'), p.hub.list('agreements'), p.hub.get('commands'), p.notices('question')]), before = state(); const text = await s.call(name, args);
 			assert.match(text, new RegExp(`^${name} was not carried out yet\\. The human wants you to see this now, while you are still working on their message:\\nchat 2, human: 先等等看[\\s\\S]*Compare what you were about to do with this\\. If it still fits, call ${name} again\\.$`), name); assert.equal(state(), before, name); assert.deepEqual(s.notes, [], '已经在工具的结果里说过，不再说第二遍'); return '好'; }]);
 		p.say('做吧'); await p.calm(); assert.equal(talks(p).length, 1, name); await p.close();
 	}
@@ -111,7 +111,7 @@ test('送进来一句以后，PMO 可以当场回他一句再接着做；没人�
 });
 
 test('还没轮到的可以撤回：PMO 看不到，查也查不到。已经轮到的、已经生效的点头，撤不回来', async (t) => {
-	const p = await chatting(t, [async (s) => { p.say('说错了的'); p.say('排着的'); assert.equal(p.hub.withdraw(1), false, '正在处理'); assert.equal(p.hub.withdraw(2), true); assert.equal(p.hub.withdraw(2), false); assert.equal(p.engine.sendNow(2), false); await s.call('propose', PLAN); p.say('确认'); assert.equal(p.hub.withdraw(p.hub.queue().at(-1).id), false); return '好'; }, async (s) => { assert.doesNotMatch(await s.call('read_memory', { id: 'conversation' }), /说错了的/); return '答了'; }]);
+	const p = await chatting(t, [async (s) => { p.say('说错了的'); p.say('排着的'); assert.equal(p.hub.chat.withdraw(1), false, '正在处理'); assert.equal(p.hub.chat.withdraw(2), true); assert.equal(p.hub.chat.withdraw(2), false); assert.equal(p.engine.sendNow(2), false); await s.call('propose', PLAN); p.say('确认'); assert.equal(p.hub.chat.withdraw(p.hub.chat.queue().at(-1).id), false); return '好'; }, async (s) => { assert.doesNotMatch(await s.call('read_memory', { id: 'conversation' }), /说错了的/); return '答了'; }]);
 	p.say('一'); await p.calm(); assert.deepEqual(asking(p), [['一'], ['排着的'], []]); for (const row of talks(p)) assert.doesNotMatch(row.brief, /说错了的/);
 });
 
@@ -148,8 +148,8 @@ test('模型服务断了、刚出过错，在等着重试：人类一说话马�
 	p.say('在吗'); await p.until(() => p.notices('down').length === 1 && p.engine.idle); const tried = talks(p).length; await new Promise((resolve) => { setTimeout(resolve, 200); }); assert.equal(talks(p).length, tried, '自己要隔一阵才再试');
 	p.say('好了吗'); await p.until(() => talks(p).length === tried + 1 && p.engine.idle); assert.equal(replies(p).at(-1), '收到。模型服务刚才用不了，我现在就再试一次，通了马上回你。'); assert.equal(p.notices('down').length, 1, '同一次故障不重复报');
 	up = true; p.say('现在呢'); await p.calm(); assert.deepEqual(replies(p).slice(-3), ['回来了', '回来了', '回来了'], '三句都答，按先后'); assert.deepEqual(asking(p).slice(-3), [['在吗'], ['好了吗'], ['现在呢']]); p.say('谢谢'); await p.calm(); assert.equal(replies(p).filter((text) => /模型服务/.test(text)).length, 2, '恢复以后不再提');
-	const alone = await project({ goals: [], agents: [], qas: [] }); t.after(alone.close); alone.roster.pmo = null; alone.engine.say('有人吗'); assert.equal(replies(alone).at(-1), '记下了，但现在没人能回答：团队里没有 PMO。有了以后，它会接着处理。'); assert.equal(alone.hub.unheard().length, 1);
-	alone.roster.pmo = { name: 'PMO', models: [{ provider: 'test', model: 'm1' }] }; alone.engine.kick(); await alone.until(() => alone.hub.unheard().length === 0);
+	const alone = await project({ goals: [], agents: [], qas: [] }); t.after(alone.close); alone.roster.pmo = null; alone.engine.say('有人吗'); assert.equal(replies(alone).at(-1), '记下了，但现在没人能回答：团队里没有 PMO。有了以后，它会接着处理。'); assert.equal(alone.hub.chat.unheard().length, 1);
+	alone.roster.pmo = { name: 'PMO', models: [{ provider: 'test', model: 'm1' }] }; alone.engine.kick(); await alone.until(() => alone.hub.chat.unheard().length === 0);
 });
 
 test('以前的话只带最近 30 句，正在答的这句总在里面', async (t) => {

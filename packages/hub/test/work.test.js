@@ -1,0 +1,100 @@
+/** 任务从计划到关闭：发布多少、谁能领、领了没动静怎么办、交什么、审什么、记下什么。 */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Hub } from '../index.js';
+import { inScope } from '../lib/scope.js';
+import { center, finish, GOAL, HEAD, LEAF, LEASE, open, refused } from './kit.js';
+
+const COMMANDS = { build: 'none', test: 'x', integration: 'x' };
+
+test('计划不成立就整批退回：成环、缺依赖；已经发布的不能在计划里改、不能删', () => {
+	const { hub } = center(), n = () => hub.count('wbs');
+	for (const [leaves, want] of [[[LEAF('T2', { deps: ['T3'] }), LEAF('T3', { deps: ['T2'] })], /^The dependencies form a loop: T2 → T3 → T2$/], [[LEAF('T2', { deps: ['T2'] })], /^The dependencies form a loop: T2 → T2$/], [[LEAF('T2'), LEAF('T3', { deps: ['没有'] })], /^T3 depends on 没有, which does not exist$/]]) { assert.match(refused(() => hub.saveWbs({ leaves })), want); assert.equal(n(), 1); }
+	assert.equal(hub.list('goals')[0].extra, 0, '被退回的不计轮次'); hub.myWork('A'); assert.match(refused(() => hub.saveWbs({ change: { T1: { title: 'x' } } })), /^T1 has been published and can no longer be changed here$/); assert.match(refused(() => hub.saveWbs({ drop: ['T1'] })), /^T1 has been published and can no longer be deleted here$/);
+});
+
+test('一份确认过的提案只能抵一次，之后再补充就计轮次；目标只写编号，原文取人类确认过的那一份；新的提案顶掉没回答的', () => {
+	const { hub } = center(), id = hub.propose('加目标', [{ id: 'G2', text: '第二个' }]), extra = () => hub.list('goals', { id: 'G2' })[0].extra; assert.equal(hub.pendingProposal().id, id); hub.confirm(id); assert.equal(hub.pendingProposal(), undefined);
+	hub.saveWbs({ goals: ['G2'], leaves: [LEAF('T2', { goal: 'G2' })], confirm: id }); assert.deepEqual([extra(), hub.list('goals', { id: 'G2' })[0].text], [0, '第二个']); hub.saveWbs({ leaves: [LEAF('T3', { goal: 'G2' })], confirm: id }); assert.equal(extra(), 1); assert.match(refused(() => hub.saveWbs({ goals: ['G3'] })), /Only the human decides on new or changed goals/);
+	const old = hub.propose('旧', []), fresh = hub.propose('新', []); assert.match(refused(() => hub.confirm(old)), /^Proposal #3 is no longer waiting for an answer$/); assert.equal(hub.confirm(fresh).text, '新'); assert.deepEqual(hub.list('proposals').map((row) => row.state), ['confirmed', 'confirmed', 'superseded', 'confirmed']);
+});
+
+test('按产能发布：在线的人 × 每人几条，待审的不占；优先级高的先发；领多少由这边算，多要也没用', () => {
+	const { hub } = center({ leaves: Array.from({ length: 20 }, (_, k) => LEAF(`L${k}`, { prio: k === 19 ? 9 : 0 })) }), total = () => hub.count('issues'); assert.equal(total(), 0, '没人在线，先不发'); hub.myWork('A'); assert.equal(total(), 3); hub.myWork('B'); assert.equal(total(), 6); assert.equal(hub.issue(1).leaf, 'L19');
+	const got = hub.claim('A', 99); assert.deepEqual(got, [1, 2, 3]); assert.deepEqual(hub.claim('A'), []); hub.submit('A', 1, { mode: 'code', head: HEAD, note: '好了' }); assert.deepEqual(hub.myWork('A').map((row) => row.id), [2, 3]); assert.equal(total(), 7); assert.deepEqual(hub.claim('A', 5), [4]); hub.offline('B'); hub.offline('B'); hub.publish(); assert.equal(total(), 7, '人走了，不再多发');
+});
+
+test('登记了项目命令，要跑得通才发布编程任务，先发的只有负责修好它的；没登记的不受影响；答复类的也不受影响', () => {
+	const c = center({ leaves: [LEAF('普通'), LEAF('修命令', { setup: true }), LEAF('写方案', { kind: 'reply' })] }), { hub } = c, seen = () => hub.list('issues').map((row) => row.leaf); hub.commandsVerified(false, 'npm test: not found'); hub.myWork('A'); assert.deepEqual(seen(), ['修命令', '写方案']); assert.equal(hub.get('commands_detail'), 'npm test: not found');
+	hub.setCommands(COMMANDS); assert.equal(hub.get('commands_ok'), null, '换了命令，要重新试'); assert.deepEqual(seen(), ['修命令', '写方案']); hub.commandsVerified(true); assert.deepEqual(seen(), ['修命令', '写方案', '普通']);
+	const bare = new Hub(':memory:'), id = bare.propose('示例', [GOAL]); bare.confirm(id); bare.myWork('A'); assert.deepEqual(bare.saveWbs({ goals: ['G1'], leaves: [LEAF('T1')], confirm: id }), [1]); assert.equal(bare.commands, null);
+});
+
+test('命令跑不通的时候，修它的任务不能排在普通任务后面：两边会互相等，保存时就退回并说明怎么改', () => {
+	const { hub } = center({ leaves: [LEAF('修好命令', { setup: true })] }), save = (leaves, more = {}) => refused(() => hub.saveWbs({ leaves, ...more })); hub.commandsVerified(false, '集成测试没有通过'); hub.myWork('A'); hub.claim('A'); hub.block('A', 1, '太大');
+	/** 原来的太大，拆成一串。setup 是标了的那几条。 */
+	const chain = (...setup) => ['解析', '匹配', '收口'].map((name, n, all) => LEAF(name, { deps: n > 0 ? [all[n - 1]] : [], setup: setup.includes(name) }));
+	assert.match(save(chain('收口')), /^Until the project commands pass, only setup tasks are published\. “收口” waits for “解析”, which is not marked setup/); assert.match(save(chain('解析', '收口')), /“收口” waits for “匹配”/, '只标第一条，做完它又会停住'); assert.equal(save(chain('解析', '匹配', '收口')), null);
+	assert.equal(refused(() => hub.resolve(1, { action: 'void', note: '拆小' })), null); hub.publish(); assert.equal(hub.issueOf('解析').status, 'open'); assert.equal(save([LEAF('文档', { deps: ['收口'] })]), null, '普通任务排在它们后面没有问题'); assert.equal(save([], { change: { 文档: { setup: true } } }), null); assert.equal(hub.leaf('文档').setup, 1, '已有的也能补标');
+	hub.commandsVerified(true); assert.equal(save([LEAF('清理'), LEAF('打包', { setup: true, deps: ['清理'] })]), null, '跑通以后不拦');
+	const two = center({ leaves: [LEAF('修好命令', { setup: true })] }); two.hub.saveWbs({ leaves: [LEAF('解析'), LEAF('收口', { deps: ['解析'] })] }); two.hub.commandsVerified(false); two.hub.myWork('A'); two.hub.claim('A'); two.hub.block('A', 1, '太大'); assert.match(refused(() => two.hub.resolve(1, { action: 'void', note: '拆小' })), /needs a task marked setup/, '新计划还没理顺，不能先把原来的终止'); assert.equal(two.hub.issue(1).status, 'blocked');
+});
+
+test('过了租期没动静就收回来，别人可以领；报到就是续租；待审的不受影响，打回以后没人返工才收回', () => {
+	const c = center(), { hub } = c; hub.myWork('A'); hub.claim('A'); c.later(LEASE - 1); assert.deepEqual(hub.sweep(), []); hub.myWork('A'); c.later(LEASE); assert.deepEqual(hub.sweep(), [], '刚好到点还不算'); c.later(1); assert.deepEqual(hub.sweep(), [1]); assert.deepEqual([hub.issue(1).status, hub.issue(1).owner, hub.talk(1).at(-1).body], ['open', null, 'The engineer is gone. The task is open again.']);
+	hub.myWork('B'); assert.deepEqual(hub.claim('B'), [1]); assert.match(refused(() => hub.submit('A', 1, { mode: 'code', head: HEAD, note: '我也做好了' })), /^This task now belongs to someone else$/); hub.submit('B', 1, { mode: 'code', head: HEAD, note: '好了' }); c.later(LEASE * 4); assert.deepEqual(hub.sweep(), []); assert.equal(hub.issue(1).status, 'in_review');
+	hub.dispatch('Q'); hub.verdict('Q', 1, { head: HEAD, pass: false, problems: '不对' }); c.later(LEASE + 1); hub.sweep(); assert.deepEqual([hub.issue(1).status, hub.issue(1).round], ['open', 1]); hub.myWork('A'); assert.deepEqual(hub.claim('A'), [1]);
+});
+
+test('打回的排在手上的最前面；做不下去的不关闭，也没人领得走；重开几次都行，次数记着', () => {
+	const { hub } = center({ leaves: [LEAF('T1'), LEAF('T2')] }); hub.myWork('A'); hub.claim('A'); hub.submit('A', 2, { mode: 'code', head: HEAD, note: '好了' }); assert.match(refused(() => hub.submit('A', 2, { mode: 'code', head: HEAD, note: '再交一次' })), /^This task is in_review, so nothing can be handed in$/); hub.dispatch('Q'); hub.verdict('Q', 2, { head: HEAD, pass: false, problems: '不对' }); assert.deepEqual(hub.myWork('A').map((row) => row.id), [2, 1]);
+	for (let k = 0; k < 8; k += 1) { hub.block('A', 1, '没有接口文档'); assert.deepEqual([hub.issue(1).status, hub.issue(1).result, hub.issue(1).owner], ['blocked', null, 'A']); hub.myWork('B'); assert.deepEqual(hub.claim('B'), []); hub.resolve(1, { action: 'reopen', note: '再试' }); hub.claim('A'); } assert.equal(hub.issue(1).reopened, 8); assert.deepEqual(hub.events.take('blocked').map((row) => row.issue), Array(8).fill(1));
+});
+
+test('同一条任务同时只有一个 QA；换了人，前一个的结论作废；复现问题的命令加进检查，不重复；规则互相矛盾不打回', () => {
+	const { hub } = center({ leaves: [LEAF('T1', { checks: ['npm test'] })] }); hub.myWork('A'); hub.claim('A'); hub.submit('A', 1, { mode: 'code', head: HEAD, note: '好了' }); assert.equal(hub.dispatch('Q1').id, 1); assert.equal(hub.dispatch('Q2'), null); hub.undispatch('Q2', 1); assert.equal(hub.issue(1).reviewer, 'Q1', '别人放不掉'); hub.undispatch('Q1', 1); assert.equal(hub.dispatch('Q2').id, 1);
+	assert.match(refused(() => hub.verdict('Q1', 1, { head: HEAD, pass: true })), /^This verdict is out of date$/); hub.verdict('Q2', 1, { head: HEAD, pass: false, problems: '少一种情况', checks: ['npm test', 'node a.js'] }); assert.deepEqual([hub.issue(1).checks, hub.issue(1).round, hub.issue(1).best], [['npm test', 'node a.js'], 1, null]); assert.deepEqual(hub.talk(1).at(-1).body, '少一种情况');
+	hub.submit('A', 1, { mode: 'code', head: HEAD, note: '补上了' }); hub.dispatch('Q'); hub.verdict('Q', 1, { head: HEAD, conflict: '一条说用单引号，一条说用双引号' }); assert.deepEqual([hub.issue(1).status, hub.issue(1).unjudged, hub.issue(1).round], ['blocked', 1, 1]); assert.equal(hub.talk(1).at(-1).body, 'The rules contradict each other, so this cannot be judged: 一条说用单引号，一条说用双引号'); hub.resolve(1, { action: 'recheck', note: '一律用双引号' }); assert.equal(hub.dispatch('Q').id, 1);
+	hub.verdict('Q', 1, { head: HEAD, pass: true, note: '都看过了', agreed: 0 }); assert.equal(hub.talk(1).at(-1).body, 'Approved: 都看过了'); assert.equal(hub.issue(1).status, 'merging');
+});
+
+test('不用改代码的几种：答复审过就关闭，答复写在任务里；说已经解决了的，也是审过就关闭', () => {
+	const { hub } = center({ leaves: [LEAF('T1', { kind: 'reply' }), LEAF('T2')] }); hub.myWork('A'); hub.claim('A'); hub.submit('A', 1, { mode: 'reply', head: '用文件存', note: '看过两种做法' }); const { head } = hub.dispatch('Q'); assert.deepEqual(hub.talk(1).map((row) => row.body), ['用文件存', '看过两种做法']); hub.verdict('Q', 1, { head, pass: true, agreed: 0 }); assert.deepEqual([hub.issue(1).status, hub.issue(1).result, hub.leaf('T1').state], ['closed', 'done', 'done']);
+	hub.submit('A', 2, { mode: 'solved', head: HEAD, note: '上次就改好了' }); hub.verdict('Q', hub.dispatch('Q').id, { head: HEAD, pass: true, agreed: 0 }); assert.deepEqual([hub.issue(2).status, hub.issue(2).mode], ['closed', 'solved']); assert.equal(open(hub).length, 0);
+	const again = center({ leaves: [LEAF('T1', { kind: 'reply' })] }).hub; again.myWork('A'); again.claim('A'); const heads = []; for (const text of ['第一版', '第二版']) { again.submit('A', 1, { mode: 'reply', head: text }); const row = again.dispatch('Q'); heads.push(row.head); again.verdict('Q', 1, { head: row.head, pass: false, problems: '不够细' }); } assert.equal(new Set(heads).size, 2, '每一版答复是不同的产物，旧结论套不上新的');
+});
+
+test('范围以外的文件、要删的测试，声明过才行；目录、文件、通配符各管各的，名字只是开头像的不算', () => {
+	const { hub } = center({ leaves: [LEAF('T1', { scope: ['src/'] })] }); hub.myWork('A'); hub.claim('A'); const may = (file) => hub.allowed(hub.issue(1), file); assert.deepEqual([may('src/a.js'), may('docs/a.md')], [true, false]); assert.equal(hub.allowsLostTests(hub.issue(1)), false); hub.declare('A', 1, { what: 'path', target: 'docs', reason: '要写文档' }); assert.deepEqual([may('docs/a.md'), may('lib/a.js')], [true, false]); hub.declare('A', 1, { what: 'tests', reason: '功能去掉了' }); assert.equal(hub.allowsLostTests(hub.issue(1)), true); assert.equal(hub.issue(1).declared.length, 2); assert.equal(hub.allowed({ scope: [], declared: [] }, '哪里都行'), true, '没写范围就不限');
+	for (const [scope, yes, no] of [
+		[['src/a'], ['src/a', 'src/a/x.js', 'src/a/b/c.js'], ['src/ab.mjs', 'src/a.js', 'x/src/a']], [['src/'], ['src/x.js', 'src/a/b.js'], ['src', 'srcs/x.js', 'lib/src/x.js']], [['./src/a.js'], ['src/a.js'], ['src/a.jsx', 'src/axjs']],
+		[['src/*.js'], ['src/a.js'], ['src/a/b.js', 'src/a.jsx']], [['src/**'], ['src/a.js', 'src/a/b/c.js'], ['lib/a.js']], [['**/*.test.js'], ['a.test.js', 'x/y/a.test.js'], ['a.js']], [['src/?.js'], ['src/a.js'], ['src/ab.js', 'src//.js']],
+		[['docs/a+b (1).md'], ['docs/a+b (1).md'], ['docs/aab 1.md']], [['a', 'b/'], ['a', 'b/c'], ['c']], [[], [], ['a']],
+	]) { for (const file of yes) assert.equal(inScope(file, scope), true, `${scope} ${file}`); for (const file of no) assert.equal(inScope(file, scope), false, `${scope} ${file}`); }
+});
+
+test('每次尝试记一条，要求改过以后重新数；一个模型做成了几成，不到三条不下结论', () => {
+	const { hub } = center({ leaves: Array.from({ length: 4 }, (_, k) => LEAF(`T${k + 1}`)), quota: 9 }); hub.myWork('A'); hub.claim('A'); const tried = (issue, verdict, model = 'm1', epoch = 0) => hub.recordAttempt({ issue, epoch, verdict, model, approach: '照写', before: { failed: 2 }, after: { failed: verdict === 'solved' ? 0 : 1 }, sha: HEAD, note: [] });
+	assert.deepEqual([tried(1, 'better'), tried(1, 'solved'), tried(1, 'same', 'm1', 1)], [1, 2, 1]); const [row] = hub.list('attempts', { issue: 1 }); assert.deepEqual([row.before, row.after, row.note, row.tier, row.at], [{ failed: 2 }, { failed: 1 }, null, 0, 1_000_000_000]); hub.track(1, { best: HEAD, best_score: { failed: 0 }, base_score: { failed: 2 }, tier: 1, fresh: false }); assert.deepEqual([hub.issue(1).best_score, hub.issue(1).tier], [{ failed: 0 }, 1]);
+	tried(2, 'same'); tried(2, 'solved', 'm2'); tried(3, 'solved'); finish(hub, 1); finish(hub, 2); assert.equal(hub.ability('m1'), null, '有结果的才两条'); finish(hub, 3); assert.equal(hub.ability('m1'), 2 / 3); assert.equal(hub.ability('m2'), null); assert.equal(hub.ability('没用过'), null);
+	const { epoch } = hub.issue(4), id = hub.propose('改', [GOAL]); hub.confirm(id); hub.pause({ confirm: id }); hub.resume({ changes: [{ issue: 4, action: 'rewrite', note: '变了', set: { title: '新的' } }] }); assert.equal(hub.issue(4).epoch, epoch + 1); assert.match(refused(() => hub.submit('A', 4, { mode: 'code', head: HEAD, note: '好了', epoch })), /^The requirements have been rewritten/); assert.deepEqual([hub.issue(4).status, hub.issue(4).owner, hub.issue(4).title], ['claimed', 'A', '新的'], '正在做的人接着做，照新的要求');
+});
+
+test('会话：一开始就登记，断在半路看得出来；谁在忙、最近一次、总共用了多少；问模型的选择题只记用量', () => {
+	const { hub } = center(), { runs } = hub; hub.myWork('A'); hub.claim('A'); const one = runs.start({ role: 'agent', member: 'A', kind: 'code', issue: 1, model: 'm1' }); runs.ref(one, 's1'); assert.equal(runs.busy, 1); assert.deepEqual(runs.latest().map((row) => ({ ...row })), [{ member: 'A', ref: 's1', running: 1 }]);
+	runs.end(one, { outcome: 'done', steps: 3, input: 100, output: 20, cached: 60, ms: 5, text: ' 做完了 ' }); const two = runs.start({ role: 'pmo', member: 'PMO', kind: 'talk' }); runs.choice({ member: 'PMO', model: 'm1', input: 30, output: 5, outcome: 'done', text: '选了甲' }); assert.deepEqual(runs.all().map((row) => [row.id, row.kind, row.outcome, row.text]), [[2, 'talk', 'running', null], [1, 'code', 'done', '做完了']]); assert.deepEqual(runs.all(two).map((row) => row.id), [1], '自己这一次不算');
+	assert.deepEqual(runs.usage(), { sessions: 3, input: 130, output: 25, cached: 60 }); assert.deepEqual(hub.list('runs', { kind: 'decide' }).map((row) => [row.role, row.member, row.input, row.text]), [['pmo', 'PMO', 30, '选了甲']]); hub.recover(); assert.equal(runs.busy, 0); assert.equal(hub.list('runs', { id: two })[0].outcome, 'aborted'); assert.deepEqual(runs.latest().map((row) => row.member), ['A'], '没有编号的看不了，不列');
+});
+
+test('事件：取走的办完才划掉，没办成放回去；断在半路的，重新打开以后还在', () => {
+	const { hub } = center(), { events } = hub; events.emit('closed', 7); events.emit('closed'); events.emit('blocked', 3); assert.deepEqual(events.take('closed').map((row) => row.issue), [7, 0]); assert.deepEqual([events.has('closed'), events.has('blocked')], [false, true]); events.untake('closed'); assert.equal(events.take('closed').length, 2); events.emit('closed', 8); events.ack('closed'); assert.deepEqual(events.take('closed').map((row) => row.issue), [8], '后来的不会被一起划掉'); hub.recover(); assert.equal(events.has('closed'), true);
+});
+
+test('目标下面的任务全部关闭、至少做成一条，才算闭环；终止的不算做成', () => {
+	const { hub } = center({ leaves: [LEAF('T1'), LEAF('T2')] }); hub.myWork('A'); hub.claim('A'); assert.deepEqual(hub.closeGoals(), []); hub.block('A', 1, '不做'); hub.resolve(1, { action: 'void', note: '不做了' }); assert.deepEqual(hub.closeGoals(), []); hub.block('A', 2, '不做'); hub.resolve(2, { action: 'void', note: '也不做了' }); assert.deepEqual(hub.closeGoals(), [], '一条都没做成'); hub.saveWbs({ leaves: [LEAF('T3')] }); hub.claim('A'); finish(hub, 3); assert.deepEqual(hub.closeGoals().map((row) => row.id), ['G1']); assert.deepEqual(hub.closeGoals(), []); assert.equal(hub.list('goals')[0].state, 'closed');
+});
+
+test('两种停法各记各的：人类叫停的只有人类能解除；改完目标还停着的，等人类说继续', () => {
+	const { hub } = center({ leaves: [LEAF('T1'), LEAF('T2', { deps: ['T1'] })] }); hub.myWork('A'); hub.claim('A'); const id = hub.propose('改', [GOAL]); hub.confirm(id); hub.pause({ confirm: id }); assert.equal(hub.paused, 'goal'); hub.pause({ byHuman: true }); assert.equal(hub.paused, 'human'); assert.deepEqual(hub.resume({ changes: [{ issue: 1, action: 'keep' }] }), []); assert.equal(hub.paused, 'human', '计划照样存下'); hub.resume({ byHuman: true }); assert.equal(hub.paused, null);
+	hub.pause({ byHuman: true }); hub.submit('A', 1, { mode: 'code', head: HEAD, note: '好了' }); assert.equal(hub.dispatch('Q'), null); assert.equal(refused(() => hub.verdict('Q', 1, { head: HEAD, pass: true })), 'Work is paused');
+});

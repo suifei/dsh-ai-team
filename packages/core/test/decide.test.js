@@ -19,7 +19,7 @@ const answers = (book) => ({ question, message }) => book[question]?.[message];
 async function room(t, { offer = false, work = false, pmo = async (s) => { s.step(); return '知道了'; }, book = {}, ...more } = {}) {
 	const clock = { extra: 0, now: () => Date.now() + clock.extra }, p = await project({ goals: work ? GOAL : [], leaves: work ? [leaf('a')] : [], agent: async (s) => { await s.wait(60_000); }, pmo, decide: answers(book), clock, ...more });
 	t.after(() => p.close()); if (offer) { p.hub.propose('用文件存', [{ id: 'G2', text: '能搜索' }]); clock.extra += 10_000; }
-	return Object.assign(p, { clock, say: (text, files = [], more = {}) => p.engine.say(text, files, '', more), calm: () => p.until(() => !p.engine.running.some((name) => name === 'decide' || name === 'pmo') && p.hub.unheard().length === 0) });
+	return Object.assign(p, { clock, say: (text, files = [], more = {}) => p.engine.say(text, files, '', more), calm: () => p.until(() => !p.engine.running.some((name) => name === 'decide' || name === 'pmo') && p.hub.chat.unheard().length === 0) });
 }
 
 test('走宿主的 session 问：没有工具，一问一答；用 PMO 的模型，没有就用别人的；谁都没有、宿主出错、答非所问，都是没答上来，不抛错', async () => {
@@ -61,7 +61,7 @@ test('不能替人类答应的：带了附件，提案刚弹出来几秒，之�
 	const book = { approval: { [NOD]: 'accept' } }, open = (p) => p.hub.pendingProposal()?.text;
 	const file = await room(t, { offer: true, book }); file.say(NOD, [{ type: 'image', name: 'a.png' }]); await file.calm(); assert.equal(open(file), '用文件存'); assert.deepEqual(asked(file), []);
 	const fresh = await room(t, { offer: true, book }); fresh.hub.propose('换个方案', GOAL); fresh.say(NOD); await fresh.calm(); assert.equal(open(fresh), '换个方案'); assert.deepEqual(asked(fresh), []);
-	const other = await room(t, { offer: true, book }); other.hub.notice('question', '日期用什么格式？'); other.say(NOD); await other.calm(); assert.equal(open(other), '用文件存'); assert.deepEqual(asked(other), []);
+	const other = await room(t, { offer: true, book }); other.hub.chat.notice('question', '日期用什么格式？'); other.say(NOD); await other.calm(); assert.equal(open(other), '用文件存'); assert.deepEqual(asked(other), []);
 	const late = await room(t, { offer: true, decide: async () => { late.hub.propose('换个方案', GOAL); return 'accept'; } }); late.say(NOD); await late.calm(); assert.equal(asked(late).length, 1); assert.equal(open(late), '换个方案');
 });
 
@@ -77,20 +77,20 @@ const gated = () => { let open; const gate = new Promise((resolve) => { open = r
 
 test('问的时候先不开 PMO 的会话，问完马上开；模型迟迟不答，最多等 20 秒就交给 PMO，晚到的“停”照样算数', async (t) => {
 	const { gate, open } = gated(), answer = gated(), p = await room(t, { work: true, decide: async () => { await gate; return 'stop'; }, pmo: async (s) => { await answer.gate; await s.call('read_memory', {}); return '看到停了'; } });
-	p.say(HALT); await p.until(() => asked(p).length === 1); for (const extra of [0, 19_000]) { p.clock.extra += extra; p.engine.kick(); await pause(60); assert.equal(talks(p).length, 0); } assert.equal(p.hub.queue().length, 1);
+	p.say(HALT); await p.until(() => asked(p).length === 1); for (const extra of [0, 19_000]) { p.clock.extra += extra; p.engine.kick(); await pause(60); assert.equal(talks(p).length, 0); } assert.equal(p.hub.chat.queue().length, 1);
 	p.clock.extra += 1_500; p.engine.kick(); await p.until(() => talks(p).length === 1); assert.equal(p.hub.paused, null); open(); await p.until(() => p.hub.paused === 'human'); answer.open(); await p.calm(); assert.equal(asked(p).length, 1); assert.match(talks(p)[0].notes[0], /The work is paused now, because the human wants it so/, '正在回答的 PMO 也知道停了');
 	const quick = await room(t, { work: true, decide: async () => { await pause(300); return 'other'; } }), at = Date.now(); quick.say(CHAT); await quick.calm(); assert.ok(Date.now() - at < 5_000, '答完就开，不等满 20 秒');
 });
 
 test('模型服务断了：留着，恢复以后先问清楚，再交给 PMO；答非所问的不再问，直接交给 PMO', async (t) => {
 	let down = true; const p = await room(t, { work: true, decide: async () => { if (down) throw new Down('503'); return 'stop'; }, pmo: async (s) => { if (down) throw new Down('503'); s.step(); return '知道了'; } });
-	p.say(HALT); await p.until(() => p.hub.get('outage')); assert.equal(p.hub.paused, null); assert.equal(p.hub.queue().length, 1, '一句都不丢');
-	down = false; await p.until(() => { if (p.hub.paused === 'human' && p.hub.unheard().length === 0) return true; p.clock.extra += 60_000; p.engine.kick(); return false; }); assert.match(talks(p).at(-1).brief, /paused/i, '先停下，再交给 PMO');
+	p.say(HALT); await p.until(() => p.hub.get('outage')); assert.equal(p.hub.paused, null); assert.equal(p.hub.chat.queue().length, 1, '一句都不丢');
+	down = false; await p.until(() => { if (p.hub.paused === 'human' && p.hub.chat.unheard().length === 0) return true; p.clock.extra += 60_000; p.engine.kick(); return false; }); assert.match(talks(p).at(-1).brief, /paused/i, '先停下，再交给 PMO');
 	const odd = await room(t, { work: true, decide: async () => '不好说' }); odd.say(HALT); await odd.calm(); assert.equal(asked(odd).length, 1); assert.equal(odd.hub.paused, null); assert.equal(talks(odd).length, 1);
 });
 
 test('撤回的、PMO 已经答完的，不再照办；停工时放下，开工后再问', async (t) => {
-	const p = await room(t, { work: true, decide: async () => { assert.equal(p.hub.withdraw(p.hub.queue()[0].id), true); return 'stop'; } }); p.say(HALT); await p.calm(); assert.equal(asked(p).length, 1); assert.equal(p.hub.paused, null);
+	const p = await room(t, { work: true, decide: async () => { assert.equal(p.hub.chat.withdraw(p.hub.chat.queue()[0].id), true); return 'stop'; } }); p.say(HALT); await p.calm(); assert.equal(asked(p).length, 1); assert.equal(p.hub.paused, null);
 	const { gate, open } = gated(), slow = await room(t, { work: true, decide: async () => { await gate; return 'stop'; } }); slow.say(HALT); await slow.until(() => asked(slow).length === 1); slow.clock.extra += 21_000; slow.engine.kick(); await slow.until(() => replies(slow).length === 1); open(); await slow.calm(); assert.equal(slow.hub.paused, null, 'PMO 答完了');
 	const q = await room(t, { work: true, decide: async (_, { signal }) => { if (asked(q).length === 1) await new Promise((resolve) => { signal.addEventListener('abort', resolve, { once: true }); }); return 'stop'; } }); q.say(HALT); await q.until(() => asked(q).length === 1); await q.engine.rest(); assert.equal(q.hub.paused, null); q.engine.start(); await q.until(() => q.hub.paused === 'human'); assert.equal(asked(q).length, 2);
 });
@@ -98,17 +98,17 @@ test('撤回的、PMO 已经答完的，不再照办；停工时放下，开工�
 test('PMO 说人类同意了，词表在原话里找不到同意：看模型怎么说，刚问过的不再问。不是、没答上来，都不算；一句话里又叫停又答应的，两样都算；问的时候提案换了，不算', async (t) => {
 	const pmo = async (s) => { if (/has confirmed proposal/.test(s.brief)) return '开工'; const said = Number(/chat (\d+), human, not answered yet/.exec(s.brief)[1]); return s.call('accept_proposal', { said }); }, result = (p) => talks(p).find((row) => row.calls.length > 0).calls[0][2];
 	const first = await room(t, { offer: true, book: { approval: { [NOD]: 'partly' } }, pmo }); first.say(NOD); await first.calm(); assert.equal(first.hub.pendingProposal(), undefined); assert.equal(asked(first).length, 1);
-	const later = await room(t, { offer: true, book: { approval: { [NOD]: 'accept' } }, pmo }); later.hub.notice('question', '日期用什么格式？'); later.say(NOD); await later.calm(); assert.equal(later.hub.pendingProposal(), undefined, '程序没敢当场确认的，PMO 看了上下文说是，就算'); assert.equal(asked(later).length, 1);
+	const later = await room(t, { offer: true, book: { approval: { [NOD]: 'accept' } }, pmo }); later.hub.chat.notice('question', '日期用什么格式？'); later.say(NOD); await later.calm(); assert.equal(later.hub.pendingProposal(), undefined, '程序没敢当场确认的，PMO 看了上下文说是，就算'); assert.equal(asked(later).length, 1);
 	for (const pick of ['decline', 'other', '不好说']) { const q = await room(t, { offer: true, book: { approval: { [NOD]: pick } }, pmo }); q.say(NOD); await q.calm(); assert.equal(q.hub.pendingProposal().text, '用文件存', pick); assert.match(result(q), /does not contain a yes\. Ask the human to reply “confirm” if they agree/, pick); }
 	const both = async (pick) => { const p = await room(t, { offer: true, work: true, pmo, book: { approval: { '先停一下，方案同意': pick } } }); assert.equal(p.say('先停一下，方案同意'), 'paused'); await p.calm(); assert.equal(p.hub.paused, 'human'); return p; };
 	assert.equal((await both('accept')).hub.pendingProposal(), undefined, '停下了，答应的也没丢'); const stop = await both('other'); assert.equal(stop.hub.pendingProposal().text, '用文件存'); assert.match(result(stop), /does not contain a yes/);
-	const moved = await room(t, { offer: true, pmo, decide: async () => { moved.hub.propose('换个方案', GOAL); return 'accept'; } }); moved.hub.notice('question', '日期用什么格式？'); moved.say(NOD); await moved.calm(); assert.equal(moved.hub.pendingProposal().text, '换个方案'); assert.match(result(moved), /Proposal #1 is no longer waiting for an answer/);
+	const moved = await room(t, { offer: true, pmo, decide: async () => { moved.hub.propose('换个方案', GOAL); return 'accept'; } }); moved.hub.chat.notice('question', '日期用什么格式？'); moved.say(NOD); await moved.calm(); assert.equal(moved.hub.pendingProposal().text, '换个方案'); assert.match(result(moved), /Proposal #1 is no longer waiting for an answer/);
 });
 
 test('用量照记，但不算会话：谁在忙、共享记忆里的会话清单都没有它', async (t) => {
 	let index = '', list = ''; const p = await room(t, { work: true, pmo: async (s) => { index = await s.call('read_memory', {}); list = await s.call('read_memory', { id: 'sessions' }); return '知道了'; } }); p.say(CHAT); await p.calm();
-	const rows = p.hub.all("select * from runs where kind='decide'"); assert.equal(rows.length, 1); assert.deepEqual([rows[0].member, rows[0].model, rows[0].input, rows[0].output, rows[0].outcome, rows[0].text], ['PMO', 'm1', 300, 5, 'done', 'chat 1, stopping: other']);
-	assert.ok(p.hub.runs().length > 0); assert.ok(p.hub.runs().every((row) => row.kind !== 'decide')); assert.ok(p.hub.sessions().every((row) => row.ref)); for (const page of [index, list]) { assert.match(page, /session \d+/); assert.doesNotMatch(page, /decide/); }
+	const rows = p.hub.list('runs', { kind: 'decide' }); assert.equal(rows.length, 1); assert.deepEqual([rows[0].member, rows[0].model, rows[0].input, rows[0].output, rows[0].outcome, rows[0].text], ['PMO', 'm1', 300, 5, 'done', 'chat 1, stopping: other']);
+	assert.ok(p.hub.runs.all().length > 0); assert.ok(p.hub.runs.all().every((row) => row.kind !== 'decide')); assert.ok(p.hub.runs.latest().every((row) => row.ref)); for (const page of [index, list]) { assert.match(page, /session \d+/); assert.doesNotMatch(page, /decide/); }
 });
 
 test('长的话一律先给 PMO 读：里面一定还有别的内容，不能只当成一句“停”或者“好”。PMO 说人类同意了，再问模型核对，多长都问', async (t) => {

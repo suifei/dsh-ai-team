@@ -38,16 +38,16 @@ for (const seed of seeds) test(`混乱测试 ${seed}`, { timeout: 170_000 }, asy
 			if (/The human has confirmed proposal #(\d+)/.test(s.brief) && Number(/The human has confirmed proposal #(\d+)/.exec(s.brief)[1]) > 1) {
 				const id = Number(/The human has confirmed proposal #(\d+)/.exec(s.brief)[1]);
 				if (!p.hub.paused) await s.call('pause', { confirm: id });
-				await s.call('save_wbs', { goals: p.hub.one('select * from proposals where id=?', id).goals, confirm: id });
-				await s.call('resume', { changes: p.hub.all("select * from issues where status!='closed'").map((row) => ({ issue: row.id, action: row.id % 3 === 0 ? 'rewrite' : 'keep', note: '调整' })) });
+				await s.call('save_wbs', { goals: p.hub.list('proposals', { id })[0].goals, confirm: id });
+				await s.call('resume', { changes: p.hub.list('issues').filter((row) => row.status !== 'closed').map((row) => ({ issue: row.id, action: row.id % 3 === 0 ? 'rewrite' : 'keep', note: '调整' })) });
 				return '已调整';
 			}
-			if (s.kind === 'blocked' || s.kind === 'stalled') for (const row of p.hub.all("select * from issues where status='blocked'")) await s.call('resolve', { issue: row.id, action: 'reopen', note: '换个做法再来', restart: chance(0.5) });
+			if (s.kind === 'blocked' || s.kind === 'stalled') for (const row of p.hub.list('issues', { status: 'blocked' })) await s.call('resolve', { issue: row.id, action: 'reopen', note: '换个做法再来', restart: chance(0.5) });
 			return s.kind === 'talk' ? '好的' : '没有缺口';
 		} });
 	t.after(p.close);
 
-	const ends = () => p.notices('delivered').length > 0 || (p.engine.idle && p.notices('stalled').length > 0 && !p.hub.hasEvents('blocked') && !p.hub.hasEvents('closed'));
+	const ends = () => p.notices('delivered').length > 0 || (p.engine.idle && p.notices('stalled').length > 0 && !p.hub.events.has('blocked') && !p.hub.events.has('closed'));
 	let restarts = 0, adjusted = false;
 	const deadline = Date.now() + 150_000;
 	while (!ends() && Date.now() < deadline) {
@@ -61,7 +61,7 @@ for (const seed of seeds) test(`混乱测试 ${seed}`, { timeout: 170_000 }, asy
 	}
 	await p.settle(60_000);
 
-	const issues = p.hub.all('select * from issues'), where = `种子 ${seed}，重启 ${restarts} 次`;
+	const issues = p.hub.list('issues'), where = `种子 ${seed}，重启 ${restarts} 次`;
 	assert.ok(ends(), `${where}：没有收场\n${issues.map((row) => `#${row.id} ${row.status} ${row.owner}`).join('\n')}`);
 	for (const row of issues.filter((item) => item.result === 'done' && item.mode === 'code')) {
 		const k = Number(row.leaf.slice(1)); assert.match(p.main(`src/t${k}.mjs`) ?? '', new RegExp(`v = ${k};`), `${where}：${row.leaf} 说完成了，主分支上却不对`);
@@ -73,8 +73,8 @@ for (const seed of seeds) test(`混乱测试 ${seed}`, { timeout: 170_000 }, asy
 	if (p.notices('delivered').length > 0) assert.equal(stuck.length, 0); else assert.ok(stuck.every((row) => row.status === 'blocked'), `${where}：停下来时只应该剩卡住的任务\n${stuck.map((row) => `#${row.id} ${row.status}`).join('\n')}`);
 	assert.equal(git(p.root, 'status', '--porcelain'), '', '人类的主目录是干净的'); assert.equal(git(p.root, 'fsck', '--connectivity-only', '--no-dangling'), '');
 	assert.equal(git(p.root, 'worktree', 'list').split('\n').length - 1, stuck.filter((row) => existsSync(p.engine.repo.path(row.id))).length, '没有遗留目录');
-	const used = p.hub.count('select count(*) n from runs');
+	const used = p.hub.count('runs');
 	assert.ok(used < 400, `${where}：会话 ${used} 次`);
-	if (process.env.CHAOS_DUMP) { console.error(p.hub.all('select role,kind,outcome,count(*) n from runs group by role,kind,outcome').map((row) => Object.values(row).join(' ')).join('\n')); console.error(p.hub.all('select issue,count(*) n from runs group by issue').map((row) => `#${row.issue}: ${row.n}`).join(' ')); for (const row of stuck) console.error(p.hub.talk(row.id).map((x) => `${x.who}: ${x.body.slice(0, 160)}`).join('\n')); }
+	if (process.env.CHAOS_DUMP) { for (const by of [(row) => `${row.role} ${row.kind} ${row.outcome}`, (row) => `#${row.issue}`]) console.error([...Map.groupBy(p.hub.list('runs'), by)].map(([name, rows]) => `${name}: ${rows.length}`).join('\n')); for (const row of stuck) console.error(p.hub.talk(row.id).map((x) => `${x.role}: ${x.body.slice(0, 160)}`).join('\n')); }
 	t.diagnostic(`${where}，会话 ${used} 次，${p.notices('delivered').length > 0 ? '交付' : `剩 ${stuck.length} 条等人类`}`);
 });
