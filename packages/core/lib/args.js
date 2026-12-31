@@ -3,12 +3,14 @@
  * 宿主不一定检查参数，有的把什么都当文字传过来，所以都在这里收：写法不同、意思清楚的换过来；缺的、多的、看不懂的一次说全，退回去重填。
  * 多写的也要退：悄悄丢掉，模型会以为那件事已经办了。
  */
-export const text = (description) => ({ type: 'string', description });
-export const integer = (description) => ({ type: 'integer', description });
-export const boolean = (description) => ({ type: 'boolean', description });
-export const choice = (values, description) => ({ type: 'string', enum: values, description });
-export const list = (description, items = { type: 'string' }) => ({ type: 'array', items, description });
-export const params = (properties, required = Object.keys(properties), description) => ({ type: 'object', properties, required, additionalProperties: false, ...(description ? { description } : {}) });
+/** 没有说明就不带这一项。值是 undefined 的字段写不成 JSON，有的宿主会因此拒绝整个会话。 */
+const about = (schema, description) => (description === undefined ? schema : { ...schema, description });
+export const text = (description) => about({ type: 'string' }, description);
+export const integer = (description) => about({ type: 'integer' }, description);
+export const boolean = (description) => about({ type: 'boolean' }, description);
+export const choice = (values, description) => about({ type: 'string', enum: values }, description);
+export const list = (description, items = { type: 'string' }) => about({ type: 'array', items }, description);
+export const params = (properties, required = Object.keys(properties), description) => about({ type: 'object', properties, required, additionalProperties: false }, description);
 
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const blank = (value) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');

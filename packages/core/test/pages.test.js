@@ -97,7 +97,9 @@ async function tools(t) {
 		const inner = row.type === 'array' ? row.items : row, kind = inner.enum?.join(' | ') ?? (inner.properties ? 'fields' : inner.type);
 		return `${indent}- ${name} (${row.type === 'array' ? 'list of ' : ''}${kind}${one.required.includes(name) ? '' : ', optional'})${row.description ? `: ${row.description}` : ''}${inner.properties ? `\n${shape(inner, `${indent}  `)}` : ''}`;
 	}).join('\n');
-	const seen = new Map(), look = (s) => seen.set(`${s.role} ${s.kind}${s.role === 'qa' ? `，任务 ${s.issue}` : ''}`, `Built in: ${s.baseTools.join(', ')}\n${s.tools.map((tool) => `\n${tool.name}: ${tool.description}\n${shape(tool.parameters)}`).join('\n')}`.replaceAll(SHELL, '/bin/sh'));
+	/** 工具的定义要能原样写成 JSON：值是 undefined 的字段写不出来，有的宿主会因此拒绝整个会话。 */
+	const plain = (s) => { for (const { name, description, parameters } of s.tools) assert.deepEqual(JSON.parse(JSON.stringify({ name, description, parameters })), { name, description, parameters }, `${s.role} ${s.kind}：${name}`); };
+	const seen = new Map(), look = (s) => plain(s) || seen.set(`${s.role} ${s.kind}${s.role === 'qa' ? `，任务 ${s.issue}` : ''}`, `Built in: ${s.baseTools.join(', ')}\n${s.tools.map((tool) => `\n${tool.name}: ${tool.description}\n${shape(tool.parameters)}`).join('\n')}`.replaceAll(SHELL, '/bin/sh'));
 	const p = await project({ files: BASE, leaves: [leaf('T1', { 'src/a.mjs': 'export const a = 1;\n' }), leaf('T2', null, { kind: 'reply' })],
 		agent: async (s) => { look(s); if (s.kind === 'reply') return s.call('answer', { text: '答案' }); s.put(plan(p.hub.issue(1)).files); return s.call('finish', { approach: 'a', note: 'b' }); },
 		qa: async (s) => { look(s); await approve(s); }, pmo: async (s) => { look(s); } });

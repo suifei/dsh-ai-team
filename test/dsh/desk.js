@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { apply } from '../../index.js';
 import { BASE, git, put } from '../../packages/core/test/kit.js';
 
+/** 真宿主把会话里的每件事都存成 JSON：存不成原样的（值是 undefined 的字段、不是普通对象的），整个会话当场结束。这里一样严。 */
+const kept = (value, what) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(value)), value, `${what} 不能原样存成 JSON`); return value; };
+
 /** 最小宿主：只实现新核心用到的那部分会话接口。 */
 export function fakeHost(brains, sessions = []) {
 	const routes = [], titles = new Map(), archived = []; let disposer = null;
@@ -17,8 +20,9 @@ export function fakeHost(brains, sessions = []) {
 			const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: Date.now() }); };
 			let stopped = null, done = Promise.resolve();
 			const scope = { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); return () => {}; }, systemPrompt: { section: (part) => { row.system = part.text; row.exclusive = part.complete; } },
-				tools: { register: (tool) => { row.tools.set(tool.name, tool); }, restrict: (filter) => { row.allow = filter.allow; }, guard: (check) => { row.guards.push(check); }, getRegistration: (name) => ['bash', 'read', 'write', 'edit', 'glob', 'grep'].includes(name) ? {} : undefined } };
+				tools: { register: (tool) => { kept({ description: tool.description, parameters: tool.parameters, schema: tool.output.schema }, `工具 ${tool.name}`); row.tools.set(tool.name, tool); }, restrict: (filter) => { row.allow = filter.allow; }, guard: (check) => { row.guards.push(check); }, getRegistration: (name) => ['bash', 'read', 'write', 'edit', 'glob', 'grep'].includes(name) ? {} : undefined } };
 			const agent = { id: sessionId, session: { id: sessionId }, ctx: scope, cancel: (cause) => { stopped ??= cause; }, whenIdle: () => done, followup(message) {
+				kept(message, '开场消息');
 				done = (async () => {
 					const role = /You are an engineer on this team/.test(row.system) ? 'agent' : /You are a QA on this team/.test(row.system) ? 'qa' : 'pmo', brief = message.content[0].text; let concluded = false;
 					row.role = role; row.brief = brief; row.attached = message.content.slice(1);
