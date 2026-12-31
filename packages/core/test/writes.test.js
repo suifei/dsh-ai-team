@@ -1,11 +1,11 @@
 /** 一条命令明写着要改哪些文件：写得明白的都要认出来，拿不准的一律不报。 */
 import assert from 'node:assert/strict';
 import { homedir, tmpdir } from 'node:os';
-import { join, posix, win32 } from 'node:path';
+import { posix, win32 } from 'node:path';
 import { test } from 'node:test';
 import { written } from '../lib/writes.js';
 
-const HOME = posix.resolve('/work/p', homedir()), TMP = posix.resolve('/work/p', tmpdir()), at = (text, more) => [...new Set(written(text, '/work/p', { windows: false, ...more }))];
+const HOME = posix.resolve('/work/p', homedir()), TMP = posix.resolve('/work/p', tmpdir()), { join } = posix, at = (text, more) => [...new Set(written(text, '/work/p', { windows: false, ...more }))];
 
 test('命令：直接写着的路径、同一条命令里赋过值的变量、换过的目录，都认得', () => {
 	for (const [text, ...want] of [

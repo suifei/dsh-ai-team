@@ -82,7 +82,7 @@ test('范围以外的文件、要删的测试，声明过才行；目录、文�
 	for (const [scope, yes, no] of [
 		[['src/a'], ['src/a', 'src/a/x.js', 'src/a/b/c.js'], ['src/ab.mjs', 'src/a.js', 'x/src/a']], [['src/'], ['src/x.js', 'src/a/b.js'], ['src', 'srcs/x.js', 'lib/src/x.js']], [['./src/a.js'], ['src/a.js'], ['src/a.jsx', 'src/axjs']],
 		[['src/*.js'], ['src/a.js'], ['src/a/b.js', 'src/a.jsx']], [['src/**'], ['src/a.js', 'src/a/b/c.js'], ['lib/a.js']], [['**/*.test.js'], ['a.test.js', 'x/y/a.test.js'], ['a.js']], [['src/?.js'], ['src/a.js'], ['src/ab.js', 'src//.js']],
-		[['docs/a+b (1).md'], ['docs/a+b (1).md'], ['docs/aab 1.md']], [['a', 'b/'], ['a', 'b/c'], ['c']], [[], [], ['a']],
+		[['docs/a+b (1).md'], ['docs/a+b (1).md'], ['docs/aab 1.md']], [['src\\api\\**', '.\\docs\\a.md', 'lib\\'], ['src/api/x/a.js', 'docs/a.md', 'lib/b.js'], ['src/a.js', 'docs/b.md', 'libs/b.js']], [['a', 'b/'], ['a', 'b/c'], ['c']], [[], [], ['a']],
 	]) { for (const file of yes) assert.equal(inScope(file, scope), true, `${scope} ${file}`); for (const file of no) assert.equal(inScope(file, scope), false, `${scope} ${file}`); }
 });
 

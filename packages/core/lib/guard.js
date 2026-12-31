@@ -64,7 +64,7 @@ const TAKES_VALUE = /^-([a-zA-Z]*[a-z][a-zA-Z]*)?[uUGPtgFs]$|^--(signal|parent|e
 /** 按名字停进程的命令，名字对得上运行团队的这个进程，就会把它一起停掉。 */
 function byName(tool, rest, self) {
 	const names = [], options = []; let last = '';
-	for (const word of words(rest)) { if (word.startsWith('-')) options.push(word); else if (tool === 'killall' || !TAKES_VALUE.test(last)) names.push(word); last = word; }
+	for (const word of words(rest).map((one) => one.replace(/\.exe$/i, ''))) { if (word.startsWith('-')) options.push(word); else if (tool === 'killall' || !TAKES_VALUE.test(last)) names.push(word); last = word; }
 	const has = (letters, long) => options.some((one) => new RegExp(`^-[a-zA-Z]*[${letters}]`).test(one) || one === long), text = has('f', '--full') ? self.line : self.name;
 	if (names.length <= (tool === 'killall' ? 1 : 0) && options.some((one) => /^-[a-zA-Z]*[uU]$|^--(euid|uid|user)$/.test(one))) return true;       // 没写名字，只写了用户：他的所有进程
 	const like = (one) => { try { return new RegExp(one, 'i').test(text); } catch { return text.includes(one); } };

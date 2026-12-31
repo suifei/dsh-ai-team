@@ -6,7 +6,7 @@
  *   全部通过，交给 QA；工程师说解决不了，也没有更强的模型；会话本身连续出错。后两种转 blocked，附完整记录交 PMO。
  * 每次尝试都是新会话，开场内容长度固定，不会越滚越长。最佳成果在任务库里，重启后接着来。
  */
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { choice, params, text } from './args.js';
 import { count, msg, Problem, render } from './messages.js';
 import { agentBrief, attemptsOf, HANDOFF, replyBrief } from './prompts.js';
@@ -124,7 +124,7 @@ async function code(kit, agent, id, signal) {
 			{ name: 'main_log', description: 'Show the latest commits on the main branch.', parameters: params({}), run: async () => logText(await repo.log()) },
 			{ name: 'declare', description: 'Declare an exception and give the reason. QA will review it. what=path: a file of this project that is outside the scope has to change; put the file or directory in target. what=tests: the task really requires tests to be deleted; say in target which ones.', parameters: params({ what: choice(['path', 'tests']), target: text('File, directory or tests'), reason: text('Why it has to be this way') }), run: (args) => {
 				// 登记了就等于放行，所以只认项目里的文件。有过一次：登记的是团队程序自己的代码，回了一句“已记录”，它就去改了
-				const target = args.what === 'path' && isAbsolute(args.target) ? relative(dir, args.target) : args.target;
+				const target = args.what === 'path' && isAbsolute(args.target) ? relative(dir, args.target).split(sep).join('/') : args.target;
 				if (args.what === 'path' && (isAbsolute(target) || /^(\.\.|~)(?=$|[\\/])/.test(target))) return `${args.target} is not a file of this project, so it cannot be declared. Nothing outside the project is yours to change. If the task cannot be done without it, use give_up and say what has to change there.`;
 				hub.declare(agent.name, id, { ...args, target }); return 'Recorded';
 			} },
