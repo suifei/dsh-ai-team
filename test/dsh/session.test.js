@@ -1,6 +1,9 @@
 /** 会话适配层的计量和收场：宿主上报的 inputTokens 不含缓存命中，用量按模型实际处理的总量记。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createDshLibrary, createDshSession, fileOf } from '../../lib/dsh/session.js';
 
 /** 最小宿主：按 usages 逐步回放，会话被叫停就不再继续。 */
@@ -251,6 +254,12 @@ test('技能、MCP、附件在本机的路径都查得到；宿主没有这些�
 	assert.equal(await pages[0].load(), '/p 发版：先跑测试'); assert.match(await pages[1].load(), /find: 查工单[\s\S]*read_mcp_resource/);
 	assert.equal(library.path({ type: 'image', attachment: { id: 'x' } }), '/a/x.png'); assert.equal(library.path({ type: 'file', attachment: { id: 'x' } }), undefined);
 	const none = createDshLibrary({ service: () => undefined, root: '/p' }); assert.deepEqual(await none.pages(), []); assert.equal(none.path({ type: 'file', attachment: {} }), undefined);
+});
+
+test('技能写明它的文件是什么时候改的；文件不在本机、已经没了、宿主没说在哪，就不写时间', async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), 'ai-team-skill-')), file = join(dir, 'SKILL.md'), when = Date.UTC(2026, 2, 5, 9, 0, 0, 250); t.after(() => rmSync(dir, { recursive: true, force: true })); writeFileSync(file, '# 发版\n'); utimesSync(file, when / 1000, when / 1000);
+	const row = (name, more) => ({ name, description: name, invocation: { modelInvocable: true }, ...more }), rows = [row('有', { path: file }), row('没了', { path: join(dir, '没有.md') }), row('没说'), row('别的机器上', { path: file, resourceBase: { kind: 'directory', path: dir, host: 'remote-1' } }), row('本机目录', { path: file, resourceBase: { kind: 'directory', path: dir } })];
+	const pages = await createDshLibrary({ service: (name) => name === 'skills' ? { list: async () => rows } : undefined, root: '/p' }).pages(); assert.deepEqual(pages.map((page) => [page.id, page.time ?? null]), [['skill 有', when], ['skill 没了', null], ['skill 没说', null], ['skill 别的机器上', null], ['skill 本机目录', when]]);
 });
 
 /** 宿主按会话分层登记技能：不说明是哪个会话在看，只给它自带的几个。 */

@@ -7,7 +7,7 @@ import { decide as hear } from '#intent';
 import { QUESTIONS } from '../../intent/exam/questions.js';
 import { decide } from '../lib/decide.js';
 import { agreement, APPROVAL, CREATING, mainBranch, nothing, RESUMING, STOPPING, waiting } from '../lib/questions.js';
-import { Down, leaf, M, project } from './kit.js';
+import { Down, leaf, M, project, untimed } from './kit.js';
 
 const talks = (p) => p.trace.filter((row) => row.kind === 'talk'), replies = (p) => p.notices('reply').map((row) => row.text), asked = (p) => (p.trace.choices ?? []).map((row) => [row.question, row.message]);
 const GOAL = [{ id: 'G1', text: '做个记事本' }];
@@ -42,7 +42,7 @@ test('走宿主的 session 问：没有工具，一问一答；用 PMO 的模型
 test('对着提案说的话，词表没认出来，模型说是同意：当场确认，告诉人类是怎么理解的，PMO 接着照提案做；说同意一部分、不同意、说别的，交给 PMO，提案还等着', async (t) => {
 	for (const text of [NOD, HALT, MOVE, CHAT]) assert.deepEqual([APPROVAL, STOPPING, RESUMING].map((question) => hear(text, question).pick), [null, null, null], text);
 	const p = await room(t, { offer: true, book: { approval: { [NOD]: 'accept' } } }); assert.equal(p.say(NOD), 'heard'); assert.equal(p.hub.pendingProposal().id, 1, '还没问完'); await p.calm();
-	assert.equal(p.hub.pendingProposal(), undefined); assert.deepEqual(asked(p), [['approval', NOD]], '没有活在做，不用问是不是叫停'); assert.equal(talks(p).length, 1); assert.match(talks(p)[0].brief, /The human has confirmed proposal #1:/); assert.deepEqual(replies(p), [`“${NOD}”我理解成同意这份提案。不是这个意思就告诉我。`, '知道了']);
+	assert.equal(p.hub.pendingProposal(), undefined); assert.deepEqual(asked(p), [['approval', NOD]], '没有活在做，不用问是不是叫停'); assert.equal(talks(p).length, 1); assert.match(untimed(talks(p)[0].brief), /The human has confirmed proposal #1:/); assert.deepEqual(replies(p), [`“${NOD}”我理解成同意这份提案。不是这个意思就告诉我。`, '知道了']);
 	for (const pick of ['partly', 'decline', 'other', '说不好']) { const q = await room(t, { offer: true, book: { approval: { [NOD]: pick } } }); q.say(NOD); await q.calm(); assert.equal(q.hub.pendingProposal().id, 1, pick); assert.deepEqual(replies(q), ['知道了'], pick); assert.match(talks(q)[0].brief, new RegExp(`not answered yet: ${NOD}`)); }
 });
 
@@ -99,7 +99,7 @@ test('撤回的、PMO 已经答完的，不再照办；停工时放下，开工�
 });
 
 test('PMO 说人类同意了，词表在原话里找不到同意：看模型怎么说，刚问过的不再问。不是、没答上来，都不算；一句话里又叫停又答应的，两样都算；问的时候提案换了，不算', async (t) => {
-	const pmo = async (s) => { if (/has confirmed proposal/.test(s.brief)) return '开工'; const said = Number(/chat (\d+), human, not answered yet/.exec(s.brief)[1]); return s.call('accept_proposal', { said }); }, result = (p) => talks(p).find((row) => row.calls.length > 0).calls[0][2];
+	const pmo = async (s) => { if (/has confirmed proposal/.test(s.brief)) return '开工'; const said = Number(/chat (\d+), human, not answered yet/.exec(untimed(s.brief))[1]); return s.call('accept_proposal', { said }); }, result = (p) => talks(p).find((row) => row.calls.length > 0).calls[0][2];
 	const first = await room(t, { offer: true, book: { approval: { [NOD]: 'partly' } }, pmo }); first.say(NOD); await first.calm(); assert.equal(first.hub.pendingProposal(), undefined); assert.equal(asked(first).length, 1);
 	const later = await room(t, { offer: true, book: { approval: { [NOD]: 'accept' } }, pmo }); later.hub.chat.notice('question', '日期用什么格式？'); later.say(NOD); await later.calm(); assert.equal(later.hub.pendingProposal(), undefined, '程序没敢当场确认的，PMO 看了上下文说是，就算'); assert.equal(asked(later).length, 1);
 	for (const pick of ['decline', 'other', '不好说']) { const q = await room(t, { offer: true, book: { approval: { [NOD]: pick } }, pmo }); q.say(NOD); await q.calm(); assert.equal(q.hub.pendingProposal().text, '用文件存', pick); assert.match(result(q), /does not contain a yes\. Ask the human to reply “confirm” if they agree/, pick); }
@@ -115,7 +115,7 @@ test('用量照记，但不算会话：谁在忙、共享记忆里的会话清�
 });
 
 test('长的话一律先给 PMO 读：里面一定还有别的内容，不能只当成一句“停”或者“好”。PMO 说人类同意了，再问模型核对，多长都问', async (t) => {
-	const long = `${'这一段说的是页面上每个按钮的颜色和位置。'.repeat(3)}${NOD}`, p = await room(t, { offer: true, work: true, decide: async () => 'accept', pmo: async (s) => { if (/has confirmed proposal/.test(s.brief)) return '开工'; return s.call('accept_proposal', { said: Number(/chat (\d+), human, not answered yet/.exec(s.brief)[1]) }); } });
+	const long = `${'这一段说的是页面上每个按钮的颜色和位置。'.repeat(3)}${NOD}`, p = await room(t, { offer: true, work: true, decide: async () => 'accept', pmo: async (s) => { if (/has confirmed proposal/.test(s.brief)) return '开工'; return s.call('accept_proposal', { said: Number(/chat (\d+), human, not answered yet/.exec(untimed(s.brief))[1]) }); } });
 	p.say(long); await p.calm(); assert.deepEqual(asked(p), [['approval', long]], '只在核对的时候问，不问是不是叫停'); assert.equal(p.hub.pendingProposal(), undefined); assert.equal(p.hub.paused, null);
 });
 
@@ -145,7 +145,7 @@ test('建仓库、选主分支、没有这条命令、等一下，二十种语�
 });
 
 test('PMO 说人类同意了，原话是“行了行了，别往下做了”：模型说不是，就不算；问不到模型，开头说了“好”才算', async (t) => {
-	const pmo = async (s) => { if (/has confirmed proposal/.test(s.brief)) return '开工'; return s.call('accept_proposal', { said: Number(/chat (\d+), human, not answered yet/.exec(s.brief)[1]) }); }, no = '行了行了，别往下做了';
+	const pmo = async (s) => { if (/has confirmed proposal/.test(s.brief)) return '开工'; return s.call('accept_proposal', { said: Number(/chat (\d+), human, not answered yet/.exec(untimed(s.brief))[1]) }); }, no = '行了行了，别往下做了';
 	const wise = await room(t, { offer: true, pmo, book: { approval: { [no]: 'decline' } } }); wise.say(no); await wise.calm(); assert.equal(wise.hub.pendingProposal().text, '用文件存');
 	const lost = async (text) => { const p = await room(t, { offer: true, pmo, decide: async () => '说不好' }); p.say(text); await p.calm(); return p.hub.pendingProposal()?.text; }; assert.equal(await lost('好的，日期用斜杠'), undefined); assert.equal(await lost('日期用斜杠'), '用文件存');
 	const other = await room(t, { offer: true, pmo, decide: async () => 'accept' }); other.say('同意提案 7'); await other.calm(); assert.equal(other.hub.pendingProposal().text, '用文件存', '点名的是别的提案'); assert.deepEqual(asked(other), [], '也不用问模型');

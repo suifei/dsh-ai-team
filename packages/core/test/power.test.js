@@ -42,10 +42,10 @@ async function whole(t, root, many, story) {
 }
 
 for (const seed of seeds) test(`一个项目从头到尾，断了一次又一次 ${seed}`, { timeout: 300_000 }, async (t) => {
-	const r = rng(seed), many = 7, root = await begun(many, r), at = []; let done = false;
-	for (let n = 0; n < KILLS && !done; n += 1) { const row = await run(root, seed * 100 + n, 1 + Math.floor(r() * 90), r); if (row.done) done = true; else at.push(`${row.cut}（${row.state}）`); if (r() < 0.5) later(join(root, '.git')); }
+	const r = rng(seed), many = 7, root = await begun(many, r), at = [], states = new Set(); let done = false;
+	for (let n = 0; n < KILLS && !done; n += 1) { const row = await run(root, seed * 100 + n, 1 + Math.floor(r() * 500), r); if (row.done) done = true; else { at.push(`${row.cut}（${row.state}）`); states.add(row.state); } if (r() < 0.5) later(join(root, '.git')); }
 	const story = `停过 ${at.length} 次：\n${at.join('\n')}`; if (!done) assert.ok((await run(root, seed, 0, r)).done > 0, story); const { runs, aborted } = await whole(t, root, many, story);
-	assert.ok(new Set(at).size >= Math.min(3, KILLS), `断电要落在不同的地方才算验过。${story}`); t.diagnostic(`${story}\n会话 ${runs} 次，其中断在半路 ${aborted} 次`);
+	assert.ok(new Set(at).size >= Math.min(3, KILLS) && states.size >= Math.min(3, KILLS), `要断在做到不同程度的时候才算验过。${story}`); t.diagnostic(`${story}\n会话 ${runs} 次，其中断在半路 ${aborted} 次`);
 });
 
 test(`断一次就让它做完，断的地方每隔 ${EVERY} 个动作挪一次`, { timeout: 3_600_000 }, async (t) => {

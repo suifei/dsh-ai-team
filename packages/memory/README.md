@@ -6,8 +6,8 @@
 import { Memory } from '@suifei/agent-memory';
 
 const memory = new Memory(file, { sources: [
-	{ name: 'task', alias: ['任务'], records: () => tasks.map((row) => ({ id: `task ${row.id}`, title: row.title, parts: [{ at: '要做什么', text: row.detail }] })) },
-	{ name: 'document', records: () => docs.map((path) => ({ id: path, title: path, stamp: statSync(path).mtimeMs, load: () => [{ text: readFileSync(path, 'utf8'), line: 1 }] })) },
+	{ name: 'task', alias: ['任务'], records: () => tasks.map((row) => ({ id: `task ${row.id}`, title: row.title, time: row.changed, parts: [{ at: '要做什么', text: row.detail }] })) },
+	{ name: 'document', records: () => docs.map((path) => { const { mtimeMs } = statSync(path); return { id: path, title: path, time: mtimeMs, stamp: mtimeMs, load: () => [{ text: readFileSync(path, 'utf8'), line: 1 }] }; }) },
 ] });
 
 await memory.read({ find: '日期 斜杠' });                      // 找遍全部
@@ -19,12 +19,13 @@ await memory.read();                                          // 有哪些记录
 第一句找到的是这样，可以直接交给模型：
 
 ```text
-Found in 2 places, 2 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
-- task 2 | 要做什么: 导出成 CSV，日期用斜杠，不用横线
-- docs/存储.md | line 3: # 存储 数据存在 data.json，日期一律写成 2026-12-31。 版本号写在开头。
+Found in 2 places, 2 records, the best match first. Each is marked with when it was last changed; it is now 2027-01-01 09:30:00.000. Give the id to read the original, or both id and find to see every place in one record:
+- task 2 | 2026-12-31 16:20:05.123, 要做什么: 导出成 CSV，日期用斜杠，不用横线
+- docs/存储.md | 2026-12-29 08:00:00.000, line 3: # 存储 数据存在 data.json，日期一律写成 2026-12-31。 版本号写在开头。
 ```
 
 - **看原文总是现取的。** 每次找之前先看一眼各个来源，变了的才重新抄进索引，所以不会找到早就改掉的内容。
+- **每一条都写明是什么时候的。** 两条说法不一样，模型看得出哪一条是后来的；没列出来的里面有更新的，也会说一声。
 - **怎么写都找得到。** 大小写、全角半角、驼峰、下划线、单复数都不算不同；中文、日文、韩文、泰文不用先分词。
 - **意思相近的也找得到**，如果你给它一个把文字换成向量的函数。没有，或者那边出了故障，按字面找的一半照常。
 - **索引随时可以删。** 坏了、版本旧了、磁盘满了，它自己重建，或者先放在内存里，活照样能干。
@@ -39,14 +40,25 @@ Found in 2 places, 2 records, the best match first. Give the id to read the orig
 | `id`、`title` | 编号和标题。模型填编号来看原文，所以编号要短、要好认 |
 | `also` | 别的写法，填了也认 |
 | `parts` | 分成几段，每段是 `{ at, text }`，`at` 说明这是哪一节、谁说的。写了 `line`（从原文第几行开始），结果里就有行号 |
+| `time` | 什么时候写的，后来改过就是最后一次改的时间，毫秒。各段不一样的（对话里的每一句），写在段上 |
 | `load()` | 要现去取的那几段 |
 | `stamp` | 内容变了它就变：修改时间、版本号都行 |
 | `flag` | 还作不作数，比如“被第 5 条取代”，会写在每一处结果里 |
-| `view(loaded)` | 打开时整篇怎么写。不写就是标题加上各段 |
+| `view(loaded)` | 打开时正文怎么写。不写就是一段一段照着列 |
 
 来源的先后有讲究：一样的内容在几个地方都有，只列一次，算在排在前面的那一类里。量大又啰嗦的那一类（比如会话的经过），`weight` 写小一点，不让它挤掉正经的记录。
 
-名字和编号都认得出来：`任务 2`、`task #2`、`Task 2` 是同一条。只填 `任务`，给的是这一类的清单。
+名字和编号都认得出来：`任务 2`、`task #2`、`Task 2` 是同一条。只填 `任务`，给的是这一类的清单。清单想自己写，给来源加一个 `list(when)`，`when(编号)` 是那一份的时间，已经写好了。
+
+## 时间
+
+一律写成 `yyyy-MM-dd HH:mm:ss.sss`，本机的时区。查到的每一条、清单里的每一行都有，另外还写明现在几点。
+
+**写了 `time` 的，用它**：这是内容自己的时间。没写的，用第一次收进索引的时间，写成 `known since …`，意思是“至少从那时起就有了，可能更早”。收录的时间一段一段地记，改了哪一段，哪一段才重新算。还没进索引的，打开的时候当场收录，所以没有哪一条是说不出时间的。
+
+所以能写 `time` 就写。索引是随时可以删掉重建的，一重建，只有收录时间的那些就都成了“刚刚”，分不出新旧。
+
+同一句话说过几次，算最近的一次：先说用横线，改成斜杠，又改回横线，看到的是最后那一次。
 
 ## 按什么排
 
@@ -80,7 +92,7 @@ same.id;          // → 'docs/存储.md'
 
 ## 给界面用
 
-`search(要找的话)` 找的一样，返回的是数据：`named` 点了名的，`rows` 含有这些词的，`close` 意思相近的，`places` 和 `records` 一共有多少，`lost` 现在读不了的来源。
+`search(要找的话)` 找的一样，返回的是数据：`named` 点了名的，`rows` 含有这些词的，`close` 意思相近的，`places` 和 `records` 一共有多少，`lost` 现在读不了的来源。每一处都有 `time`；`dated` 是 `false` 的，只知道是什么时候收录的。
 
 ## 要知道的
 

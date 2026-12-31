@@ -1,4 +1,8 @@
-/** 和文字打交道的几个小工具：比较两个名字、切成词、看出用的是哪种语言。 */
+/** 和文字打交道的几个小工具：写时间、比较两个名字、切成词、看出用的是哪种语言。 */
+
+const pad = (value, size = 2) => String(value).padStart(size, '0');
+/** 给模型看的时间一律这样写：yyyy-MM-dd HH:mm:ss.sss，本机的时区。照字面比就是先后，两条说法哪一条是后来的，一看就知道。共享记忆里也是这个写法。 */
+export function clock(at) { const day = new Date(typeof at === 'number' ? Math.round(at) : at); return `${pad(day.getFullYear(), 4)}-${pad(day.getMonth() + 1)}-${pad(day.getDate())} ${pad(day.getHours())}:${pad(day.getMinutes())}:${pad(day.getSeconds())}.${pad(day.getMilliseconds(), 3)}`; }
 
 /** 不用空格分词的文字：前后紧挨着别的字也算一个词。 */
 export const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\p{Script=Hangul}\p{Script=Thai}]/u;

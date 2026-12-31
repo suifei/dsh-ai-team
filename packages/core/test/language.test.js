@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coder, COMMANDS, Down, git, leaf, plan, project, put, repo } from './kit.js';
+import { coder, COMMANDS, Down, git, leaf, plan, project, put, repo, untimed } from './kit.js';
 
 const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 test('源码里除了词表和说给人类听的话，没有写死的中文', () => {
@@ -40,7 +40,7 @@ async function busy(t, language, w) {
 			if (s.kind === 'blocked') { await s.call('resolve', { issue: p.id('c'), action: 'reopen', note: w.retry }); return w.done; }
 			if (s.kind === 'talk' && s.brief.includes(w.ask)) return w.done;
 			if (s.kind === 'talk' && first('ask')) { await s.call('ask_human', { question: w.ask }); return w.done; }
-			if (s.kind === 'talk' && first('said')) { await s.call('record_agreement', { kind: 'requirement', text: w.extra, why: w.why, said: Number(/chat (\d+), human, not answered yet: /.exec(s.brief)[1]) }); await s.call('pause', { confirm: 7 }); await s.call('save_wbs', { leaves: [] }); return w.done; }
+			if (s.kind === 'talk' && first('said')) { await s.call('record_agreement', { kind: 'requirement', text: w.extra, why: w.why, said: Number(/chat (\d+), human, not answered yet: /.exec(untimed(s.brief))[1]) }); await s.call('pause', { confirm: 7 }); await s.call('save_wbs', { leaves: [] }); return w.done; }
 			s.step(); return w.done;
 		} });
 	t.after(p.close); const { engine, hub } = p, done = (n) => p.until(() => p.notices('delivered').length === n && engine.idle);

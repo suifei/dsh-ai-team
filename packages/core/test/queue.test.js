@@ -5,9 +5,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coder, Down, leaf, project } from './kit.js';
+import { coder, Down, leaf, project, untimed } from './kit.js';
 
-const talks = (p) => p.trace.filter((row) => row.role === 'pmo' && row.kind === 'talk'), replies = (p) => p.notices('reply').map((row) => row.text), waiting = (p) => p.hub.chat.queue().map((row) => row.text);
+const talks = (p) => p.trace.filter((row) => row.role === 'pmo' && row.kind === 'talk').map((row) => ({ ...row, brief: untimed(row.brief), notes: row.notes.map(untimed) })), replies = (p) => p.notices('reply').map((row) => row.text), waiting = (p) => p.hub.chat.queue().map((row) => row.text);
 /** 只有 PMO，没有工程师：只看对话。steps 是 PMO 第几次开会话时怎么做。 */
 async function chatting(t, steps, more = {}) {
 	const p = await project({ agents: [], qas: [], goals: [], pmo: async (s) => { const step = steps[talks(p).length - 1]; return typeof step === 'function' ? step(s) : step ?? '好的'; }, ...more });
@@ -34,12 +34,12 @@ test('挑一句立即发送：下一步就送进正在跑的会话，同一次�
 	p.say('做个待办工具'); await p.calm(); const [row, next] = talks(p); assert.equal(talks(p).length, 2); assert.deepEqual(replies(p), ['好，导出先不做', '答排着的']);
 	assert.match(row.notes[0], /^The human wants you to see this now, while you are still working on their message:\nchat 3, human: 先别做导出\n\nIt belongs to what you are doing: it changes or adds to it\. Where it differs from what they said before, this is what counts/); assert.match(row.notes[0], /record that with record_agreement/); assert.match(row.notes[0], /The text you finish with has to answer this as well/); assert.doesNotMatch(row.notes[0], /排着的/);
 	assert.match(next.brief, /chat 1, human: 做个待办工具\nchat 3, human: 先别做导出\nchat 4, PMO: 好，导出先不做\nchat 2, human, not answered yet: 排着的/);
-	const direct = await chatting(t, [async (s) => { assert.equal(direct.now('不对，是网页版'), 'heard', '说的时候就要求马上送'); await look(s); assert.match(s.notes[0], /chat 2, human: 不对，是网页版/); return '好'; }]); direct.say('做个待办工具'); await direct.calm(); assert.equal(talks(direct).length, 1);
+	const direct = await chatting(t, [async (s) => { assert.equal(direct.now('不对，是网页版'), 'heard', '说的时候就要求马上送'); await look(s); assert.match(untimed(s.notes[0]), /chat 2, human: 不对，是网页版/); return '好'; }]); direct.say('做个待办工具'); await direct.calm(); assert.equal(talks(direct).length, 1);
 });
 
 test('挑了好几句：一起送进去，先后不乱；重看任务说明时也在', async (t) => {
 	let again = '';
-	const p = await chatting(t, [async (s) => { for (const line of ['二', '三']) p.say(line); for (const row of p.hub.chat.queue().reverse()) p.engine.sendNow(row.id); await look(s); p.now('四'); await look(s); again = await s.call('read_task'); return '都看到了'; }]);
+	const p = await chatting(t, [async (s) => { for (const line of ['二', '三']) p.say(line); for (const row of p.hub.chat.queue().reverse()) p.engine.sendNow(row.id); await look(s); p.now('四'); await look(s); again = untimed(await s.call('read_task')); return '都看到了'; }]);
 	p.say('一'); await p.calm(); const [row] = talks(p); assert.equal(talks(p).length, 1);
 	assert.match(row.notes[0], /chat 2, human: 二\nchat 3, human: 三\n/); assert.match(row.notes[1], /chat 4, human: 四\n/); assert.doesNotMatch(row.notes[1], /二|三/); assert.match(again, /chat 1, human, not answered yet: 一[\s\S]*chat 2, human: 二\nchat 3, human: 三[\s\S]*chat 4, human: 四/);
 });
@@ -70,7 +70,7 @@ test('断电：处理到一半的、送进去的、排着队的，重新打开�
 test('收不回来的事，看完送进来的话才许做：发布计划、提案、认提案、记共识、提问、登记命令。只是排着队的不碍事', async (t) => {
 	const binding = { propose: { text: '方案', goals: [{ id: 'G9', text: 'x' }] }, save_wbs: { leaves: [] }, set_commands: { build: '无', test: '无', integration: '无' }, ask_human: { question: '？' }, record_agreement: { kind: 'design', text: '金额存整数分', why: 'x' }, accept_proposal: { said: 1 }, pause: { confirm: 1 }, resume: { changes: [] }, resolve: { issue: 1, action: 'void', note: 'x' } };
 	for (const [name, args] of Object.entries(binding)) {
-		const p = await chatting(t, [async (s) => { p.now('先等等看'); const state = () => JSON.stringify([p.hub.list('proposals'), p.hub.list('agreements'), p.hub.get('commands'), p.notices('question')]), before = state(); const text = await s.call(name, args);
+		const p = await chatting(t, [async (s) => { p.now('先等等看'); const state = () => JSON.stringify([p.hub.list('proposals'), p.hub.list('agreements'), p.hub.get('commands'), p.notices('question')]), before = state(); const text = untimed(await s.call(name, args));
 			assert.match(text, new RegExp(`^${name} was not carried out yet\\. The human wants you to see this now, while you are still working on their message:\\nchat 2, human: 先等等看[\\s\\S]*Compare what you were about to do with this\\. If it still fits, call ${name} again\\.$`), name); assert.equal(state(), before, name); assert.deepEqual(s.notes, [], '已经在工具的结果里说过，不再说第二遍'); return '好'; }]);
 		p.say('做吧'); await p.calm(); assert.equal(talks(p).length, 1, name); await p.close();
 	}
@@ -80,7 +80,7 @@ test('收不回来的事，看完送进来的话才许做：发布计划、提�
 
 test('正要认下提案，人类改了主意并且立即发送：认不成，先看到新的话', async (t) => {
 	const p = await chatting(t, [async (s) => { await s.call('propose', PLAN); return '看看这个方案'; }, async (s) => {
-		p.now('等等，还是用数据库吧'); assert.match(await s.call('accept_proposal', { said: Number(/chat (\d+), human, not answered yet: 可以/.exec(s.brief)[1]) }), /^accept_proposal was not carried out yet[\s\S]*还是用数据库吧/); return '那我重新提'; }]);
+		p.now('等等，还是用数据库吧'); assert.match(await s.call('accept_proposal', { said: Number(/chat (\d+), human, not answered yet: 可以/.exec(untimed(s.brief))[1]) }), /^accept_proposal was not carried out yet[\s\S]*还是用数据库吧/); return '那我重新提'; }]);
 	p.say('做个记事本'); await p.until(() => p.hub.pendingProposal() && p.engine.idle); p.say('可以，不过界面简单点'); await p.calm(); assert.equal(p.hub.pendingProposal().id, 1); assert.equal(talks(p).length, 2);
 });
 
@@ -91,7 +91,7 @@ test('点头也排队：提案当场生效，PMO 答完前面的话再照着做�
 	const quick = await chatting(t, [async (s) => { await s.call('propose', PLAN); quick.now('确认'); await look(s); return '照提案做了'; }]); quick.say('做个记事本'); await quick.calm(); const [{ notes }] = talks(quick); assert.equal(talks(quick).length, 1); assert.deepEqual(replies(quick), ['照提案做了']);
 	assert.match(notes[0], /^The human wants you to see this now, while you are still working on their message:\nchat 2, human: 确认\n\n/); assert.match(notes[0], CARRY); assert.doesNotMatch(notes[0], /It belongs to what you are doing/, '程序已经办了，不用它再答');
 	const broken = await chatting(t, [async (s) => { await s.call('propose', PLAN); broken.now('确认'); await look(s); throw new Error('坏了'); }, '照提案做了']); broken.say('做个记事本'); await broken.calm(); assert.match(talks(broken)[1].brief, CARRY, '点头以后会话断了，下次接着做');
-	const read = await chatting(t, [async (s) => { await s.call('propose', PLAN); return '看看这个方案'; }, async (s) => { read.say('排着的'); await s.call('accept_proposal', { said: Number(/chat (\d+), human, not answered yet: 可以/.exec(s.brief)[1]) }); }, '照提案做了', '答排着的']);
+	const read = await chatting(t, [async (s) => { await s.call('propose', PLAN); return '看看这个方案'; }, async (s) => { read.say('排着的'); await s.call('accept_proposal', { said: Number(/chat (\d+), human, not answered yet: 可以/.exec(untimed(s.brief))[1]) }); }, '照提案做了', '答排着的']);
 	read.say('做个记事本'); await read.until(() => read.hub.pendingProposal() && read.engine.idle); read.say('可以，你看着办'); await read.calm(); assert.match(talks(read)[2].brief, CARRY, 'PMO 读出来的点头，接着就做，不排到后面去'); assert.deepEqual(replies(read), ['看看这个方案', '照提案做了', '答排着的']);
 });
 
@@ -125,9 +125,9 @@ test('PMO 在忙自己的事：马上放下，先回应人类；工程师正在�
 	let busy = true; const p = await project({ leaves: [leaf('a'), leaf('b', null, { deps: ['a'] })], pmo: async (s) => { if (s.kind === 'integrate' && busy) { busy = false; p.engine.say('进展如何？'); await s.wait(60_000); } s.step(); return s.kind === 'talk' ? '快好了' : '没有缺口'; } });
 	t.after(p.close); await p.until(() => p.notices('delivered').length === 1); const rows = p.trace.filter((row) => row.role === 'pmo').map((row) => `${row.kind} ${row.ended}`); assert.deepEqual(rows.slice(0, 3), ['integrate aborted', 'talk done', 'integrate done']);
 	assert.ok(replies(p).includes('快好了')); for (const row of p.trace.filter((one) => one.role !== 'pmo')) { assert.equal(row.ended, 'done'); assert.doesNotMatch([row.brief, ...row.notes].join('\n'), /进展如何/); }
-	const heard = await project({ leaves: [leaf('a')], pmo: async (s) => { if (s.kind === 'talk') { heard.engine.say('错误信息用中文', [], '', { now: true }); await look(s); await s.call('record_agreement', { kind: 'requirement', text: '错误信息一律用中文', why: '人类说的', said: Number(/chat (\d+), human: 错误信息/.exec(s.notes[0])[1]) }); } s.step(); return '好'; },
+	const heard = await project({ leaves: [leaf('a')], pmo: async (s) => { if (s.kind === 'talk') { heard.engine.say('错误信息用中文', [], '', { now: true }); await look(s); await s.call('record_agreement', { kind: 'requirement', text: '错误信息一律用中文', why: '人类说的', said: Number(/chat (\d+), human: 错误信息/.exec(untimed(s.notes[0]))[1]) }); } s.step(); return '好'; },
 		agent: async (s) => { while (s.notes.length === 0) { s.shell('node --version'); await new Promise((resolve) => setTimeout(resolve, 5)); } await coder(() => heard.hub)(s); } });
-	t.after(heard.close); await heard.until(() => heard.trace.some((row) => row.role === 'agent')); heard.engine.say('你好'); await heard.until(() => heard.notices('delivered').length === 1); const maker = heard.trace.find((row) => row.role === 'agent'); assert.equal(maker.ended, 'done'); assert.match(maker.notes[0], /agreement 1 \(requirement, set by the human\): 错误信息一律用中文/, 'PMO 写成共识，正在做的人马上收到');
+	t.after(heard.close); await heard.until(() => heard.trace.some((row) => row.role === 'agent')); heard.engine.say('你好'); await heard.until(() => heard.notices('delivered').length === 1); const maker = heard.trace.find((row) => row.role === 'agent'); assert.equal(maker.ended, 'done'); assert.match(untimed(maker.notes[0]), /agreement 1 \(requirement, set by the human\): 错误信息一律用中文/, 'PMO 写成共识，正在做的人马上收到');
 });
 
 test('程序催 PMO 把事做完，最多两次：做到一半人类说话了、模型服务断了，都不算；真的试过两次才找人类', async (t) => {

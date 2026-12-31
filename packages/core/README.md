@@ -109,6 +109,8 @@ contract(test, async ({ url, models }) => ({
 - `path(file)`：人类发来的文件在本机的哪里。
 - `standing()`：人类在界面上写的长期指令。
 
+`pages()` 和 `standing()` 的每一条都可以带 `time`：最后一次改是什么时候。查出来的每一条都写明时间（`yyyy-MM-dd HH:mm:ss.sss`），两条说法对不上时，成员靠它判断哪一条是后来的。不带的，只写得出是什么时候第一次收录的。
+
 有向量服务的话，用 `vectors: { model, embed }` 给进来，字面不一样、意思相近的也查得到。没有也行，见[记忆库](../memory/README.md)。
 
 ## 它往项目里写什么

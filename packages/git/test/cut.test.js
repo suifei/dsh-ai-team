@@ -13,7 +13,7 @@ const CHILD = fileURLToPath(new URL('cut-child.js', import.meta.url)), EVERY = N
 const START = repo(); put(START, HUMAN); const place = () => { const root = join(folder(), 'p'); cpSync(START, root, { recursive: true }); return root; };
 const run = (root, ...args) => new Promise((resolve) => { execFile(process.execPath, [CHILD, root, ...args.map(String)], { timeout: 60_000 }, (error, stdout, stderr) => resolve({ error, said: stdout.trim(), stderr })); });
 /** 重新开机：留下的锁都是关机以前的。 */
-function reboot(dir) { for (const entry of readdirSync(dir, { withFileTypes: true })) { const path = join(dir, entry.name); if (entry.isDirectory()) reboot(path); else if (entry.name.endsWith('.lock')) try { utimesSync(path, new Date(0), new Date(0)); } catch { /* 被杀的 git 自己开的进程，刚好收了尾 */ } } }
+function reboot(dir) { let rows = []; try { rows = readdirSync(dir, { withFileTypes: true }); } catch { /* 刚列出来的临时文件夹，也被它收走了 */ } for (const entry of rows) { const path = join(dir, entry.name); if (entry.isDirectory()) reboot(path); else if (entry.name.endsWith('.lock')) try { utimesSync(path, new Date(0), new Date(0)); } catch { /* 被杀的 git 自己开的进程，刚好收了尾 */ } } }
 
 test('每条 git 命令上都断一次电', async (t) => {
 	const whole = await run(place(), 0, 'none'), [, total, steps] = /一共 (\d+) 条，(\d+) 步/.exec(whole.said)?.map(Number) ?? []; assert.ok(total > 60 && steps > 40, `${whole.said} ${whole.stderr}`); const cuts = [];

@@ -5,13 +5,14 @@
 import { Hub } from '#hub';
 import { count, msg, render } from './messages.js';
 import { clip, describe, firstOf } from './score.js';
+import { clock } from './text.js';
 
 /** 一条共识要大家做什么，一句话。 */
 export const ruleOf = (row, language) => row.kind === Hub.CANCEL ? render(msg('cancelling', { id: row.replaces }), language) : row.text;
 /** 提到一条变化时怎么称呼它：取消的说被取消的是哪一条。 */
 const refOf = (row) => msg('agreement_ref', row.kind === Hub.CANCEL ? { id: row.replaces, gone: true } : { id: row.id, gone: false });
 /** 留言是谁说的。工程师写名字，其余写角色。 */
-const signed = (row) => ({ pmo: 'PMO', qa: 'QA', system: 'Program', handoff: 'Handoff' })[row.role] ?? row.member;
+const signed = (row) => ({ pmo: 'PMO', qa: 'QA', system: 'Program', handoff: 'Handoff' })[row.role] ?? row.member, saidBy = (row) => `${signed(row)}, ${clock(row.at)}`;
 /** 没关闭的任务。 */
 export const unclosed = (hub) => hub.list('issues').filter((row) => row.status !== 'closed');
 
@@ -88,8 +89,8 @@ Do not modify files. Keep it short and start with the conclusion.
 
 Language: write everything people will read (replies, questions, proposals, goals, tasks, agreements, notes) in the language the human uses in the conversation. Leave code, commands, ids and file names as they are.`;
 
-/** 人类在界面上写的常驻指令和偏好。 */
-export const standingText = (rows) => { const said = rows.filter((row) => row.category === 'instruction' || row.category === 'preference'); return said.length > 0 ? `# Standing instructions and preferences from the human\nThey count as much as agreements set by the human.\n${listing(said.map((row) => row.body))}` : ''; };
+/** 人类在界面上写的常驻指令和偏好。宿主说得出什么时候写的，就带上：和人类后来说的话对不上时，看得出哪一句在后。 */
+export const standingText = (rows) => { const said = rows.filter((row) => row.category === 'instruction' || row.category === 'preference'); return said.length > 0 ? `# Standing instructions and preferences from the human\nThey count as much as agreements set by the human.\n${listing(said.map((row) => `${Number.isFinite(new Date(row.time ?? NaN).getTime()) ? `(${clock(row.time)}) ` : ''}${row.body}`))}` : ''; };
 
 /** 全队共用的在前，角色自己的在后。宿主压缩对话时系统提示词原样留着，所以必须遵守的都放在这里。rules：团队守则和人类的常驻指令。 */
 export function systemPrompt(role, { rules, commands, extra }) {
@@ -110,12 +111,10 @@ function handoffText(talk, round, save) {
 	const row = talk.findLast((one) => one.role === 'handoff');
 	if (!row) return '';
 	const older = row.round < round;
-	return `## Handoff note from ${older ? 'an earlier' : 'the last'} session\nCarry on from here; there is no need to read everything again. Where the note does not match reality, reality counts.${older ? ' What it calls the next step may already be done.' : ''}\n${whole(save, `note-${row.id}`, row.body)}`;
+	return `## Handoff note from ${older ? 'an earlier' : 'the last'} session, ${clock(row.at)}\nCarry on from here; there is no need to read everything again. Where the note does not match reality, reality counts.${older ? ' What it calls the next step may already be done.' : ''}\n${whole(save, `note-${row.id}`, row.body)}`;
 }
 
 const ROOM = 20_000;
-const pad = (value) => String(value).padStart(2, '0');
-export const when = (at) => { const day = new Date(at); return `${pad(day.getMonth() + 1)}-${pad(day.getDate())} ${pad(day.getHours())}:${pad(day.getMinutes())}`; };
 /**
  * 人和成员写的话、交来审查的内容，看的人没有别的办法看到原文，所以给全。
  * 特别长的只放开头和结尾，全文用 save 存成文件，写明路径。宿主对过长的工具结果多半也是这样处理的。
@@ -133,43 +132,44 @@ const result = (score) => render(describe(score));
 
 /** 任务要求，一段一段的。at：小标题。 */
 const demands = (issue) => [{ at: 'What to do', text: issue.detail }, { at: 'Acceptance criteria', text: issue.accept }, { at: 'Acceptance commands (the program runs them)', text: listing(issue.checks, '') }, { at: 'Files that may be changed', text: listing(issue.scope, '') }].filter((row) => row.text);
-/** 任务要求。编号有两种：#5 是任务中心的，T3 是计划里的，依赖和共识的适用范围写的是后一种。 */
-export const requirement = (issue) => [`# Task #${issue.id} (${issue.leaf}): ${issue.title}`, ...demands(issue).map((row) => `## ${row.at}\n${row.text}`)].join('\n\n');
+/** 任务要求。写明是什么时候写的，状态变了不算：不然很早的要求看起来比后来的共识还新。编号有两种：#5 是任务中心的，T3 是计划里的，依赖和共识的适用范围写的是后一种。 */
+export const requirement = (issue) => [`# Task #${issue.id} (${issue.leaf}): ${issue.title}${issue.written_at ? `\nLast changed ${clock(issue.written_at)}.` : ''}`, ...demands(issue).map((row) => `## ${row.at}\n${row.text}`)].join('\n\n');
 
 /** 留言：当前这一轮的问题给全，更早的只留最近几条的开头和结尾。 */
 function talkText(rows, round, save, id) {
 	const now = rows.filter((row) => row.round >= round), before = rows.filter((row) => row.round < round), old = before.slice(-4), gone = before.length - old.length;
 	const note = gone > 0 || old.some((row) => row.body.length > 300) ? [`The comments of earlier rounds are shortened${gone > 0 ? `, and ${gone} of them left out` : ''}; read_memory with the id #${id} shows them in full`] : [];
-	return listing([...note, ...old.map((row) => `(earlier) ${signed(row)}: ${clip(row.body, 300)}`), ...now.map((row) => `${signed(row)}: ${whole(save, `note-${row.id}`, row.body)}`)]);
+	return listing([...note, ...old.map((row) => `(earlier) ${saidBy(row)}: ${clip(row.body, 300)}`), ...now.map((row) => `${saidBy(row)}: ${whole(save, `note-${row.id}`, row.body)}`)]);
 }
 
 /** 一次尝试写成一句话，给谁看就用谁的语言。 */
 const attemptLine = (row, room = Infinity) => msg('attempt_line', { approach: row.approach && clip(row.approach, room), before: describe(row.before), after: describe(row.after), verdict: msg(row.verdict), note: row.note ?? [] });
 export const attemptsOf = (rows) => rows.slice(-10).map((row) => msg('attempt', { n: row.n, model: row.model, line: attemptLine(row, 300) }));
-const attemptsText = (rows, id) => listing([...older(rows.length - 10, 'attempt', `#${id}`), ...render(attemptsOf(rows))]);
+const attemptsText = (rows, id) => { const last = rows.slice(-10); return listing([...older(rows.length - 10, 'attempt', `#${id}`), ...render(attemptsOf(last)).map((line, n) => `${clock(last[n].at)}, ${line}`)]); };
 
 // ---------------------------------------------------------------- 做事的人必须知道的背景
 export const PLAN = { pending: 'waiting for the human', confirmed: 'confirmed by the human', superseded: 'replaced by a newer proposal' };
 /** 目标出自哪份提案。方案的取舍、细节只写在提案里，不指出来，做任务的人不知道有它。 */
 export const planOf = (hub, goal) => hub.list('proposals', { state: 'confirmed' }).findLast((row) => row.goals.some((one) => one.id === goal.id));
+export const confirmedAt = (goal) => goal.at ? `, confirmed by the human ${clock(goal.at)}` : '';
 
 /** 谁定的，一句话。 */
 export const authorText = (row) => ({ human: 'set by the human', pmo: 'set by the PMO', agent: `proposed by ${row.by}` })[row.author];
-const labelOf = (row) => [row.kind, authorText(row), row.state === 'draft' ? 'not reviewed yet' : '', row.applies.length > 0 ? `only for ${row.applies.join(', ')}` : ''].filter(Boolean).join(', ');
+const labelOf = (row) => [row.kind, `${authorText(row)} ${clock(row.at)}`, row.state === 'draft' ? 'not reviewed yet' : '', row.applies.length > 0 ? `only for ${row.applies.join(', ')}` : ''].filter(Boolean).join(', ');
 export const agreedLine = (row) => `agreement ${row.id} (${labelOf(row)}): ${ruleOf(row)}`;
 /** 待审的那条要连原因一起给：判断它对不对，要看凭什么这样定。 */
 const draftLine = (hub, row) => { const old = row.replaces === null ? null : hub.agreements.get(row.replaces); return `${agreedLine(row)}${old ? row.kind === Hub.CANCEL ? `, which says: ${old.text}` : `\n  Replaces agreement ${old.id}: ${ruleOf(old)}` : ''}\n  Reason: ${row.why}`; };
 
 /** 工程师每次交付时写的话。做不下去的那种不算。 */
-const handedIn = (talk) => talk.filter((row) => row.role === 'agent' && !row.auto).map((row) => row.body);
-export const resultOf = (talk) => handedIn(talk).at(-1) ?? '';
+const handedIn = (talk) => talk.filter((row) => row.role === 'agent' && !row.auto);
+export const resultOf = (talk) => handedIn(talk).at(-1)?.body ?? '';
 /**
  * 依赖的任务交了什么。调研、设计的产物只是一份答复，不放在这里，后面的人根本不知道有它；代码已经在工作目录里，写交付时的说明就够。
  * 说明要每次的都给：返工以后写的只讲改了哪一处，单看最后一条不知道做的是什么。
  */
 function depsText(hub, issue, save) {
 	const rows = (hub.leaf(issue.leaf)?.deps ?? []).map((id) => hub.issueOf(id)).filter((row) => row?.result === 'done');
-	return rows.length > 0 ? `## What the tasks this one depends on delivered\nread_memory with the id of a task shows everything about it.\n${rows.map((row) => { const said = handedIn(hub.talk(row.id)); return row.kind === 'reply' ? `### Answer from #${row.id} ${quoted(row.title)}\n${whole(save, `answer-${row.id}`, said.at(-1))}` : `- #${row.id} ${quoted(row.title)}: ${clip(said.join('\n  Then: '), 1000)}`; }).join('\n')}` : '';
+	return rows.length > 0 ? `## What the tasks this one depends on delivered\nread_memory with the id of a task shows everything about it.\n${rows.map((row) => { const said = handedIn(hub.talk(row.id)), name = `#${row.id} ${quoted(row.title)}${said.length > 0 ? `, ${clock(said.at(-1).at)}` : ''}`; return row.kind === 'reply' ? `### Answer from ${name}\n${whole(save, `answer-${row.id}`, said.at(-1)?.body)}` : `- ${name}: ${clip(said.map((one) => one.body).join('\n  Then: '), 1000)}`; }).join('\n')}` : '';
 }
 
 /**
@@ -177,7 +177,7 @@ function depsText(hub, issue, save) {
  */
 function background(hub, issue, save, { only, agreed, drafts }) {
 	const [goal] = hub.list('goals', { id: hub.leaf(issue.leaf)?.goal ?? null }), rows = hub.agreements.active(issue), mine = hub.agreements.drafts(issue.id), plan = goal && planOf(hub, goal);
-	return [goal ? `## Goal ${goal.id}\n${whole(save, `goal-${issue.id}`, goal.text)}\n\nSeveral tasks reach this goal together. It is here so that you can look up what the task refers to. ${only}${plan ? ` The options and trade-offs are in proposal ${plan.id}, which the human has confirmed; use read_memory if you need the details.` : ''}` : '',
+	return [goal ? `## Goal ${goal.id}${confirmedAt(goal)}\n${whole(save, `goal-${issue.id}`, goal.text)}\n\nSeveral tasks reach this goal together. It is here so that you can look up what the task refers to. ${only}${plan ? ` The options and trade-offs are in proposal ${plan.id}, which the human has confirmed; use read_memory if you need the details.` : ''}` : '',
 		rows.length > 0 ? `## Agreements\n${agreed} Use read_memory for the reasons and the history.\n${whole(save, `agreed-${issue.id}`, listing(rows.map(agreedLine)))}` : '',
 		mine.length > 0 ? `${drafts}\n${listing(mine.map((row) => draftLine(hub, row)))}` : '', depsText(hub, issue, save)];
 }
@@ -201,7 +201,9 @@ export function changesText(hub, rows, role) {
 /** 以前谁做过。没有这几行，接手的人只看得到留言，看不到上一次已经读过什么、试过什么，只能从头再来。 */
 const ENDED = { running: 'still running', done: 'finished', steps: 'reached the limit of the model', aborted: 'interrupted', error: 'failed', down: 'the model service was down' };
 const DOING = { code: 'worked on', reply: 'wrote the answer for', review: 'reviewed', talk: 'talked with the human', blocked: 'dealt with stuck tasks', integrate: 'did the integration review', stalled: 'looked into a standstill' };
-export const runLine = (row) => `session ${row.id}: ${row.member} ${DOING[row.kind]}${row.issue ? ` #${row.issue}` : ''}, ${when(row.at)}, ${ENDED[row.outcome]}`;
+/** 会话什么时候结束的；还在跑就是什么时候开始的。 */
+export const ended = (row) => row.at + row.ms, runTitle = (row) => `session ${row.id}: ${row.member} ${DOING[row.kind]}${row.issue ? ` #${row.issue}` : ''}, ${ENDED[row.outcome]}`;
+export const runLine = (row) => `${runTitle(row)}${row.outcome === 'running' ? ' since' : ''} ${clock(ended(row))}`;
 function runsText(hub, id) {
 	const all = hub.list('runs', { issue: id, role: 'agent' }).filter((row) => row.outcome !== 'running'), rows = all.slice(-6);
 	return rows.length > 0 ? `## Earlier sessions on this task\nUse read_memory to see what they read and what they did, so that you do not have to start from scratch.\n${listing([...older(all.length - rows.length, 'session', `#${id}`), ...rows.map(runLine)])}` : '';
@@ -247,11 +249,11 @@ export function boardRows(hub) {
 	const paused = { human: 'paused by the human', goal: 'paused while the goals are being revised' }[hub.paused] ?? 'running', works = { true: 'working', false: `not working: ${clip(hub.get('commands_detail'), 300)}`, null: 'being tried' }[String(hub.get('commands_ok'))];
 	return { system: `The project is ${paused}. Project commands: ${hub.commands ? works : 'not registered'}`,
 		goals: hub.list('goals').map((goal) => ({ goal, state: `${goal.state === 'open' ? 'in progress' : 'done'}${goal.extra > 0 ? `, tasks added ${count(goal.extra, 'time')}` : ''}`,
-			tasks: leaves.filter((row) => row.goal === goal.id).map((leaf) => `${leaf.id} ${quoted(leaf.title)}: ${state(leaf, hub.issueOf(leaf.id))}${needs(leaf)}`) })) };
+			tasks: leaves.filter((row) => row.goal === goal.id).map((leaf) => { const issue = hub.issueOf(leaf.id), at = issue?.updated_at ?? leaf.at; return `${leaf.id} ${quoted(leaf.title)}: ${state(leaf, issue)}${needs(leaf)}${at ? `, last change ${clock(at)}` : ''}`; }) })) };
 }
 export function boardText(hub) {
 	const { system, goals } = boardRows(hub);
-	return [system, ...goals.map(({ goal, state, tasks }) => `\nGoal ${goal.id} (${state}): ${goal.text}\n${listing(tasks, 'No tasks yet')}`), goals.length === 0 ? 'There are no goals yet.' : ''].filter(Boolean).join('\n');
+	return [system, ...goals.map(({ goal, state, tasks }) => `\nGoal ${goal.id} (${state}${confirmedAt(goal)}): ${goal.text}\n${listing(tasks, 'No tasks yet')}`), goals.length === 0 ? 'There are no goals yet.' : ''].filter(Boolean).join('\n');
 }
 
 const times = (n) => n === 1 ? 'once' : `${n} times`;
@@ -260,15 +262,16 @@ const historyOf = (issue) => [issue.round > 0 ? `sent back by QA ${times(issue.r
 /** 一条任务的来龙去脉，一段一段的，按先后排。整条看、按关键词找都用这一份。quiet：原文在别处，查找时不重复算。 */
 export function taskParts(hub, leaf, issue) {
 	const part = `part of goal ${leaf.goal}${needs(leaf)}`;
-	if (!issue) return [...demands(leaf), { at: 'Status', text: `not published; ${part}` }];
+	const asked = (row, time) => demands(row).map((one) => ({ ...one, time }));
+	if (!issue) return [...asked(leaf, leaf.at), { at: 'Status', text: `not published; ${part}` }];
 	const runs = hub.list('runs', { issue: issue.id }), agreed = hub.list('agreements', { issue: issue.id, state: ['draft', 'active', 'replaced'] });
-	const story = [...hub.list('attempts', { issue: issue.id }).map((row) => ({ when: row.at, at: `Attempt ${row.n}, ${when(row.at)}${row.model ? `, ${row.model}` : ''}`, text: render(attemptLine(row)) })),
-		...hub.talk(issue.id).map((row) => ({ when: row.at, at: `${row.role === 'handoff' ? 'Handoff note' : issue.kind === 'reply' && row.role === 'agent' && !row.auto ? 'Answer' : 'Comment'}, ${when(row.at)}, ${row.role === 'handoff' ? row.member : signed(row)}${row.role === 'qa' && row.member ? ` (${row.member})` : ''}`, text: row.body }))];
-	return [...demands(issue),
-		{ at: 'Status', text: [issue.result === 'void' ? 'cancelled' : issue.result === 'done' ? 'done' : STATUS[issue.status], ...historyOf(issue), part, issue.owner ? `engineer: ${issue.owner}` : '', issue.best_score ? `best result: ${result(issue.best_score)}` : ''].filter(Boolean).join('; ') },
-		{ at: 'Declared exceptions', text: declaredText(issue) },
-		{ at: 'Agreements proposed in this task', text: agreed.length > 0 ? listing(agreed.map((row) => `agreement ${row.id} (${{ draft: 'not reviewed yet', active: 'in force' }[row.state] ?? 'no longer applies'}): ${ruleOf(row)}`)) : '', quiet: true },
-		...story.sort((a, b) => a.when - b.when).map(({ at, text }) => ({ at, text })),
+	const story = [...hub.list('attempts', { issue: issue.id }).map((row) => ({ time: row.at, at: `Attempt ${row.n}${row.model ? `, ${row.model}` : ''}`, text: render(attemptLine(row)) })),
+		...hub.talk(issue.id).map((row) => ({ time: row.at, at: `${row.role === 'handoff' ? 'Handoff note' : issue.kind === 'reply' && row.role === 'agent' && !row.auto ? 'Answer' : 'Comment'}, ${row.role === 'handoff' ? row.member : signed(row)}${row.role === 'qa' && row.member ? ` (${row.member})` : ''}`, text: row.body }))];
+	return [...asked(issue, issue.written_at),
+		{ at: 'Status', time: issue.updated_at, text: [issue.result === 'void' ? 'cancelled' : issue.result === 'done' ? 'done' : STATUS[issue.status], ...historyOf(issue), part, issue.owner ? `engineer: ${issue.owner}` : '', issue.best_score ? `best result: ${result(issue.best_score)}` : ''].filter(Boolean).join('; ') },
+		{ at: 'Declared exceptions', time: issue.declared.at(-1)?.at, text: declaredText(issue) },
+		{ at: 'Agreements proposed in this task', text: agreed.length > 0 ? listing(agreed.map((row) => `agreement ${row.id} (${{ draft: 'not reviewed yet', active: 'in force' }[row.state] ?? 'no longer applies'}, ${clock(row.at)}): ${ruleOf(row)}`)) : '', quiet: true },
+		...story.sort((a, b) => a.time - b.time),
 		{ at: 'Sessions on this task', text: runs.length > 0 ? listing(runs.map(runLine)) : '', quiet: true }].filter((row) => row.text);
 }
 const declaredText = (issue) => issue.declared.length > 0 ? listing(issue.declared.map((row) => `${row.what === 'path' ? `a file outside the scope, ${row.target}` : `tests to be deleted, ${row.target}`}: ${row.reason}`)) : '';
@@ -278,8 +281,8 @@ export function issueText(hub, id, save) {
 	const issue = hub.need(id), attempts = hub.list('attempts', { issue: id }), talk = hub.talk(id), said = comments(talk), note = talk.findLast((row) => row.role === 'handoff'), drafts = hub.agreements.drafts(id);
 	return [requirement(issue), `Status: ${[STATUS[issue.status], ...historyOf(issue)].join(', ')}. For the full history use read_memory with the id #${id}.`,
 		attempts.length > 0 ? `## What has been tried\n${attemptsText(attempts, id)}` : '', drafts.length > 0 ? `## Agreements the engineer proposed in this task, not in force yet\n${listing(drafts.map((row) => draftLine(hub, row)))}` : '',
-		`## Comments\n${listing([...older(said.length - 12, 'comment', `#${id}`), ...said.slice(-12).map((row) => `${signed(row)}: ${whole(save, `note-${row.id}`, row.body)}`)])}`,
-		note ? `## Latest handoff note\nThe engineer wrote it when a session reached its limit. If you split the task, put whatever is still useful into the new tasks; whoever does those will not see this note.\n${whole(save, `note-${note.id}`, note.body)}` : ''].filter(Boolean).join('\n\n');
+		`## Comments\n${listing([...older(said.length - 12, 'comment', `#${id}`), ...said.slice(-12).map((row) => `${saidBy(row)}: ${whole(save, `note-${row.id}`, row.body)}`)])}`,
+		note ? `## Latest handoff note, ${clock(note.at)}\nThe engineer wrote it when a session reached its limit. If you split the task, put whatever is still useful into the new tasks; whoever does those will not see this note.\n${whole(save, `note-${note.id}`, note.body)}` : ''].filter(Boolean).join('\n\n');
 }
 
 /** 集成审查时还有别的任务在做。不写明的话，PMO 会把没合并的内容当成缺口，再建一条重复的任务。 */
@@ -293,10 +296,13 @@ const WHO = { pmo: 'PMO', system: 'program' }, SPEAKER = { question: 'question f
 export const speaker = (row) => row.kind ? SPEAKER[row.kind] ?? 'notice from the program' : `chat ${row.id}, ${WHO[row.who] ?? row.who}`;
 /** 附件的一行说明：几张图片，哪几个文件。 */
 const attached = (files) => { const images = files.filter((file) => file.type === 'image').length, names = files.filter((file) => file.type === 'file').map((file) => file.name); return [images > 0 ? count(images, 'image') : '', names.length > 0 ? `${count(names.length, 'file')} (${names.join(', ')})` : ''].filter(Boolean).join(', '); };
-const chatLine = (row, save) => row.kind === 'proposal' ? `proposal ${row.id} (${PLAN[row.state]}): ${clip(row.text, 300)}` : `${speaker(row)}${row.fresh ? ', not answered yet' : ''}: ${whole(save, `chat-${row.kind ?? ''}${row.id}`, row.text)}${row.files ? `\n(attached: ${attached(row.files)})` : ''}`;
+const chatLine = (row, save) => row.kind === 'proposal' ? `proposal ${row.id}, ${clock(row.at)} (${PLAN[row.state]}): ${clip(row.text, 300)}` : `${speaker(row)}, ${clock(row.at)}${row.fresh ? ', not answered yet' : ''}: ${whole(save, `chat-${row.kind ?? ''}${row.id}`, row.text)}${row.files ? `\n(attached: ${attached(row.files)})` : ''}`;
+
+/** 人类连着说了几句，是一句一句处理的：后一句排在前一句的答复下面，写的时间却比那条答复早。不说明白，看的人会以为记录乱了。 */
+export const turns = (rows) => rows.some((row, n) => row.at < rows[n - 1]?.at) ? 'The human’s messages are answered one by one. One that was written while another was being answered stands where its turn came, so it can be older than the line above it.' : '';
 
 /** 人类点了头，接下来怎么做。开场时说，会话中途才点头的也说。 */
-const confirmedText = ({ id, text, goals }, save) => `The human has confirmed proposal #${id}:\n${whole(save, `proposal-${id}`, text)}\nThe goals, word for word:\n${listing(goals.map((goal) => `${goal.id}: ${goal.text}`))}\nCarry the proposal out. When you write the goals, set confirm to ${id} and give only their ids; the program fills in the text above. When you are done, tell the human the result in one or two sentences.`;
+const confirmedText = ({ id, text, goals, settled }, save) => `The human has confirmed proposal #${id}${settled ? `, ${clock(settled)}` : ''}:\n${whole(save, `proposal-${id}`, text)}\nThe goals, word for word:\n${listing(goals.map((goal) => `${goal.id}: ${goal.text}`))}\nCarry the proposal out. When you write the goals, set confirm to ${id} and give only their ids; the program fills in the text above. When you are done, tell the human the result in one or two sentences.`;
 const RECORD = 'If it adds, clarifies or corrects a requirement, record that with record_agreement before you answer; otherwise the people doing the work never hear of it.';
 
 /**
@@ -316,9 +322,9 @@ export function pmoBrief({ kind, hub, chat, files, issues, integration, confirme
 	const parts = [`# Where things stand\n${boardText(hub)}`], agreed = hub.agreements.active();
 	if (agreed.length > 0) parts.push(`# Agreements\nWhat the whole team is following. Use record_agreement to add, replace or cancel one.\n${whole(save, 'agreed', listing(agreed.map(agreedLine)))}`);
 	const before = chat.length > 0 ? hub.chat.conversation().length - chat.length : 0;
-	if (chat.length > 0) parts.push(`# The latest conversation\n${before > 0 ? `(${count(before, 'earlier line')} left out here; read_memory with the id “conversation” shows ${before === 1 ? 'it' : 'them'})\n` : ''}${chat.map((row) => chatLine(row, save)).join('\n')}${chat.some((row) => row.files) ? '\nThe images and files in the conversation are attached at the end of this message, in the same order. The others find the paths of the files with read_memory under “conversation”; put what they need into the task.' : ''}`);
+	if (chat.length > 0) parts.push(`# The latest conversation\n${before > 0 ? `(${count(before, 'earlier line')} left out here; read_memory with the id “conversation” shows ${before === 1 ? 'it' : 'them'})\n` : ''}${turns(chat) && `(${turns(chat)})\n`}${chat.map((row) => chatLine(row, save)).join('\n')}${chat.some((row) => row.files) ? '\nThe images and files in the conversation are attached at the end of this message, in the same order. The others find the paths of the files with read_memory under “conversation”; put what they need into the task.' : ''}`);
 	const pending = hub.pendingProposal();
-	if (pending) parts.push(`# Proposal #${pending.id} is waiting for the human\n${whole(save, `proposal-${pending.id}`, pending.text)}\n\nThe program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.`);
+	if (pending) parts.push(`# Proposal #${pending.id}, ${clock(pending.at)}, is waiting for the human\n${whole(save, `proposal-${pending.id}`, pending.text)}\n\nThe program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.`);
 	if (files.length > 0) parts.push(`# Files the human put into the main folder without committing them\n${listing(files)}\nWork out from the content what they are for and record it with mark_file. If you cannot tell, ask the human. Do not change them.`);
 	const flaky = hub.get('flaky') ?? [];
 	if (flaky.length > 0) parts.push(`# Commands that pass alone but fail when several run at the same time\n${listing(flaky)}\nThe tests get in each other's way. It is worth a task to fix that.`);

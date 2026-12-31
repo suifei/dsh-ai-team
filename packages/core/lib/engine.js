@@ -21,7 +21,7 @@ import { agreement, APPROVAL, RESUMING, STOPPING, waiting } from './questions.js
 import { Team } from './team.js';
 import { consult, review } from './roles.js';
 import { clip, short } from './score.js';
-import { tokens } from './text.js';
+import { clock, tokens } from './text.js';
 
 /** 提案刚弹出来，几秒钟之内的一句“好”，多半是在回答上一句话，人类还没看到提案。 */
 const GLANCE = 3_000;
@@ -92,7 +92,7 @@ export class Engine {
 			check: (copy, issue, options) => this.ci.check(copy, issue, options),
 			save: (name, text) => { const file = join(repo.dir, 'tmp', `${name}.md`); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); return file; },      // 开场消息放不下的文字存成文件。每次会话都会重写，下次启动时一起清掉
 			guard: (dir, options) => { const alone = leaveAlone(repo.root, dir, { offLimits }), inside = stay(repo.root, dir, options); return (name, args) => alone(name, args) ?? inside(name, args); },
-			session: (spec) => this.#session(spec),
+			now, session: (spec) => this.#session(spec),
 			ensureIgnored: () => this.#ensureIgnored(),
 			verifyCommands: () => this.verifyCommands(),
 			steady: (name) => this.#errors.delete(name),                       // 这一次没出错，之前出错的次数不再算连续
@@ -191,7 +191,7 @@ export class Engine {
 		const run = async () => {
 			if (spec.signal?.aborted) return { ended: 'aborted', text: '' };
 			let rules = this.#rules(), heard = this.#ruleNews.length;
-			const late = base ? await rulesSince(repo, this.kit.ruleFiles(), base) : [], brief = late.length > 0 ? `${spec.brief}\n\n## Project rules\n${projectRulesText(late)}` : spec.brief;
+			const late = base ? await rulesSince(repo, this.kit.ruleFiles(), base) : [], opened = clock(this.now()), text = late.length > 0 ? `${spec.brief}\n\n## Project rules\n${projectRulesText(late)}` : spec.brief, brief = `It is now ${opened}.\n\n${text}`;
 			const id = hub.runs.start({ issue: spec.issue, role: spec.role, member: spec.member, model: spec.model?.model, kind: spec.kind }), started = Date.now(), told = [];
 			let seen = since ?? hub.agreements.live, result;
 			const news = () => {
@@ -204,10 +204,10 @@ export class Engine {
 					if (rows.length > 0) parts.push(changesText(hub, rows, spec.role));
 				}
 				if (said) parts.push(said.text);
-				told.push(...parts);
+				if (parts.length > 0) told.push({ at: this.now(), text: parts.join('\n\n') });
 				return parts.length > 0 ? { text: parts.join('\n\n'), ...(said?.files.length > 0 ? { attachments: said.files } : {}) } : undefined;
 			};
-			const again = { name: 'read_task', description: 'Get your opening message again, word for word, together with everything the program has told you since the session started. Only for when the earlier conversation was replaced by a summary and you can no longer see it. As long as you can see it, this returns the same text, so there is no need to call it.', parameters: params({}), run: () => [brief, ...told].join('\n\n') };
+			const again = { name: 'read_task', description: 'Get your opening message again, word for word, together with everything the program has told you since the session started. Only for when the earlier conversation was replaced by a summary and you can no longer see it. As long as you can see it, this returns the same text, so there is no need to call it.', parameters: params({}), run: () => [`This was written ${opened}. It is now ${clock(this.now())}.`, text, ...told.map((row) => `What the program told you at ${clock(row.at)}:\n${row.text}`)].join('\n\n') };
 			const tools = [...spec.tools, again, ...memoryTools(this.kit, { role: spec.role, member: spec.member, issue: spec.issue, run: id })].map((tool) => ({ ...tool, run: (args) => this.#call(tool, args ?? {}, spec, news) }));
 			try { result = await this.runSession({ ...spec, patience: this.config.retry_minutes * 60_000, title: render(spec.title, hub.chat.language), brief, tools, news, begun: (ref) => hub.runs.ref(id, ref), loaded: (names) => this.#learn(names), system: systemPrompt(spec.role, { rules, commands: hub.commands, extra }) }); }
 			catch (error) { result = { ended: 'error', text: '', error: error?.message ?? String(error) }; }

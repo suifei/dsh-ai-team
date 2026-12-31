@@ -44,7 +44,7 @@ export interface Options extends Naming {
 export interface Conflict { file: string; kind: 'marked' | 'both' | 'deleted_there' | 'deleted_here' | 'moved' }
 
 /** 主分支上的一个提交 */
-export interface Commit { sha: string; /** 短编号 */ short: string; /** 说明的第一行 */ title: string }
+export interface Commit { sha: string; /** 短编号 */ short: string; /** 什么时候提交的，毫秒 */ time: number; /** 说明的第一行 */ title: string }
 
 /** 一份工作目录：在里面改文件，用这些方法提交、同步、比较、退回。由 Repo 打开 */
 export interface Copy {
@@ -143,4 +143,6 @@ export class Repo {
 	files(ref?: string): Promise<Map<string, string>>;
 	/** 这些文件的内容，顺序和问的一样，没有的是 null。不写 ref 就是主分支 */
 	read(files: readonly string[], ref?: string): Promise<(string | null)[]>;
+	/** 这些文件最后一次改动是什么时候，毫秒，顺序和问的一样。在分支上改的，合并进来的那一刻才算；删掉也算改动；从来没有过的是 null */
+	dates(files: readonly string[], ref?: string): Promise<(number | null)[]>;
 }

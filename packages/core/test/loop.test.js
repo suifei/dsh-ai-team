@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { render } from '../lib/messages.js';
 import { describe } from '../lib/score.js';
-import { approve, BASE, COMMANDS, git, leaf, M, project, put, read, repo } from './kit.js';
+import { approve, BASE, COMMANDS, git, leaf, M, project, put, read, repo, untimed } from './kit.js';
 
 /** 8 个函数各有一个错误，8 个用例各测一个。写 bad(n) 就能精确得到 n 个失败。 */
 const N = 8;
@@ -269,9 +269,9 @@ test('资料太长，超出模型的上下文窗口：到上限时写下交接�
 	t.after(p.close);
 	await p.until(() => p.st('a') === 'closed');
 	assert.equal(reads, 1); const [, second, third] = sessions(p), id = p.id('a');
-	assert.match(second.brief, /## Handoff note from the last session\n[\s\S]*规则：围栏里的不算点名/); assert.doesNotMatch(second.brief, /## Comments/, '笔记单独成段，不和留言混在一起');
+	assert.match(untimed(second.brief), /## Handoff note from the last session\n[\s\S]*规则：围栏里的不算点名/); assert.doesNotMatch(second.brief, /## Comments/, '笔记单独成段，不和留言混在一起');
 	assert.deepEqual(p.hub.list('attempts', { issue: id, epoch: 0 })[0].note.map((row) => row.say), ['session_limit', 'left_note', 'left_nothing']);
-	assert.match(third.brief, /## Handoff note from an earlier session\n[\s\S]*may already be done\.\n规则：围栏里的不算点名/, '返工时还在，并说明是之前写的');
+	assert.match(untimed(third.brief), /## Handoff note from an earlier session\n[\s\S]*may already be done\.\n规则：围栏里的不算点名/, '返工时还在，并说明是之前写的');
 	assert.deepEqual(p.hub.talk(id).filter((row) => row.role === 'handoff').map((row) => row.body), ['规则：围栏里的不算点名'], '任务的留言里看得到');
 	for (const row of p.trace.filter((one) => one.role === 'qa')) assert.doesNotMatch(row.brief, /围栏里的不算点名/, 'QA 独立审查，不看工程师的笔记');
 });
@@ -282,7 +282,7 @@ test('做不成转给 PMO 时，只带最近一份交接笔记，留言里不混
 		pmo: async (s) => { if (s.kind === 'blocked') seen = s.brief; return '好'; } });
 	t.after(p.close);
 	await p.until(() => seen !== '');
-	assert.match(seen, /## Latest handoff note\n[\s\S]*笔记3：已查明第 3 节/); assert.doesNotMatch(seen, /笔记[12]：/);
+	assert.match(untimed(seen), /## Latest handoff note\n[\s\S]*笔记3：已查明第 3 节/); assert.doesNotMatch(seen, /笔记[12]：/);
 	assert.match(seen, /## Comments\n[\s\S]*## Latest handoff note/); assert.equal(seen.split('笔记3：').length, 2);
 });
 

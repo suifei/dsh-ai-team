@@ -1,16 +1,16 @@
 /** 来源：有哪些记录、怎么按编号认出一份、索引怎么跟上它们。宿主的函数全部从这里调用。 */
+import { ages } from './find.js';
 import { hash, Rebuilt } from './store.js';
-import { cut, plain } from './text.js';
+import { entry } from './say.js';
+import { pieces, plain } from './text.js';
+import { stamp } from './time.js';
 import { wait } from './wait.js';
 
 /** 一份记录的所有写法。 */
 const ids = (record) => [record.id, ...(record.also ?? [])];
+/** 变没变，看这个。 */
+const markOf = (record) => hash(record.stamp, record.title, JSON.stringify(record.parts)).toString('hex');
 const placeOf = (source, record) => `${source.name}\n${record.id}`, kindOf = (place) => place.slice(0, place.indexOf('\n'));
-/** 太长的一段切开，不然一份文档里有十处，只看得到第一处。知道是原文第几行的，接着数行号；不知道的，写明是第几块。 */
-export function pieces(part) {
-	const rows = cut(part.text);
-	return rows.map(({ text, from }, n) => ({ ...part, text, at: [part.at, !part.line && rows.length > 1 ? `part ${n + 1} of ${rows.length}` : ''].filter(Boolean).join(', '), line: part.line ? part.line + from - 1 : null }));
-}
 /** 长短为 1，这样两个向量一乘就是像不像。 */
 export function unit(vector) { const row = Float32Array.from(vector), size = Math.hypot(...row); if (!(size > 0 && size < Infinity)) throw new Error('The embedding is empty or not a number'); return row.map((one) => one / size); }
 
@@ -50,23 +50,34 @@ export class Sources {
 		const rest = named?.source === source && named.rest, ways = [plain(key), ...(rest ? [rest, `${plain(source.name)} ${rest}`] : [])];
 		return records.find((one) => ids(one).includes(key)) ?? records.find((one) => ids(one).some((id) => ways.includes(plain(id))));
 	}
-	/** 这一类有哪些。 */
-	async #all(source, records) { return source.list ? source.list() : records.length === 1 ? records[0] : { id: source.name, title: source.name, parts: [{ text: records.map((one) => `- ${one.id}: ${one.title}`).join('\n') }] }; }
+	/** 一份记录，连同它在索引里的位置。 */
+	#row(source, record) { return { source, record, place: placeOf(source, record) }; }
+	/** 这几份各是什么时候的。来源没写，又还没收录过的，先收进来：头一回看到的，也要说得出是什么时候。 */
+	async ages(source, records) {
+		const rows = records.map((one) => this.#row(source, one)), known = ages(this.#store, rows), fresh = rows.filter((_, n) => known[n] === null); if (fresh.length === 0) return known;
+		await this.#take(fresh.map((row) => ({ ...row, mark: markOf(row.record) })), []); return ages(this.#store, rows);
+	}
+	/** 只说了哪一类，没说第几号：给这一类有哪些，只有一份就给那一份。来源自己会列的让它列，每一份的时间告诉它。made：临时拼的一页，不是一份记录。 */
+	async #all(source, records) {
+		if (!source.list && records.length === 1) return this.#row(source, records[0]);
+		const when = await this.ages(source, records), said = new Map(records.map((one, n) => [one.id, stamp(when[n])]));
+		return { ...this.#row(source, source.list ? await source.list((id) => said.get(id) ?? '') : { id: source.name, title: source.name, parts: [{ text: records.map((one, n) => `- ${entry(one, when[n])}`).join('\n') }] }), made: true };
+	}
 	/** 编号写得明明白白，只是没有这一号：给这一类有哪些。不是这种情况、这一类什么都没有，返回 null。 */
 	async kin(key) {
 		const named = this.#named(key); if (!/^\d+$/.test(named?.rest)) return null;
-		const records = await this.records(named.source); return records.length > 0 ? { source: named.source, record: await this.#all(named.source, records) } : null;
+		const records = await this.records(named.source); return records.length > 0 ? this.#all(named.source, records) : null;
 	}
 	/** 按编号找一份：{ source, record }。没有这一份返回 null；有一类读不了，说不准有没有，抛出原因。 */
 	async open(key) {
 		const named = this.#named(key), low = key.toLowerCase(), silent = []; let near = null;
 		for (const source of this.#sources) {
 			let records; try { records = await this.records(source); } catch (error) { if (this.#stop.signal.aborted) throw error; silent.push(error); this.#trouble(source.name, error); continue; }
-			const as = (record) => ({ source, record }), hit = this.#match(source, records, key, named); if (hit) return as(hit);
+			const as = (record) => this.#row(source, record), hit = this.#match(source, records, key, named); if (hit) return as(hit);
 			const tail = records.find((one) => ids(one).some((id) => id.toLowerCase().endsWith(`/${low}`))); if (tail) near ??= as(tail);
 			if (named?.source !== source) continue;
-			if (named.rest === '') return as(await this.#all(source, records));
-			for (const one of records) { const at = (one.parts ?? []).findIndex((part) => [named.rest, `${plain(source.name)} ${named.rest}`].includes(plain(part.id))); if (at >= 0) return as({ id: one.parts[at].id, title: `${one.parts[at].id} and what is around it`, parts: one.parts.slice(Math.max(0, at - 3), at + 4) }); }
+			if (named.rest === '') return this.#all(source, records);
+			for (const one of records) { const at = (one.parts ?? []).findIndex((part) => [named.rest, `${plain(source.name)} ${named.rest}`].includes(plain(part.id))); if (at >= 0) return { ...as({ id: one.parts[at].id, title: `${one.parts[at].id} and what is around it`, parts: one.parts.slice(Math.max(0, at - 3), at + 4) }), made: true }; }
 		}
 		if (!near && silent.length > 0) throw silent[0];
 		return near;
@@ -91,22 +102,24 @@ export class Sources {
 	 */
 	fresh() { return this.#next ??= this.#now.catch(() => {}).then(() => { this.#next = null; return this.#now = this.#look(); }); }
 	async #look() {
-		const live = new Map(), known = this.#store.known(), due = [], lost = [], silent = new Set(), add = (source, record) => live.set(placeOf(source, record), { source, record, order: live.size });
+		const live = new Map(), known = this.#store.known(), due = [], lost = [], silent = new Set(), add = (source, record) => { const row = this.#row(source, record); live.set(row.place, { ...row, order: live.size }); };
 		for (const source of this.#sources) {
 			try {
-				for (const record of await this.records(source)) { const place = placeOf(source, record), mark = hash(record.stamp, record.title, JSON.stringify(record.parts)).toString('hex'); add(source, record); if (known.get(place) !== mark) due.push({ place, mark, source, record }); }
+				for (const record of await this.records(source)) { const place = placeOf(source, record), mark = markOf(record), was = known.get(place); add(source, record); if (was !== mark) due.push({ place, mark, was, source, record }); }
 			} catch (error) {
 				if (this.#stop.signal.aborted) throw error; silent.add(source.name); lost.push(source.name); this.#trouble(source.name, error);
 				for (const row of this.#live.values()) if (row.source === source) add(source, row.record);
 			}
 		}
-		for (let at = 0; at < due.length; at += 8) this.#store.put((await Promise.all(due.slice(at, at + 8).map((row) => this.#copy(row, known.get(row.place), lost)))).filter(Boolean));
+		await this.#take(due, lost);
 		this.#store.put([...known.keys()].filter((place) => !live.has(place) && !silent.has(kindOf(place))).map((place) => ({ place })));
 		if (this.#embed && Date.now() >= this.#rest) void this.learn();
 		this.#live = live; return { live, lost };
 	}
-	/** 抄一份。要现去取的，没写 stamp 的每次都取；取不到，抄过就先用着，没抄过就先记下抬头，下次再试；写了 quiet 的不取，打开时才看得到。不用抄返回 null。 */
-	async #copy({ place, mark, source, record }, was, lost) {
+	/** 抄这几份，一次取 8 份。 */
+	async #take(due, lost) { for (let at = 0; at < due.length; at += 8) this.#store.put((await Promise.all(due.slice(at, at + 8).map((row) => this.#copy(row, lost)))).filter(Boolean)); }
+	/** 抄一份。was：上次抄的时候是什么样。要现去取的，没写 stamp 的每次都取；取不到，抄过就先用着，没抄过就先记下抬头，下次再试；写了 quiet 的不取，打开时才看得到。不用抄返回 null。 */
+	async #copy({ place, mark, was, source, record }, lost) {
 		let more = [], stamp = mark;
 		if (record.load && !record.quiet) {
 			try { more = await this.load({ source, record }); if (record.stamp === undefined) stamp = `${mark} ${hash(JSON.stringify(more)).toString('hex')}`; }
@@ -122,7 +135,7 @@ export class Sources {
 				for (let rows = this.#store.unknown(32); rows.length > 0; rows = this.#store.unknown(32)) {
 					const vectors = (await wait(() => this.#embed(rows.map((row) => row.text), { query: false, signal }), { signal })).map(unit);
 					size ??= vectors[0]?.length; if (vectors.length !== rows.length || vectors.some((one) => one.length !== size)) throw new Error(`Expected ${rows.length} embeddings of the same length`);
-					this.#store.learn(rows.map((row, at) => ({ n: row.n, vector: vectors[at] })));
+					this.#store.learn(rows.map((row, at) => ({ ...row, vector: vectors[at] })));
 				}
 			} catch (error) { if (!(error instanceof Rebuilt)) this.#down(error); }
 		})().finally(() => { this.#learning = null; });

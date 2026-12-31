@@ -19,6 +19,10 @@ if (!process.env.GIT_CONFIG_GLOBAL) { const at = mkdtempSync(join(tmpdir(), 'ai-
 
 export const put = (root, files) => { for (const [file, body] of Object.entries(files)) { const path = join(root, file); if (body === null) rmSync(path, { force: true }); else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); } } };
 export const read = (root, file) => existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null;
+/** 给模型看的内容里写的时间；masked：把它们都换成同一个记号，除了时间都一样的两份就相等。 */
+export const TIME = '\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d{3}', masked = (text) => text.replace(new RegExp(TIME, 'g'), '〔时间〕');
+/** 去掉时间：只看写了什么、先后对不对的地方用。每一行都带时间，在 time.test.js 里核对。 */
+export const untimed = (text) => [`, ${TIME}`, `(?<=[-|] )${TIME}, `, ` ?${TIME}`].reduce((rest, one) => rest.replace(new RegExp(one, 'g'), ''), text);
 export const git = (root, ...args) => execFileSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 /** 小型测试程序：逐个运行 tests/ 下的用例，打印通过和失败数。 */

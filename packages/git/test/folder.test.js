@@ -7,6 +7,8 @@ import { Repo } from '../index.js';
 import { BASE, git, put, read, repo, script, status } from './kit.js';
 
 const WINDOWS = process.platform === 'win32';
+/** 名字里有制表符、星号、引号的文件，Windows 上建不出来。 */
+const TAB = WINDOWS ? '带 空格 制表.md' : '带 空格\t制表.md', STAR = WINDOWS ? '[a]' : '[a]*', QUOTE = WINDOWS ? '带 空格 引号.txt' : '带 空格 "引号".txt';
 const lockOf = (root) => join(root, '.git', 'index.lock');
 async function open(files) { const root = repo(files), tree = new Repo(root, { main: 'main' }); await tree.cleanup(); return { root, tree, from: await tree.head() }; }
 /** 从某个提交往前走一步，返回新的提交。主分支先不动。 */
@@ -50,7 +52,7 @@ test('看有没有改动时不占锁，也不写索引：人类同时在用 git�
 });
 
 test('指纹：内容变了才变；删掉的、新建的、名字奇怪的都有；特别大的不整个读进来', async () => {
-	const { root, tree } = await open(); put(root, { 'a.txt': '改\n', '带 空格 "引号".txt': '1\n', 'README.md': null, '.workbench/x': '自己的' }); const one = await tree.dirty(); assert.deepEqual(Object.keys(one).sort(), ['README.md', 'a.txt', '带 空格 "引号".txt'].sort()); assert.equal(one['README.md'], 'deleted'); assert.match(one['a.txt'], /^[0-9a-f]{40}$/);
+	const { root, tree } = await open(); put(root, { 'a.txt': '改\n', [QUOTE]: '1\n', 'README.md': null, '.workbench/x': '自己的' }); const one = await tree.dirty(); assert.deepEqual(Object.keys(one).sort(), ['README.md', 'a.txt', QUOTE].sort()); assert.equal(one['README.md'], 'deleted'); assert.match(one['a.txt'], /^[0-9a-f]{40}$/);
 	utimesSync(join(root, 'a.txt'), new Date(0), new Date(0)); assert.deepEqual(await tree.dirty(), one, '只是时间变了，内容没变'); put(root, { 'a.txt': '再改\n' }); assert.notEqual((await tree.dirty())['a.txt'], one['a.txt']);
 	const big = openSync(join(root, 'big.bin'), 'w'); ftruncateSync(big, 3 * 2 ** 30); closeSync(big); const mark = (await tree.dirty())['big.bin']; assert.match(mark, /^3221225472 /); assert.equal((await tree.dirty())['big.bin'], mark); utimesSync(join(root, 'big.bin'), new Date(5000), new Date(5000)); assert.notEqual((await tree.dirty())['big.bin'], mark); rmSync(join(root, 'big.bin'));
 });
@@ -94,8 +96,17 @@ for (const seed of seeds) test(`随便改 ${seed}：人类动过的一个字不�
 	}
 });
 
+test('文件最后一次改动是什么时候：分支上改的，合并进来的那一刻才算；很多文件一次问完；名字奇怪的不会认错；用户自己的设置不影响', async () => {
+	const odd = [TAB, `${STAR}.md`, 'a.md'], lots = Array.from({ length: 450 }, (_, n) => `很长的目录名字/${n}/${'x'.repeat(60)}.md`), { root, tree, from } = await open({ ...BASE, ...Object.fromEntries([...odd, ...lots].map((name) => [name, `${name}\n`])) }), start = Date.parse(process.env.GIT_COMMITTER_DATE), day = (n) => Date.UTC(2026, 2, n, 1, 2, 3);
+	const on = async (n, work) => { const was = process.env.GIT_COMMITTER_DATE; process.env.GIT_COMMITTER_DATE = new Date(day(n)).toISOString(); try { return await work(); } finally { process.env.GIT_COMMITTER_DATE = was; } };
+	const side = await on(1, () => next(tree, from, { 'a.txt': '分支上改的\n', '新 文件.md': '1\n', [lots[449]]: '2\n' })), here = await on(2, () => next(tree, from, { [`${STAR}.md`]: '2\n', 'src/moved.js': BASE['src/core.js'] }, ['src/core.js'])), to = await on(5, () => tree.temp(here, async (copy) => { assert.deepEqual(await copy.merge(side, '合并'), []); return copy.head(); })); assert.equal(await tree.advance(from, to), true);
+	const want = { 'a.txt': day(5), '新 文件.md': day(5), [lots[449]]: day(5), [`${STAR}.md`]: day(2), 'a.md': start, 'src/core.js': day(2), 'src/moved.js': day(2), 'README.md': start, 没有: null, [TAB]: start, [lots[0]]: start }, names = Object.keys(want); assert.deepEqual(await tree.dates([...names, ...names]), [...Object.values(want), ...Object.values(want)]); assert.deepEqual(await tree.dates([]), []);
+	assert.equal((await tree.dates(lots)).filter((time) => time === start).length, 449); assert.deepEqual((await tree.dates([...names, ...lots])).slice(0, names.length), Object.values(want), '问得多，是把历史从头看一遍，答的要一样'); await assert.rejects(tree.dates(lots, '没有这个'), /bad revision|unknown revision/i); assert.deepEqual(await tree.dates(['a.txt', '新 文件.md', 'src/core.js'], here), [start, null, day(2)], '那个提交为止'); assert.deepEqual((await tree.log({ merges: true, most: 2 })).map(({ title, time }) => [title, time]), [['合并', day(5)], ['改动', day(2)]]);
+	for (const [name, value] of Object.entries({ 'log.diffMerges': 'combined', 'log.follow': 'true', 'log.date': 'relative', 'diff.renames': 'copies', 'diff.noprefix': 'true', 'color.ui': 'always', 'log.decorate': 'full' })) git(root, 'config', name, value); for (const name of names) assert.deepEqual(await tree.dates([name]), [want[name]], name); assert.deepEqual(await tree.dates(names), Object.values(want)); await assert.rejects(tree.dates(['a.txt'], '没有这个'), /bad revision|unknown revision/i);
+});
+
 test('读提交里的文件：很多、很大、二进制的、空的、名字奇怪的，内容一个字节不差', async () => {
-	const files = { 'empty.txt': '', '带 空格\t制表.md': '# 一\n没有换行结尾', '[a]*.txt': '方括号\r\n回车\r\n', 'big.txt': '很长的一行\n'.repeat(200_000), ...Object.fromEntries(Array.from({ length: 450 }, (_, n) => [`很长的目录名字/再来一层/${n}/${'x'.repeat(60)}.md`, `第 ${n} 个\n`])) }, { root, tree } = await open({ ...BASE, ...files });
+	const files = { 'empty.txt': '', [TAB]: '# 一\n没有换行结尾', [`${STAR}.txt`]: '方括号\r\n回车\r\n', 'big.txt': '很长的一行\n'.repeat(200_000), ...Object.fromEntries(Array.from({ length: 450 }, (_, n) => [`很长的目录名字/再来一层/${n}/${'x'.repeat(60)}.md`, `第 ${n} 个\n`])) }, { root, tree } = await open({ ...BASE, ...files });
 	put(root, { 'bin.dat': Buffer.from([0, 255, 10, 13, 0]) }); git(root, 'add', 'bin.dat'); git(root, 'update-index', '--add', '--cacheinfo', `160000,${await tree.head()},子模块`); git(root, 'commit', '-qm', '再加'); const now = await tree.files(); assert.equal(now.has('子模块'), false); assert.equal(now.size, Object.keys(files).length + 5);
 	const names = [...Object.keys(files), '子模块', '很长的目录名字', '没有']; assert.deepEqual(await tree.read(names), [...Object.values(files), null, null, null]); assert.deepEqual(await tree.read([]), []); assert.equal((await tree.read(['bin.dat']))[0].length, 5); await assert.rejects(tree.files('没有这个'), /not a tree|Not a valid object/i);
 	const more = await next(tree, await tree.head(), { 'empty.txt': '有了\n' }), then = await tree.files(more); assert.deepEqual([...then].filter(([file, id]) => now.get(file) !== id).map(([file]) => file), ['empty.txt']); assert.deepEqual(await tree.read(['empty.txt'], more), ['有了\n']);

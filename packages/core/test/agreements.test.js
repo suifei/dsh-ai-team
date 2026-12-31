@@ -1,10 +1,10 @@
 /** 共识：全队都要照做的事。谁能定、什么时候生效、正在做的人怎么知道、变了以后谁来拦，全部由程序保证。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approve, coder, leaf, project, refused } from './kit.js';
+import { approve, coder, leaf, project, refused, untimed } from './kit.js';
 
 const RULE = { kind: 'convention', text: '错误信息一律用中文', why: '用户都是中文用户' };
-const briefs = (p, role, issue) => p.trace.filter((row) => row.role === role && row.issue === issue).map((row) => row.brief);
+const briefs = (p, role, issue) => p.trace.filter((row) => row.role === role && row.issue === issue).map((row) => untimed(row.brief));
 const idle = async (s, until) => { while (!until()) { s.shell('node --version'); await new Promise((resolve) => setTimeout(resolve, 5)); } };
 /** 不启动调度，只有任务库，用来核对规则。 */
 const still = async (t, more = {}) => { const p = await project({ autostart: false, leaves: [leaf('a'), leaf('b')], ...more }); t.after(p.close); return p; };
@@ -13,12 +13,12 @@ test('人类中途补充一句：PMO 记下来，正在做的工程师下一步�
 	let note = '', answer = '';
 	const p = await project({ leaves: [leaf('a'), leaf('b', null, { deps: ['a'] })],
 		agent: async (s) => { if (s.issue === 1) { await idle(s, () => s.notes.length > 0); note = s.notes[0]; assert.match(await s.call('read_task'), /错误信息一律用中文/, '重看任务说明时，开场以后的通知也在'); } await coder(() => p.hub)(s); },
-		pmo: async (s) => { const said = /chat (\d+), human, not answered yet: 补充/.exec(s.brief); if (s.kind === 'talk' && said) answer = await s.call('record_agreement', { ...RULE, kind: 'requirement', said: Number(said[1]) }); return '好的'; } });
+		pmo: async (s) => { const said = /chat (\d+), human, not answered yet: 补充/.exec(untimed(s.brief)); if (s.kind === 'talk' && said) answer = await s.call('record_agreement', { ...RULE, kind: 'requirement', said: Number(said[1]) }); return '好的'; } });
 	t.after(p.close);
 	await p.until(() => p.trace.some((row) => row.role === 'agent')); p.engine.say('补充：错误信息一律用中文'); await p.until(() => p.notices('delivered').length === 1);
-	assert.match(note, /^Notice from the program: the agreements have changed\. From now on follow the new version:\n- agreement 1 \(requirement, set by the human\): 错误信息一律用中文/); assert.match(answer, /^Recorded as agreement 1, effective immediately\.[\s\S]*Being told now, and checking against it before they hand in: #1 “a”\./);
+	assert.match(untimed(note), /^Notice from the program: the agreements have changed\. From now on follow the new version:\n- agreement 1 \(requirement, set by the human\): 错误信息一律用中文/); assert.match(answer, /^Recorded as agreement 1, effective immediately\.[\s\S]*Being told now, and checking against it before they hand in: #1 “a”\./);
 	assert.doesNotMatch(briefs(p, 'agent', 1)[0], /错误信息一律用中文/, '开场时还没有');
-	for (const brief of [briefs(p, 'qa', 1)[0], briefs(p, 'agent', 2)[0], briefs(p, 'qa', 2)[0]]) assert.match(brief, /## Agreements\n[\s\S]*agreement 1 \(requirement, set by the human\): 错误信息一律用中文/);
+	for (const brief of [briefs(p, 'qa', 1)[0], briefs(p, 'agent', 2)[0], briefs(p, 'qa', 2)[0]]) assert.match(untimed(brief), /## Agreements\n[\s\S]*agreement 1 \(requirement, set by the human\): 错误信息一律用中文/);
 	assert.match(p.notices('agreed')[0].text, /已记为共识 1.*错误信息一律用中文/); assert.equal(p.notices('agreed').length, 1);
 });
 
@@ -53,9 +53,9 @@ test('工程师提的先只在自己的任务里有效：QA 一起审，打回�
 		qa: async (s) => { if (s.issue === 1 && !other) { other = s.brief; await s.call('verdict', { pass: false, problems: [{ where: 'agreement 1', now: '名字随意', expect: '说得清用途', verify: '看名字' }] }); } if (s.issue === 1) got.review = s.brief; await approve(s); } });
 	t.after(p.close); await p.until(() => p.notices('delivered').length === 1);
 	assert.match(got.first, /^Recorded as agreement 1\. For now it applies to this task only\./); assert.doesNotMatch(got.early, /a\.json/);
-	assert.match(other, /## Agreements the engineer proposes in this task, to be reviewed together with the result\n[\s\S]*agreement 1 \(design, proposed by A, not reviewed yet\): 数据存成 a\.json\n {2}Reason: 别的命令要读/); assert.match(got.again, /## Agreements you proposed in this task\n[\s\S]*agreement 1/);
+	assert.match(untimed(other), /## Agreements the engineer proposes in this task, to be reviewed together with the result\n[\s\S]*agreement 1 \(design, proposed by A, not reviewed yet\): 数据存成 a\.json\n {2}Reason: 别的命令要读/); assert.match(got.again, /## Agreements you proposed in this task\n[\s\S]*agreement 1/);
 	assert.match(got.review, /data\.json/); assert.doesNotMatch(got.review, /not reviewed yet\): 数据存成 a\.json/, '改掉的那条不再给 QA 审');
-	assert.match(got.note, /agreement 2 \(design, proposed by A\): 数据存成 data\.json/); assert.deepEqual(p.hub.list('agreements').map((row) => row.state), ['void', 'active']);
+	assert.match(untimed(got.note), /agreement 2 \(design, proposed by A\): 数据存成 data\.json/); assert.deepEqual(p.hub.list('agreements').map((row) => row.state), ['void', 'active']);
 	assert.match(p.notices('agreed')[0].text, /A在 #1 里提的，审查已通过：共识 2/);
 	const integrate = p.trace.find((row) => row.kind === 'integrate' && /# Agreements that have just come into force/.test(row.brief)); assert.ok(integrate, 'PMO 集成审查时要看一眼新生效的共识');
 });
@@ -86,9 +86,9 @@ test('查得到来龙去脉：旧的写明不作数、被谁取代；默认清�
 	const p = await project({ leaves: [leaf('a')], agent: async (s) => { for (const [name, args] of Object.entries({ list: {}, all: { id: '共识' }, old: { id: '共识 1' }, now: { id: '共识2' }, find: { find: '错误信息' } })) got[name] = await s.call('read_memory', args); await coder(() => p.hub)(s); }, autostart: false });
 	t.after(p.close); const { hub } = p; hub.agreements.record({ ...RULE, said: hub.chat.hear('错误信息用中文，别用英文', 'done') }); hub.agreements.record({ ...RULE, text: '错误信息中英文都要有', why: '有外国同事', replaces: 1, said: hub.chat.hear('有外国同事，中英文都要', 'done') });
 	p.engine.start(); await p.until(() => p.notices('delivered').length === 1);
-	assert.match(got.list, /agreement 2 \(convention, set by the human\): 错误信息中英文都要有/); assert.doesNotMatch(got.list, /错误信息一律用中文/); assert.match(got.all, /## No longer in force[^\n]*\nagreement 1$/); assert.doesNotMatch(got.all, /错误信息一律用中文/);
-	assert.match(got.old, /replaced by agreement 2\)[\s\S]*This one does not apply\. Do not follow it\. The current one is agreement 2 .*中英文都要有[\s\S]*错误信息一律用中文/); assert.match(got.now, /the human said: 有外国同事，中英文都要[\s\S]*agreement 1: 错误信息一律用中文/);
-	assert.match(got.find, /- agreement 1 \| replaced by agreement 2, Text: 错误信息一律用中文/); assert.match(got.find, /- agreement 2 \| Text: /);
+	assert.match(untimed(got.list), /agreement 2 \(convention, set by the human\): 错误信息中英文都要有/); assert.doesNotMatch(got.list, /错误信息一律用中文/); assert.match(got.all, /## No longer in force[^\n]*\nagreement 1$/); assert.doesNotMatch(got.all, /错误信息一律用中文/);
+	assert.match(got.old, /replaced by agreement 2\)[\s\S]*This one does not apply\. Do not follow it\. The current one is agreement 2 .*中英文都要有[\s\S]*错误信息一律用中文/); assert.match(untimed(got.now), /the human said: 有外国同事，中英文都要[\s\S]*agreement 1: 错误信息一律用中文/);
+	got.find = untimed(got.find); assert.match(got.find, /- agreement 1 \| replaced by agreement 2, Text: 错误信息一律用中文/); assert.match(got.find, /- agreement 2 \| Text: /);
 });
 
 test('断电重启：生效的、待审的都在，审到一半的重新投递后照样看得到', async (t) => {
@@ -108,5 +108,5 @@ test('PMO 看得到自己问过什么，才看得懂人类在回答哪一句', a
 	let brief = '';
 	const p = await project({ leaves: [leaf('a')], pmo: async (s) => { if (/选 A/.test(s.brief) && !brief) { brief = s.brief; return '好'; } if (s.kind === 'talk') await s.call('ask_human', { question: '导出用 A 逗号还是 B 制表符？' }); return '稍等'; } });
 	t.after(p.close); p.engine.say('做导出'); await p.until(() => p.notices('question').length === 1 && p.hub.chat.unheard().length === 0); p.engine.say('选 A'); await p.until(() => brief !== '');
-	assert.match(brief, /question from the PMO: 导出用 A 逗号还是 B 制表符？[\s\S]*chat \d+, human, not answered yet: 选 A/);
+	assert.match(untimed(brief), /question from the PMO: 导出用 A 逗号还是 B 制表符？[\s\S]*chat \d+, human, not answered yet: 选 A/);
 });

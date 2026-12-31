@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { Copy } from './copy.js';
 import { remove } from './files.js';
 import { Folder } from './folder.js';
-import { Git, split } from './git.js';
+import { BATCH, Git, MB, split } from './git.js';
 import { create, escaped, ignore, inspect, preview, real, settings, valid } from './start.js';
 
 /** 一次只做一件。 */
@@ -147,10 +147,10 @@ export class Repo {
 	touched(sha) { return this.#git.list(this.root, 'diff', '-z', '--no-renames', '--name-only', `${this.#main}...${sha}`); }
 	/** 两个提交差在哪。stat：只要每个文件改了几行。 */
 	diff(from, to, { stat = false } = {}) { return this.#git.out(this.root, 'diff', '--no-color', '--no-ext-diff', ...(stat ? ['--stat'] : []), from, to); }
-	/** 主分支上最近的提交，新的在前。from：只要它以后的。merges：只看主分支自己走的每一步，一次合并算一步。 */
+	/** 主分支上最近的提交，新的在前，time 是毫秒。from：只要它以后的。merges：只看主分支自己走的每一步，一次合并算一步。 */
 	async log({ from = null, most = 20, merges = false } = {}) {
-		const text = await this.#git.out(this.root, 'log', '--no-color', ...(merges ? ['--first-parent'] : []), '--format=%H%x09%h%x09%s', `-${most}`, from ? `${from}..${this.#main}` : this.#main, '--');
-		return text.split('\n').filter(Boolean).map((row) => { const [sha, short, ...title] = row.split('\t'); return { sha, short, title: title.join('\t') }; });
+		const text = await this.#git.out(this.root, 'log', '--no-color', ...(merges ? ['--first-parent'] : []), '--format=%H%x09%h%x09%ct%x09%s', `-${most}`, from ? `${from}..${this.#main}` : this.#main, '--');
+		return text.split('\n').filter(Boolean).map((row) => { const [sha, short, time, ...title] = row.split('\t'); return { sha, short, time: Number(time) * 1000, title: title.join('\t') }; });
 	}
 
 	/** 主分支从 from 前进到 to。@returns {Promise<boolean>} 主分支刚被别人动过就是 false */
@@ -185,6 +185,17 @@ export class Repo {
 		const { stdout } = await this.#git.run(this.root, ['cat-file', '--batch'], { raw: true, input: `${wanted.join('\n')}\n` });
 		for (let at = 0; at < stdout.length;) { const line = stdout.indexOf(10, at), [id, , size] = stdout.toString('utf8', at, line).split(' '), end = line + 1 + Number(size); texts.set(id, stdout.toString('utf8', line + 1, end)); at = end + 1; }
 		return files.map((file) => texts.get(ids.get(file)) ?? null);
+	}
+	/** 这些文件最后一次改动是什么时候，毫秒，顺序和问的一样。删掉也算改动，从来没有过的是 null。只看主分支自己走的每一步：分支上改的，合并进来的那一刻才算。 */
+	async dates(files, ref = this.#main) {
+		const when = new Map(), asked = [...new Set(files)], look = ['log', '--first-parent', '-m', '--no-renames', '--no-color', '--name-only', '-z', '--format=%x01%ct', ref]; let at = null, first = false;
+		// 问得多，就把历史从头到尾看一遍：每个提交都拿几千个文件名去比，要几十秒。历史大得读不下的，还是一批一批问
+		const whole = asked.length > BATCH ? await this.#git.run(this.root, [...look, '--'], { ok: false, room: 64 * MB }) : null, text = whole?.code === 0 ? whole.stdout : await this.#git.each(this.root, asked, ...look);
+		for (const one of split(text)) {
+			if (one.startsWith('\x01')) { at = Number(one.slice(1)) * 1000; first = true; continue; }
+			const file = first ? one.slice(1) : one; first = false; if (!when.has(file)) when.set(file, at);             // 新的在前，第一次出现就是最后一次改；每个提交的第一个文件名前面有一个换行
+		}
+		return files.map((file) => when.get(file) ?? null);
 	}
 }
 /** 每行是 “权限 类型 编号\t文件名”。子模块不是文件。 */

@@ -32,6 +32,11 @@ for (const [name, schema, more] of [['0.6.9 发布版', V069, ''], ['有共识�
 	new Hub(file).close(); assert.deepEqual(look(file, shape), first);
 });
 
+test('以前没有记的时间推得出来：目标是提案的时间，要求是发布的时间，PMO 改写过的是改写的时间；推不出来的空着，不编', (t) => {
+	const hub = opened(t, old(t, LATER, `update proposals set at=3; insert into proposals values(2,'没有答应','[{"id":"G1","text":"别的"}]','superseded',0,9); insert into goals values('G2','说不清来历','open',0); update issues set created_at=5, updated_at=50; update issues set epoch=1 where id=2; update comments set at=8 where who='PMO'; insert into comments(issue,who,member,body,round,at) values(3,'PMO',null,'说一句',0,9); update issues set epoch=2 where id=1`));
+	assert.deepEqual(hub.list('goals').map((row) => [row.id, row.at]), [['G1', 3], ['G2', null]]); assert.deepEqual(hub.list('issues').map((row) => [row.id, row.written_at]), [[1, 5], [2, 8], [3, 5]]); assert.deepEqual(hub.list('wbs').map((row) => [row.id, row.at]), [['T1', 5], ['T2', 8], ['T3', 5], ['T4', null]]); assert.deepEqual(hub.list('proposals').map((row) => row.settled), [null, null]); assert.ok(hub.commands); assert.equal(hub.since('commands'), null);
+});
+
 for (const [was, paused] of [['人类叫停', 'human'], ['目标调整', 'goal']]) test(`老项目停着（${was}）：升级以后还停着，也知道是谁停的`, (t) => {
 	const hub = opened(t, old(t, LATER, `insert into kv values('paused','"${was}"')`)); assert.equal(hub.paused, paused); assert.deepEqual(hub.claim('A'), []);
 	if (paused === 'human') hub.resume({ byHuman: true }); else hub.resume({ changes: [2, 3].map((issue) => ({ issue, action: 'keep' })) }); assert.equal(hub.paused, null);

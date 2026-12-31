@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Project } from '../index.js';
-import { actor, approve, BASE, COMMANDS, Down, git, leaf, M, put, repo, transcriptOf } from './kit.js';
+import { actor, approve, BASE, COMMANDS, Down, git, leaf, M, put, repo, transcriptOf, untimed } from './kit.js';
 
 /** 新目录，身份写在单独的 git 设置里，不碰用这台电脑的人的设置。 */
 function folder(t, files = BASE, identity = '[user]\nname = 张三\nemail = zhang@example.com\n') {
@@ -32,7 +32,7 @@ function desk(t, { root, home, pmo = async (s) => { s.step(); return '收到。'
 	d.until = async (check, what) => { for (let n = 0; n < 1500; n += 1) { if (check()) return; const bad = trace.find((row) => row.error); if (bad) throw bad.error; await new Promise((resolve) => setTimeout(resolve, 20)); } assert.fail(`等不到：${what}\n${JSON.stringify({ said: said.map((row) => row.text), logs: logs.slice(-5) }, null, 1)}`); };
 	d.heard = (text) => said.some((row) => row.text.includes(text));
 	/** PMO 最近一次看到的对话，它自己的“收到。”不算。哪几句还没答，在 queue.test.js 里核对。 */
-	d.chat = () => (/# The latest conversation\n([\s\S]*?)\n\n#/.exec(trace.findLast((row) => row.kind === 'talk')?.brief ?? '')?.[1] ?? '').replaceAll(', not answered yet:', ':').split('\n').filter((line) => line && !/, PMO: 收到。$/.test(line));
+	d.chat = () => (/# The latest conversation\n([\s\S]*?)\n\n#/.exec(untimed(trace.findLast((row) => row.kind === 'talk')?.brief ?? ''))?.[1] ?? '').replaceAll(', not answered yet:', ':').split('\n').filter((line) => line && !/, PMO: 收到。$|^\(The human’s messages are answered one by one\./.test(line));
 	/** 说的话都答完了。 */
 	d.answered = (what = 'PMO') => d.until(() => d.chat().length > 0 && d.project.view().queue.length === 0, what);
 	return d;
@@ -148,7 +148,7 @@ test('连着说几句，先后不乱；界面把目标又发一遍，不交给 P
 
 test('排着队的话，界面看得到、挑得出：先后、轮到没有、宿主自己的编号和附件；挑一句立即发送，撤回一句；回复写明答的是哪几句', { timeout: 30_000 }, async (t) => {
 	const { home } = folder(t), root = repo(), file = { type: 'file', name: '数据.csv', from: '宿主自己的' }; let go; const wait = new Promise((resolve) => { go = resolve; }), queue = () => d.project.view().queue.map(({ text, state }) => `${text} ${state}`);
-	const d = desk(t, { root, home, pmo: async (s) => { if (d.trace.length === 1) { await wait; await s.call('read_memory', {}); assert.match(s.notes[0], /chat 3, human: 三/); } s.step(); return `答${d.trace.length}`; } }); await d.project.open(); assert.equal(await d.project.sendNow(1), false); assert.equal(await d.project.withdraw(1), false);
+	const d = desk(t, { root, home, pmo: async (s) => { if (d.trace.length === 1) { await wait; await s.call('read_memory', {}); assert.match(untimed(s.notes[0]), /chat 3, human: 三/); } s.step(); return `答${d.trace.length}`; } }); await d.project.open(); assert.equal(await d.project.sendNow(1), false); assert.equal(await d.project.withdraw(1), false);
 	assert.equal(await d.project.say('一', { ref: '甲' }), 'heard'); await d.until(() => d.trace.length === 1, 'PMO'); assert.equal(await d.project.say('二', { files: [file] }), 'queued'); assert.equal(await d.project.say('三', { ref: '丙' }), 'queued'); await d.project.say('四'); assert.equal(await d.project.say('五', { ref: '戊', now: true }), 'heard');
 	assert.deepEqual(queue(), ['一 working', '五 now', '二 waiting', '三 waiting', '四 waiting']); const [, , second, third, fourth] = d.project.view().queue; assert.deepEqual({ ...second, at: 0 }, { id: 2, ref: null, text: '二', files: [file], at: 0, state: 'waiting' }); assert.ok(second.at > 0); assert.equal(third.ref, '丙');
 	assert.equal(await d.project.sendNow(third.id), true); assert.equal(await d.project.withdraw(fourth.id), true); assert.equal(await d.project.withdraw(fourth.id), false); assert.deepEqual(queue(), ['一 working', '三 now', '五 now', '二 waiting']); go(); await d.until(() => d.heard('答2'), '回复');

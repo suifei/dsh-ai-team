@@ -110,7 +110,7 @@ test('一批里有一项不对，整批都不算：前面写好的也退回去�
 	const c = center(), { hub } = c, id = confirmed(c, [{ id: 'G2', text: '第二个' }]), before = everything(hub);
 	assert.match(refused(() => hub.saveWbs({ goals: ['G2'], leaves: [LEAF('T2', { goal: 'G2' }), LEAF('T3', { goal: 'G2', accept: '' })], change: { T1: { title: '改了' } }, confirm: id })), /^“T3” has no acceptance criteria$/);
 	assert.equal(everything(hub), before);
-	hub.saveWbs({ goals: ['G2'], leaves: [LEAF('T2', { goal: 'G2' })], confirm: id }); assert.deepEqual(hub.list('goals', { id: 'G2' })[0], { id: 'G2', text: '第二个', extra: 0, state: 'open' });
+	hub.saveWbs({ goals: ['G2'], leaves: [LEAF('T2', { goal: 'G2' })], confirm: id }); assert.deepEqual(hub.list('goals', { id: 'G2' })[0], { id: 'G2', text: '第二个', extra: 0, state: 'open', at: 1_000_000_000 });
 	const mid = everything(revising(center()).hub), again = revising(center());
 	assert.ok(refused(() => again.hub.resume({ changes: [{ issue: 1, action: 'void', note: '不要了' }, { issue: 9, action: 'keep' }] }))); assert.equal(everything(again.hub), mid, '前面的已经终止，也要退回去');
 });

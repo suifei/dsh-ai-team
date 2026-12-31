@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { apply } from '../../index.js';
-import { BASE, git, put } from '../../packages/core/test/kit.js';
+import { BASE, git, put, untimed } from '../../packages/core/test/kit.js';
 import { call, desk, fakeHost } from './desk.js';
 
 test('从插件界面走完全程：建仓库、提案、确认、开发、审查、交付，重启后状态还在', { timeout: 60_000 }, async (t) => {
@@ -100,7 +100,7 @@ test('新建项目时写的目标，建好仓库后先交给 PMO；“创建仓�
 	};
 	t.after(async () => { await host.dispose(); for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]; Object.assign(process.env, saved); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 	await boot();
-	const questions = (from) => all.slice(from).filter((row) => row.brief).map((row) => /^chat \d+, human, not answered yet: (.*)$/m.exec(row.brief)[1]);
+	const questions = (from) => all.slice(from).filter((row) => row.brief).map((row) => /^chat \d+, human, not answered yet: (.*)$/m.exec(untimed(row.brief))[1]);
 	/** 建项目，等程序说出 ask，依次发言（中间可以重启）。交给 PMO 的话一句一句答，返回都有哪几句，按先后。n：应该有几句。 */
 	const start = async (name, words, n = 1, ask = '回复“创建仓库”', prepare = () => {}) => {
 		const root = join(home, name); mkdirSync(root); await prepare(root);
@@ -151,7 +151,7 @@ test('人类在对话里发的图片和文件原样交给 PMO：开工前发的�
 		await until(1, '回复“创建仓库”'); await say('按附件做', [file, image('b')]);
 		if (restart) { await until(2, '回复“创建仓库”'); await boot(); await until(3, '回复“创建仓库”'); }
 		await say('创建仓库'); await until(2, '收到。');          // 目标一句，附件这句
-		return { until, say, seen: () => { const { brief, attached } = all.findLast((row) => row.brief); return [/# The latest conversation\n([\s\S]*?)\n\n#/.exec(brief)[1].replace(', not answered yet:', ':').split('\n').filter((line) => /附|attached/.test(line)), attached]; } };
+		return { until, say, seen: () => { const { brief, attached } = all.findLast((row) => row.brief); return [/# The latest conversation\n([\s\S]*?)\n\n#/.exec(untimed(brief))[1].replace(', not answered yet:', ':').split('\n').filter((line) => /附|attached/.test(line)), attached]; } };
 	};
 	for (const restart of [false, true]) {
 		const { until, say, seen } = await open(restart ? '重启过的' : '普通的', restart); let [lines, attached] = seen();
@@ -185,6 +185,6 @@ test('界面上写的常驻指令和偏好：每个角色的会话都带着；�
 	const d = await desk(t, { pmo: planner([['a', []]]), qa: async (s) => { await s.call('verdict', { pass: true }); }, agent: (s) => maker(s) });
 	await d.send('memory.save', { id: 'lang', category: 'instruction', body: '回复一律用中文' }); await d.send('memory.save', { id: 'pace', category: 'preference', body: '先出能跑的版本' }); await d.send('memory.save', { id: 'wiki', category: 'reference', body: '旧接口说明在第 12 页' });
 	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('同意就回复“确认”'), '提案'); await d.send('stream.post', { body: '确认' }); const now = await d.until(d.said('全部目标已完成，可以验收'), '交付');
-	for (const role of ['pmo', 'agent', 'qa']) { const { system } = d.all.find((row) => row.role === role); assert.match(system, /^# Team rules[\s\S]*# Standing instructions and preferences from the human[\s\S]*- 回复一律用中文\n- 先出能跑的版本[\s\S]*# Your role/, role); assert.doesNotMatch(system, /旧接口说明/); }
+	for (const role of ['pmo', 'agent', 'qa']) { const { system } = d.all.find((row) => row.role === role); assert.match(system, /^# Team rules[\s\S]*# Standing instructions and preferences from the human[\s\S]*- \([\d:. -]{23}\) 回复一律用中文\n- \([\d:. -]{23}\) 先出能跑的版本[\s\S]*# Your role/, `${role}：带着，也写明是什么时候定的`); assert.doesNotMatch(system, /旧接口说明/); }
 	assert.equal(now.stream.filter((row) => /团队守则写好了/.test(row.body ?? '')).length, 1); assert.ok(existsSync(join(d.root, '.ai-team', 'TEAM.md')));
 });

@@ -18,6 +18,8 @@ const LEAF_FIELDS = Object.freeze(['title', 'detail', 'accept', 'checks', 'kind'
 /** 干活的人自己要记住的几样：最佳成果、它和起步时的成绩、用到哪一档模型、要不要从头来。 */
 const TRACKED = new Set(['best', 'best_score', 'base_score', 'tier', 'fresh']);
 const BUSY = "('claimed','changes_requested')";
+/** 要求真的变了没有。只调了先后、依赖的不算；照原样又写了一遍的也不算。 */
+const differs = (old, now) => ISSUE_FIELDS.some((key) => pack(key, old[key]) !== pack(key, now[key]));
 
 export class Hub {
 	static KINDS = Object.freeze([...KINDS]); static CANCEL = CANCEL; static LEAF_FIELDS = LEAF_FIELDS; static ISSUE_FIELDS = ISSUE_FIELDS; static MESSAGES = MESSAGES;
@@ -33,6 +35,7 @@ export class Hub {
 	tx(work) { return this.#store.tx(work); }
 	get(key) { return this.#store.get(key); }
 	set(key, value) { this.#store.tx(() => this.#store.set(key, value)); }
+	since(key) { return this.#store.since(key); }
 	list(kind, where) { const rows = this.#store.list(kind, where); return kind === 'agreements' ? rows.map(full) : rows; }
 	count(kind, where) { return this.#store.tally(kind, where); }
 	issue(id) { return this.#store.one('select * from issues where id=?', id); }
@@ -71,7 +74,7 @@ export class Hub {
 		const rows = goals.map((goal) => ({ id: textOf(goal.id), text: textOf(goal.text) }));
 		if (rows.some((goal) => !goal.id || !goal.text)) refuse('Every goal needs an id and a text');
 		return this.tx(() => {
-			this.#store.run("update proposals set state='superseded' where state='pending'");
+			this.#store.run("update proposals set state='superseded',settled=? where state='pending'", this.#store.now());
 			return Number(this.#store.run('insert into proposals(text,goals,at) values(?,?,?)', textOf(text), JSON.stringify(rows), this.#store.now()).lastInsertRowid);
 		});
 	}
@@ -81,7 +84,7 @@ export class Hub {
 		return this.tx(() => {
 			const row = this.#store.one('select * from proposals where id=?', id);
 			if (row?.state !== 'pending') refuse(row ? `Proposal #${id} is no longer waiting for an answer` : `There is no proposal #${id}`);
-			this.#store.run("update proposals set state='confirmed' where id=?", id);
+			this.#store.run("update proposals set state='confirmed',settled=? where id=?", this.#store.now(), id);
 			return row;
 		});
 	}
@@ -99,7 +102,7 @@ export class Hub {
 			const fresh = proof !== null && !proof.used;
 			for (const id of goals) {
 				const agreed = proof?.goals.find((row) => row.id === id) ?? refuse(`Goal ${id} is not what the human confirmed. Only the human decides on new or changed goals`);
-				this.#store.run("insert into goals(id,text) values(?,?) on conflict(id) do update set text=excluded.text, state='open', extra=0", agreed.id, agreed.text);
+				this.#store.run("insert into goals(id,text,at) values(?,?,?) on conflict(id) do update set text=excluded.text, state='open', extra=0, at=excluded.at", agreed.id, agreed.text, proof.settled ?? proof.at);
 			}
 			if (fresh) this.#store.run('update proposals set used=1 where id=?', confirm);
 			else for (const id of new Set(leaves.map((leaf) => leaf.goal))) this.#store.run('update goals set extra=extra+1 where id=?', textOf(id));
@@ -118,7 +121,7 @@ export class Hub {
 		if (this.leaf(leaf.id)) refuse(`There is already a task ${leaf.id}`);
 		this.#validLeaf(leaf);
 		const seq = this.#store.count('select coalesce(max(seq),0)+1 n from wbs'), keys = Object.keys(leaf);
-		this.#store.run(`insert into wbs(${keys.join(',')},seq) values(${keys.map(() => '?').join(',')},?)`, ...keys.map((key) => pack(key, leaf[key])), seq);
+		this.#store.run(`insert into wbs(${keys.join(',')},seq,at) values(${keys.map(() => '?').join(',')},?,?)`, ...keys.map((key) => pack(key, leaf[key])), seq, this.#store.now());
 	}
 	#validLeaf(leaf) {
 		const goal = this.#store.one('select * from goals where id=?', leaf.goal);
@@ -141,6 +144,7 @@ export class Hub {
 		if ('setup' in fields) next.setup = fields.setup === true;
 		this.#validLeaf(next);
 		for (const key of Object.keys(fields)) this.#store.run(`update wbs set ${key}=? where id=?`, pack(key, next[key]), id);
+		if (differs(leaf, next)) this.#store.run('update wbs set at=? where id=?', this.#store.now(), id);
 	}
 
 	/** 依赖存在、不成环、没有指向已终止的任务，命令跑不通时有能开始的 setup 任务。leaving：这次将要终止的任务。 */
@@ -181,8 +185,8 @@ export class Hub {
 				if (busy >= cap) break;
 				if (!this.#ready(leaf) || (leaf.kind === 'code' && !works && !leaf.setup)) continue;
 				const at = this.#store.now();
-				ids.push(Number(this.#store.run('insert into issues(leaf,title,detail,accept,checks,kind,scope,created_at,updated_at) values(?,?,?,?,?,?,?,?,?)',
-					leaf.id, leaf.title, leaf.detail, leaf.accept, JSON.stringify(leaf.checks), leaf.kind, JSON.stringify(leaf.scope), at, at).lastInsertRowid));
+				ids.push(Number(this.#store.run('insert into issues(leaf,title,detail,accept,checks,kind,scope,written_at,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)',
+					leaf.id, leaf.title, leaf.detail, leaf.accept, JSON.stringify(leaf.checks), leaf.kind, JSON.stringify(leaf.scope), leaf.at, at, at).lastInsertRowid));
 				this.#store.run("update wbs set state='published' where id=?", leaf.id);
 				busy += 1;
 			}
@@ -229,7 +233,7 @@ export class Hub {
 		const next = { ...fields };
 		for (const key of ['checks', 'scope']) if (key in next) next[key] = listOf(next[key], key);
 		if ('accept' in next && !textOf(next.accept)) refuse('accept must not be empty');
-		if (Object.keys(next).length > 0) this.#update(id, next);
+		const issue = this.issue(id); if (Object.keys(next).length > 0) this.#update(id, differs(issue, { ...issue, ...next }) ? { ...next, written_at: this.#store.now() } : next);
 	}
 	/** 要求变了，之前量出来的最佳成果和尝试次数都不再作数。待审、待合并的退回开发。 */
 	#restart(id) {
@@ -261,11 +265,12 @@ export class Hub {
 	}
 
 	// ---------------------------------------------------------------- 工程师
-	/** 报到，顺便续租。@returns 手上正在做的 */
+	/** 报到，顺便续租。刚报到过的不用再写一遍：过了租期的五分之一才写，不然问得越勤，写盘越多。@returns 手上正在做的 */
 	myWork(agent) {
 		this.tx(() => {
-			this.#store.run('insert into agents values(?,?) on conflict(name) do update set seen=excluded.seen', agent, this.#store.now());
-			this.#store.run(`update issues set lease=? where owner=? and status in ${BUSY}`, this.#store.now() + this.#lease, agent);
+			const now = this.#store.now(), short = this.#lease / 5;
+			this.#store.run('insert into agents values(?,?) on conflict(name) do update set seen=excluded.seen where abs(excluded.seen-seen)>=?', agent, now, short);
+			this.#store.run(`update issues set lease=? where owner=? and status in ${BUSY} and (lease<=? or lease>?)`, now + this.#lease, agent, now + this.#lease - short, now + this.#lease);
 		});
 		this.publish();
 		return this.#store.all(`select * from issues where owner=? and status in ${BUSY} order by status!='changes_requested', id`, agent);
@@ -328,7 +333,7 @@ export class Hub {
 			if (what !== 'path' && what !== 'tests') refuse('what must be path (a file outside the scope) or tests (tests to delete)');
 			if (what === 'path' && !textOf(target)) refuse('Say in target which file or folder');
 			if (!textOf(reason)) refuse('reason is missing');
-			this.#update(id, { declared: [...issue.declared, { what, target: textOf(target), reason: textOf(reason) }] });
+			this.#update(id, { declared: [...issue.declared, { what, target: textOf(target), reason: textOf(reason), at: this.#store.now() }] });
 		});
 	}
 	allowed(issue, file) { return issue.scope.length === 0 || inScope(file, issue.scope) || issue.declared.some((row) => row.what === 'path' && inScope(file, [row.target])); }

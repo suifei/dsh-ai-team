@@ -7,6 +7,7 @@ import childProcess from 'node:child_process';
 import fs, { writeSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 
+if (process.argv.length < 4) process.exit(0);                               // node --test 会把 test 文件夹里的每个文件都跑一遍，这个不是测试
 const [root, at, how, wait] = process.argv.slice(2), real = childProcess.execFile; let count = 0, steps = 0;
 const LIB = new URL('../lib/', import.meta.url).href, die = () => { process.kill(process.pid, 'SIGKILL'); }, ours = () => new Error().stack.includes(LIB), { readdirSync, rmSync, rmdirSync, promises: { rm } } = fs;
 const step = (name, path, half = () => {}) => { steps += 1; if (how !== 'file' || steps !== Number(at)) return; writeSync(1, `断在第 ${steps} 步：${name} ${path}\n`); half(); die(); };

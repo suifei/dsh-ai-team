@@ -14,14 +14,16 @@ export function after(t, work) {
 /** 用完就删的文件夹。 */
 export function folder(t) { const dir = realpathSync(mkdtempSync(join(tmpdir(), 'memory-'))); after(t, () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })); return dir; }
 
+/** 测试里的现在，和记录写下的时间。按本机时区算，在哪里跑，写出来都一样。 */
+export const NOW = new Date(2026, 11, 31, 20, 0, 1, 5).getTime(), NOW_IS = '2026-12-31 20:00:01.005', WROTE = new Date(2026, 11, 30, 9, 8, 7, 60).getTime(), WROTE_IS = '2026-12-30 09:08:07.060';
 /** 一个来源，记录放在数组里，随时可以改。 */
 export const notes = (rows, more = {}) => ({ name: 'note', alias: ['笔记'], records: () => rows, ...more });
-/** 一份记录：编号、内容。 */
-export const note = (id, text, more = {}) => ({ id: `note ${id}`, title: `Note ${id}`, parts: [{ at: 'Text', text }], ...more });
+/** 一份记录：编号、内容。time 写成 undefined 就是没有时间的。 */
+export const note = (id, text, more = {}) => ({ id: `note ${id}`, title: `Note ${id}`, time: WROTE, parts: [{ at: 'Text', text }], ...more });
 
 /** 打开一个记忆，测试完自动关。出过的问题记在 memory.troubles 里。 */
 export function open(t, sources, { file = null, ...more } = {}) {
-	const troubles = [], memory = new Memory(file, { sources: Array.isArray(sources) ? sources : [sources], trouble: (what, error) => troubles.push([what, error.message]), ...more });
+	const troubles = [], memory = new Memory(file, { sources: Array.isArray(sources) ? sources : [sources], now: () => NOW, trouble: (what, error) => troubles.push([what, error.message]), ...more });
 	after(t, () => memory.close()); return Object.assign(memory, { troubles });
 }
 /** 找到的编号，按先后。 */

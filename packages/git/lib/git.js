@@ -13,7 +13,7 @@ const BASE = flags({
 	'gc.auto': 0, 'maintenance.auto': false, 'core.fsmonitor': false,                   // 不在背后另起程序：目录用完就删，它们还留着
 	'core.longpaths': true,                                                             // Windows 上路径太长会建不出文件，放在项目里面的目录更容易碰到
 	// 用户自己设过这些的话，下面的命令会换一种结果，甚至做不成。这里一律按 git 默认的来
-	'merge.ff': true, 'merge.conflictStyle': 'merge', 'merge.verifySignatures': false, 'rerere.enabled': false, 'submodule.recurse': false, 'commit.cleanup': 'whitespace', 'core.safecrlf': false, 'log.showSignature': false, 'grep.column': false,
+	'merge.ff': true, 'merge.conflictStyle': 'merge', 'merge.verifySignatures': false, 'rerere.enabled': false, 'submodule.recurse': false, 'commit.cleanup': 'whitespace', 'core.safecrlf': false, 'log.showSignature': false, 'log.diffMerges': 'separate', 'grep.column': false,
 });
 /** 会把 git 带到别的仓库去的环境变量，不带进去：程序可能就是从 git 的钩子里启动的。清单来自 git rev-parse --local-env-vars，去掉了用户自己拿来写设置的那一组。 */
 const LEAKS = /^GIT_(ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|CONFIG|CONFIG_PARAMETERS|DIR|GRAFT_FILE|IMPLICIT_WORK_TREE|INDEX_FILE|NAMESPACE|NO_REPLACE_OBJECTS|OBJECT_DIRECTORY|PREFIX|REPLACE_REF_BASE|SHALLOW_FILE|WORK_TREE)$/;
@@ -26,6 +26,9 @@ const LONG = 600_000;
 
 /** 一条命令里的文件名一共最多这么长：Windows 上整条命令不能超过 32767 个字。 */
 const ROOM = 20_000;
+/** 一批最多问几个文件。 */
+export const BATCH = 200;
+export const MB = 1024 * 1024;
 
 const WINDOWS = process.platform === 'win32';
 
@@ -46,10 +49,10 @@ export class Git {
 	}
 
 	/** 看状态时不顺手刷新索引（GIT_OPTIONAL_LOCKS=0），否则会占住锁，和正在进行的合并、和人类自己的 git 互相顶掉。 */
-	#start(cwd, args, { input, raw = false, env: more } = {}) {
+	#start(cwd, args, { input, raw = false, room = 256 * MB, env: more } = {}) {
 		return new Promise((resolve) => {
 			const env = cleanEnv({ GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', ...this.#env, ...more });
-			const child = execFile('git', [...this.#flags, ...args], { cwd, env, maxBuffer: 256 * 1024 * 1024, windowsHide: true, encoding: raw ? 'buffer' : 'utf8' }, (error, stdout, stderr) => {
+			const child = execFile('git', [...this.#flags, ...args], { cwd, env, maxBuffer: room, windowsHide: true, encoding: raw ? 'buffer' : 'utf8' }, (error, stdout, stderr) => {
 				const missing = error?.code === 'ENOENT' && (existsSync(cwd) ? 'git is not installed' : `the folder ${cwd} does not exist`);
 				resolve({ code: error ? (typeof error.code === 'number' ? error.code : -1) : 0, stdout, stderr: missing || `${stderr}` || (error?.message ?? '') });
 			});
@@ -79,7 +82,7 @@ export class Git {
 	/** 对一批文件做同一件事。文件名照字面理解：不然名叫 [id].js 的文件会连带匹配到 i.js。 */
 	async each(cwd, files, ...args) {
 		let text = '', some = [], size = 0; const flush = async () => { if (some.length > 0) text += (await this.run(cwd, ['--literal-pathspecs', ...args, '--', ...some])).stdout; some = []; size = 0; };
-		for (const file of files) { if (some.length === 200 || size + file.length > ROOM) await flush(); some.push(file); size += file.length + 3; }
+		for (const file of files) { if (some.length === BATCH || size + file.length > ROOM) await flush(); some.push(file); size += file.length + 3; }
 		await flush(); return text;
 	}
 

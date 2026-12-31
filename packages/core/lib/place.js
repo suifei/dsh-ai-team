@@ -1,6 +1,7 @@
 /** 项目的仓库。git 的事都归 git 库（#git），这里只有团队自己的约定：东西放在哪、叫什么，要让人类和模型看到的怎么说。 */
 import { Repo } from '#git';
 import { msg } from './messages.js';
+import { clock } from './text.js';
 
 const OURS = { home: '.ai-team', label: 'issue' };
 /** 说得成人类那种语言的原因。git 库以后多出来的，用它自己的说法。 */
@@ -16,7 +17,7 @@ export const preview = (root) => Repo.preview(root, OURS);
 export const create = (root) => Repo.create(root, OURS);
 export const open = (root, main, options) => new Repo(root, { ...OURS, main, ...options });
 
-export const logText = (rows) => rows.map((row) => `${row.short} ${row.title}`).join('\n');
+export const logText = (rows) => rows.map((row) => `${row.short} ${clock(row.time)} ${row.title}`).join('\n');
 
 /**
  * 项目规则（各级目录里叫 names 的文件）从 from 到 to 改了哪些，现在是什么内容，删掉的 text 是 null。
@@ -44,13 +45,14 @@ export function sections(text) {
 const DOC = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 /** 主分支上的文档。只看主分支：没合并的内容还没有审查过。 */
 export class Docs {
-	#repo; #texts = new Map();                     // 内容编号 → 内容：编号没变，就不用再读
+	#repo; #head = null; #rows = [];
 	constructor(repo) { this.#repo = repo; }
-	/** @returns {Promise<{ file: string, title: string, text: string }[]>} */
+	/** time：最后一次改动合进主分支的时间，毫秒。主分支没有前进就用上次的；前进了，内容只重读变了的那几篇，时间全部重新看：改了又改回来的，内容和上次一样，时间不一样。@returns {Promise<{ file: string, id: string, title: string, text: string, time: number|null }[]>} */
 	async all() {
-		const files = [...await this.#repo.files()].filter(([file]) => DOC.test(file)), fresh = files.filter(([, id]) => !this.#texts.has(id)), texts = await this.#repo.read(fresh.map(([file]) => file));
-		this.#texts = new Map(files.map(([, id]) => [id, this.#texts.get(id) ?? texts[fresh.findIndex((row) => row[1] === id)] ?? '']));
-		return files.map(([file, id]) => { const text = this.#texts.get(id); return { file, title: /^#+[ \t]*(.*)$/m.exec(text)?.[1].trim() ?? '', text }; });
+		const head = await this.#repo.head(); if (head === this.#head) return this.#rows;
+		const known = new Map(this.#rows.map((row) => [`${row.id} ${row.file}`, row])), files = [...await this.#repo.files(head)].filter(([file]) => DOC.test(file)), fresh = files.filter(([file, id]) => !known.has(`${id} ${file}`)).map(([file]) => file);
+		const [texts, dates] = await Promise.all([this.#repo.read(fresh, head), this.#repo.dates(files.map(([file]) => file), head)]), now = new Map(fresh.map((file, n) => [file, { title: /^#+[ \t]*(.*)$/m.exec(texts[n] ?? '')?.[1].trim() ?? '', text: texts[n] ?? '' }]));
+		this.#rows = files.map(([file, id], n) => ({ file, id, ...(known.get(`${id} ${file}`) ?? now.get(file)), time: dates[n] })); this.#head = head; return this.#rows;
 	}
 	/** 包含任意一个词的每一行，不分大小写。 */
 	async find(words) {

@@ -43,7 +43,7 @@ test('命令行里从一个普通文件夹走到交付：建仓库、提案、�
 });
 
 test('PMO 还在忙的时候接着打字：说的话排队，一句一句答，回复上面引着原话；! 开头的马上送过去，单独一个 ! 送排在最前面的', { timeout: 60_000 }, async (t) => {
-	let go; const held = new Promise((resolve) => { go = resolve; }), said = (text) => [...text.matchAll(/^chat \d+, human(?:, not answered yet)?: (.*)$/gm)].map(([, line]) => line), home = mkdtempSync(join(tmpdir(), 'ai-team-terminal-')), root = repo(), running = new Set();
+	let go; const held = new Promise((resolve) => { go = resolve; }), said = (text) => [...text.matchAll(/^chat \d+, human, [\d:. -]+(?:, not answered yet)?: (.*)$/gm)].map(([, line]) => line), home = mkdtempSync(join(tmpdir(), 'ai-team-terminal-')), root = repo(), running = new Set();
 	const server = await modelServer({ team: ({ messages }, n) => { const [brief, ...more] = messages.filter((row) => row.role === 'user').map(textOf); return n === 1 ? { hold: held, calls: [{ name: 'read_memory' }] } : { text: `答：${[said(brief).at(-1), ...more.flatMap(said)].join('、')}` }; } });
 	t.after(async () => { for (const child of running) child.kill('SIGKILL'); await server.close(); rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 	const one = terminal({ home, root, server, running })(); one.type('一'); for (let n = 0; n < 500 && server.asked.team.length === 0; n += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });

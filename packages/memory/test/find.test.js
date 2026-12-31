@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { split } from '../lib/find.js';
 import { cut } from '../lib/text.js';
-import { found, note, notes, open, random } from './kit.js';
+import { found, note, notes, NOW, open, random, WROTE } from './kit.js';
 
 /** [原文, 找得到它的词, 找不到它的词]。每个词单独找。 */
 const WAYS = [
@@ -61,8 +61,8 @@ test('连着写的长词，原文中间多了几个字也找得到，但是排�
 
 test('一样的内容只列一次，算在排在前面的来源里，写明还在哪几份里；抬头里的时间和编号不一样，也算一样', async (t) => {
 	const text = '税率按 2026 年的新表', log = (n) => ({ id: `log ${n}`, title: `第 ${n} 次`, parts: [{ at: `12-3${n} 10:0${n} said`, text }] }), memory = open(t, [{ name: 'log', records: () => [log(1), log(2)] }, notes([note(1, text), note(2, `${text}，另外还有`)])]);
-	const { rows, places, records } = await memory.search('税率'); assert.deepEqual(rows.map((row) => [row.id, row.parts[0].also]).sort(), [['log 1', ['log 2']], ['note 1', []], ['note 2', []]], '抬头里的字不同（said、Text）就是两段'); assert.equal(places, 3); assert.equal(records, 3);
-	assert.match(await memory.read({ find: '税率' }), /- log 1 \| 12-31 10:01 said: 税率按 2026 年的新表 \(the same is in log 2\)/);
+	const { rows, places, records } = await memory.search('税率'); assert.deepEqual(rows.map((row) => [row.id, row.parts[0].also.map((one) => one.id)]).sort(), [['log 1', ['log 2']], ['note 1', []], ['note 2', []]], '抬头里的字不同（said、Text）就是两段'); assert.equal(places, 3); assert.equal(records, 3);
+	assert.match(await memory.read({ find: '税率' }), /- log 1 \| known since [\d:. -]+, 12-31 10:01 said: 税率按 2026 年的新表 \(the same is in log 2\)/);
 });
 
 test('来源可以调轻重：量很大的流水账不会把正经的记录挤到后面', async (t) => {
@@ -72,7 +72,7 @@ test('来源可以调轻重：量很大的流水账不会把正经的记录挤�
 
 test('词里点了名的记录单独列在最前面，剩下的词拿去找；不要的几份不出现，点了名也不出现', async (t) => {
 	const memory = open(t, notes([note(1, '日期用横线'), note(2, '金额用整数'), note(3, '日期和金额都要检查'), note(12, '日期')])), { named, rows } = await memory.search('笔记 2 日期');
-	assert.deepEqual(named, [{ id: 'note 2', title: 'Note 2', flag: null, lead: { at: 'Text', text: '金额用整数' } }]); assert.deepEqual(rows.map((row) => row.id).sort(), ['note 1', 'note 12', 'note 3'], '“2”已经用来点名，不再当成要找的词');
+	assert.deepEqual(named, [{ id: 'note 2', title: 'Note 2', flag: null, time: WROTE, dated: true, lead: { at: 'Text', text: '金额用整数' } }]); assert.deepEqual(rows.map((row) => row.id).sort(), ['note 1', 'note 12', 'note 3'], '“2”已经用来点名，不再当成要找的词');
 	const less = await memory.search('笔记 2 日期', { skip: ['note 2', 'note 3'] }); assert.deepEqual(less.named, []); assert.deepEqual(less.rows.map((row) => row.id).sort(), ['note 1', 'note 12']);
 	assert.deepEqual((await memory.search('2 日期')).named, [], '光一个数字不算点名'); assert.deepEqual((await memory.search('日期', { most: 1 })).rows.length, 1);
 	for (const word of ['note 2', 'note2', '笔记2', '笔记 #2', 'NOTE 2', '“笔记 2”']) assert.deepEqual((await memory.search(`${word} 日期`)).named.map((row) => row.id), ['note 2'], word);
@@ -100,14 +100,14 @@ test('排先后的细处：同样多的按来源里的先后，不看谁先进�
 });
 
 test('一样的内容先进索引的不一定算主：算在来源靠前的那一份里；自己有编号的段落，写的是它自己的编号', async (t) => {
-	const rows = [note(2, '同一句话')], memory = open(t, notes(rows)); await memory.sync(); rows.unshift(note(1, '同一句话')); assert.deepEqual((await memory.search('同一句话')).rows.map((row) => [row.id, row.parts.map((part) => part.also)]), [['note 1', [['note 2']]]]);
-	const chat = { id: 'chat', title: 'Chat', parts: [3, 7, 9].map((n) => ({ id: `chat ${n}`, at: 'human', text: '继续做' })) }, [row] = (await open(t, { name: 'chat', records: () => [chat] }).search('继续做')).rows; assert.equal(row.id, 'chat'); assert.deepEqual(row.parts, [{ id: 'chat 3', at: 'human', line: null, text: '继续做', also: ['chat 7', 'chat 9'] }]);
+	const rows = [note(2, '同一句话')], memory = open(t, notes(rows)); await memory.sync(); rows.unshift(note(1, '同一句话')); assert.deepEqual((await memory.search('同一句话')).rows.map((row) => [row.id, row.parts.map((part) => part.also.map((one) => one.id))]), [['note 1', [['note 2']]]]);
+	const chat = { id: 'chat', title: 'Chat', parts: [3, 7, 9].map((n) => ({ id: `chat ${n}`, at: 'human', text: '继续做' })) }, [row] = (await open(t, { name: 'chat', records: () => [chat] }).search('继续做')).rows; assert.equal(row.id, 'chat'); assert.deepEqual(row.parts, [{ id: 'chat 3', at: 'human', line: null, text: '继续做', time: NOW, dated: false, also: ['chat 7', 'chat 9'].map((id) => ({ id, time: NOW, dated: false })) }]);
 });
 
 test('说得出是哪一行的说哪一行，说不出的不乱说；抬头取第一段有内容的，不找的那几段不算；没有的都给空，不给 undefined', async (t) => {
 	const text = '甲金额\n乙日期\n丙税率\n\n', at = async (part, find) => { const [row] = (await open(t, notes([{ id: 'note 1', title: 'N', parts: [part] }])).search(find)).rows; return [row.parts[0].at, row.parts[0].line]; };
 	assert.deepEqual(await at({ at: 'T', line: 5, text }, '甲金额'), ['T, line 5', 5]); assert.deepEqual(await at({ at: 'T', line: 5, text }, '丙税率'), ['T, line 7', 7]); assert.deepEqual(await at({ at: 'T', text }, '丙税率'), ['T', null]); assert.deepEqual(await at({ line: 5, text }, '丙税率'), ['line 7', 7]);
 	const embed = async (texts) => texts.map((one) => [Number(/税率|百分比/.test(one)), 0.1]), memory = open(t, notes([{ id: 'note 1', title: 'N', parts: [{ at: 'T', line: 5, text }] }]), { vectors: { embed } }); await memory.sync(); const { at: place, line } = (await memory.search('百分比')).close[0].parts[0]; assert.deepEqual([place, line], ['T, lines 5–7', 5], '意思相近的说不出是哪一行，给整段的范围，结尾的空行不算');
-	const parts = [{ at: '空的', text: '' }, { at: '不找的', text: '抄来的', quiet: true }, { text: '正事' }, { at: '后面', text: '税率' }], [row] = (await open(t, notes([{ id: 'note 1', title: 'N', parts }])).search('税率')).rows; assert.deepEqual(row, { id: 'note 1', title: 'N', flag: null, lead: { at: '', text: '正事' }, parts: [{ id: 'note 1', at: '后面', line: null, text: '税率', also: [] }] });
+	const parts = [{ at: '空的', text: '' }, { at: '不找的', text: '抄来的', quiet: true }, { text: '正事' }, { at: '后面', text: '税率' }], [row] = (await open(t, notes([{ id: 'note 1', title: 'N', parts }])).search('税率')).rows; assert.deepEqual(row, { id: 'note 1', title: 'N', flag: null, time: NOW, dated: false, lead: { at: '', text: '正事' }, parts: [{ id: 'note 1', at: '后面', line: null, text: '税率', time: NOW, dated: false, also: [] }] });
 	assert.deepEqual(split(' “金额”  "a b" 《规则》 金额 ” '), ['金额', 'a', 'b', '规则', '”']);
 });

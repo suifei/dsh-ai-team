@@ -8,7 +8,7 @@
  * 文件由程序创建，人类可以改。没改过的跟着程序升级，改过的一律不动。
  */
 import { createHash } from 'node:crypto';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { msg } from './messages.js';
 
@@ -67,7 +67,7 @@ The one higher up in this list wins:
 6. Other documents in the repository
 7. The conversation and session records
 
-- On the same level, the more specific one wins: an agreement for T3 only beats one for the whole project, and an AGENTS.md in a subdirectory beats the one at the top. If that does not settle it, the later one wins.
+- On the same level, the more specific one wins: an agreement for T3 only beats one for the whole project, and an AGENTS.md in a subdirectory beats the one at the top. If that does not settle it, the later one wins. Every record says when it was last changed, as yyyy-MM-dd HH:mm:ss.sss.
 - If you can tell which one wins, follow it and carry on. Name the two rules in your note, and the PMO will clear them up.
 - If you cannot tell, for example because one file contradicts itself, do not guess. First check whether an agreement has already settled it. If not, an engineer uses give_up and a QA uses conflict in verdict, naming both rules and what each of them says, and the PMO decides.
 
@@ -116,6 +116,8 @@ export class Team {
 		else if (!ours && seen !== undefined) hub.chat.notice('team', msg('rules_updated', { file: this.file }));
 	}
 
+	/** 最后一次改是什么时候，毫秒。看不到就是 null。 */
+	get time() { try { return statSync(this.file).mtimeMs; } catch { return null; } }
 	/** 现在的全文。每一步都来看一次，人类什么时候改都算数；清空就是什么都不加。 */
 	get text() {
 		const now = this.#load();

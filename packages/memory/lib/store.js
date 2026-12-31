@@ -7,11 +7,12 @@ import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { joined, words } from './text.js';
+import { moment } from './time.js';
 
-const VERSION = 1, SCHEMA = `
+const VERSION = 2, SCHEMA = `
 create table records(n integer primary key, place text not null unique, stamp text not null) strict;
-create table texts(n integer primary key, hash blob not null unique, text text not null) strict;
-create table pieces(n integer primary key, record integer not null, at text not null, line integer, id text, text integer not null, exact integer not null, rule integer not null) strict;
+create table texts(n integer primary key, hash blob not null unique, text text not null, stored integer not null) strict;
+create table pieces(n integer primary key, record integer not null, at text not null, line integer, id text, time integer, text integer not null, exact integer not null, rule integer not null) strict;
 create index pieces_record on pieces(record); create index pieces_text on pieces(text);
 create table vectors(text integer primary key, vector blob not null) strict;
 create table meta(k text primary key, v text not null) strict;
@@ -29,11 +30,11 @@ function mine(file) {
 export const hash = (...parts) => createHash('sha256').update(parts.join('\0')).digest();
 
 export class Store {
-	#file; #model; #db; #cache = new Map(); #trouble; #renewed = 0;
+	#file; #model; #db; #cache = new Map(); #trouble; #now; #renewed = 0;
 
 	/** model：向量是哪个模型算的，不用向量就不给。 */
-	constructor(file, { model = null, trouble }) {
-		this.#file = file ?? MEMORY; this.#model = model; this.#trouble = trouble; this.#open();
+	constructor(file, { model = null, trouble, now }) {
+		this.#file = file ?? MEMORY; this.#model = model; this.#trouble = trouble; this.#now = now; this.#open();
 	}
 	#open() { for (;;) try { if (this.#start()) return; this.#renew(); } catch (error) { if (!this.#mend(error)) { this.close(); throw error; } } }
 	/** 打开，没有就建。@returns {boolean} false：是自己的，不过是别的版本写的 */
@@ -75,7 +76,7 @@ export class Store {
 
 	/** 抄过哪些，抄的时候是什么样。 */
 	known() { return new Map(this.all('select place, stamp from records').map((row) => [row.place, row.stamp])); }
-	/** 把几份记录换成现在的样子。rows：[{ place, stamp, pieces: [{ at, line, id, text, exact, rule }] }]。pieces 不给，就是这份没有了。 */
+	/** 把几份记录换成现在的样子。rows：[{ place, stamp, pieces: [{ at, line, id, time, text, exact, rule }] }]。pieces 不给，就是这份没有了。 */
 	put(rows) {
 		if (rows.length === 0) return;
 		this.#tx(() => {
@@ -85,7 +86,7 @@ export class Store {
 				if (last) { for (const row of this.#statement('select distinct text from pieces where record=?').all(last.n)) old.add(row.text); this.#run('delete from pieces where record=?', last.n); this.#run('delete from records where n=?', last.n); }
 				if (!pieces) continue;
 				const { lastInsertRowid: record } = this.#run('insert into records(place, stamp) values(?,?)', place, stamp);
-				for (const one of pieces) this.#run('insert into pieces(record, at, line, id, text, exact, rule) values(?,?,?,?,?,?,?)', record, one.at, one.line ?? null, one.id ?? null, this.#text(one), Number(Boolean(one.exact)), Number(Boolean(one.rule)));
+				for (const one of pieces) this.#run('insert into pieces(record, at, line, id, time, text, exact, rule) values(?,?,?,?,?,?,?,?)', record, one.at, one.line ?? null, one.id ?? null, moment(one.time), this.#text(one), Number(Boolean(one.exact)), Number(Boolean(one.rule)));
 			}
 			for (const n of old) if (!this.#statement('select 1 from pieces where text=? limit 1').get(n)) { this.#run('delete from texts where n=?', n); this.#run('delete from words where rowid=?', n); this.#run('delete from vectors where text=?', n); }
 		});
@@ -94,7 +95,7 @@ export class Store {
 	#text({ at, text: said }) {
 		const text = said.replaceAll('\0', '␀');                                                          // Node 22 读出来的文字，会从 \0 那里断掉
 		const head = at.replace(/[\d:.#-]*\d[\d:.#-]*/g, ' '), key = hash(head, text), known = this.#statement('select n from texts where hash=?').get(key); if (known) return known.n;
-		const { lastInsertRowid: n } = this.#run('insert into texts(hash, text) values(?,?)', key, text), all = `${head}\n${text}`;
+		const { lastInsertRowid: n } = this.#run('insert into texts(hash, text, stored) values(?,?,?)', key, text, this.#now()), all = `${head}\n${text}`;
 		this.#run('insert into words(rowid, text, joined) values(?,?,?)', n, words(all), joined(all)); return n;
 	}
 
@@ -104,17 +105,19 @@ export class Store {
 	scan(word) { return new Map(this.all("select n from texts where instr(lower(text), lower(?)) > 0", word).map((row) => [row.n, 1])); }
 	/** 按编号取，一次几百个。 */
 	#some(texts, sql) { const rows = []; for (let at = 0; at < texts.length; at += 500) { const some = texts.slice(at, at + 500); rows.push(...this.#safely(() => this.#db.prepare(sql(some.map(() => '?').join(','))).all(...some))); } return rows; }
-	/** 这几段在哪些记录里，同一份记录里的按先后。 */
-	where(texts) { return this.#some(texts, (list) => `select r.place, p.at, p.line, p.id, p.text from pieces p join records r on r.n=p.record where p.text in (${list}) order by p.n`); }
+	/** 这几段在哪些记录里，同一份记录里的按先后。time 是来源写的时间，stored 是这段文字第一次收进来的时间。 */
+	where(texts) { return this.#some(texts, (list) => `select r.place, p.at, p.line, p.id, p.time, p.text, t.stored from pieces p join records r on r.n=p.record join texts t on t.n=p.text where p.text in (${list}) order by p.n`); }
+	/** 这几份记录里，最后收进来的那段是什么时候收的。没收过的不在里面。 */
+	stored(places) { return new Map(this.#some(places, (list) => `select r.place, max(t.stored) stored from records r join pieces p on p.record=r.n join texts t on t.n=p.text where r.place in (${list}) group by r.place`).map((row) => [row.place, row.stored])); }
 	texts(ids) { return new Map(this.#some(ids, (list) => `select n, text from texts where n in (${list})`).map((row) => [row.n, row.text])); }
 	/** 要照做的内容。 */
-	rules() { return this.all('select r.place, p.at, p.line, t.text from pieces p join records r on r.n=p.record join texts t on t.n=p.text where p.rule=1 order by p.n'); }
+	rules() { return this.all('select r.place, p.at, p.line, p.time, t.text, t.stored from pieces p join records r on r.n=p.record join texts t on t.n=p.text where p.rule=1 order by p.n'); }
 
 	#forget(size = 0) { this.#db.exec('delete from vectors'); this.#meta('size', String(size)); }
 	/** 还没算向量的几段。 */
 	unknown(most) { return this.all('select t.n, t.text from texts t where not exists (select 1 from vectors v where v.text=t.n) and exists (select 1 from pieces p where p.text=t.n and p.exact=0) order by t.n desc limit ?', most); }
-	/** 长短和以前的不一样，就是服务那边换了模型，以前的作废。 */
-	learn(rows) { this.#tx(() => { const { length } = rows[0].vector; if (this.#meta('size') !== String(length)) this.#forget(length); for (const { n, vector } of rows) if (this.#statement('select 1 from texts where n=?').get(n)) this.#run('insert or replace into vectors values(?,?)', n, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength)); }); }
+	/** 长短和以前的不一样，就是服务那边换了模型，以前的作废。算的时候那一段可能已经删了，编号又给了别的，所以连文字一起对。 */
+	learn(rows) { this.#tx(() => { const { length } = rows[0].vector; if (this.#meta('size') !== String(length)) this.#forget(length); for (const { n, text, vector } of rows) if (this.#statement('select 1 from texts where n=? and text=?').get(n, text)) this.#run('insert or replace into vectors values(?,?)', n, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength)); }); }
 	/** 要拿来比的向量有这么长。和存着的不一样，也是换了模型。 */
 	sized(length) { if (this.all("select 1 from meta where k='size' and v not in ('0', ?)", String(length)).length > 0) this.#tx(() => this.#forget()); }
 	/** 和这个向量最像的几段，1 是一模一样。长短不一样的没法比：别的程序刚刚换了模型。 */

@@ -109,6 +109,7 @@ export interface SessionResult {
 
 /** 会话经过里的一段。kind 写给模型看：opening message、said、thought、called <工具名>、result、result (error)、program…… */
 export interface TranscriptStep {
+	/** 什么时候，毫秒。 */
 	at: number;
 	kind: string;
 	text: string;
@@ -116,16 +117,16 @@ export interface TranscriptStep {
 	quiet?: boolean;
 }
 
-/** 宿主里的资料，都只读，都可以不给。所有成员共享。 */
+/** 宿主里的资料，都只读，都可以不给。所有成员共享。写得出 time（最后一次改是什么时候，毫秒）的就写：查出来的每一条都带着时间，成员靠它判断哪一条是后来的。 */
 export interface Library {
 	/** 按编号要一次会话的经过，从头到尾。 */
 	transcript?(ref: string): Promise<TranscriptStep[]>;
 	/** 技能和 MCP。id 写成 “skill 名字” 或 “MCP 名字”，about 是一句说明，load 打开时才调。 */
-	pages?(): Promise<{ id: string; about: string; load(): Promise<string> }[]>;
+	pages?(): Promise<{ id: string; about: string; time?: number | Date | null; load(): Promise<string> }[]>;
 	/** 人类发来的文件在本机的哪里。 */
 	path?(file: HostFile): string | undefined;
 	/** 人类在界面上写的长期指令。instruction 和 preference 每次会话都带上，progress 和 reference 只供查找。 */
-	standing?(): { id: string; category: 'instruction' | 'preference' | 'progress' | 'reference'; body: string }[];
+	standing?(): { id: string; category: 'instruction' | 'preference' | 'progress' | 'reference'; body: string; time?: number | Date | null }[];
 }
 
 /** 第一次接管一个已经在用的项目时，以前的情况。 */

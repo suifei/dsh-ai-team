@@ -98,11 +98,12 @@ await copy.sync();      // → [{ file: 'a.txt', kind: 'marked' }, { file: 'logo
 
 `repo.dirty()` 是他没提交的文件和各自的指纹，指纹变了说明他又改了。
 
-还有几个只看不改的：`head`、`contains`、`base`、`touched`、`diff`、`log`，和读文件的 `files`、`read`：
+还有几个只看不改的：`head`、`contains`、`base`、`touched`、`diff`、`log`，和读文件的 `files`、`read`、`dates`：
 
 ```js
 const files = await repo.files();                                            // 主分支上每个文件的内容编号
 const [readme] = await repo.read(['README.md']);                             // 文件的内容，没有的是 null
+const [changed] = await repo.dates(['README.md']);                           // 最后一次改动是什么时候，毫秒
 ```
 
 ## 要知道的

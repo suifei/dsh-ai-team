@@ -71,3 +71,8 @@ export function cut(text, most = 1500) {
 	close();
 	return rows.map((part) => ({ text: part.map((row) => row.line).join('\n'), from: part[0].n, to: part.at(-1).n }));
 }
+/** 太长的一段切开，不然一份文档里有十处，只看得到第一处。知道是原文第几行的，接着数行号；不知道的，写明是第几块。 */
+export function pieces(part) {
+	const rows = cut(part.text);
+	return rows.map(({ text, from }, n) => ({ ...part, text, at: [part.at, !part.line && rows.length > 1 ? `part ${n + 1} of ${rows.length}` : ''].filter(Boolean).join(', '), line: part.line ? part.line + from - 1 : null }));
+}

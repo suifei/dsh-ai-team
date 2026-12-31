@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { agentBrief, HANDOFF, pmoBrief, qaBrief, whole } from '../lib/prompts.js';
 import { firstOf, short, tidy } from '../lib/score.js';
 import { center, HEAD, LEAF } from './center.js';
+import { TIME } from './kit.js';
 
 const CUT = /left out|and \d+ more|…/, SCORE = { pass: false, failed: 1, total: 3, names: ['x'], rows: [], output: '' }, letters = (n) => 'x'.repeat(n);
 /** 存下来的全文，按名字找。 */
@@ -40,7 +41,7 @@ test('正好到上限时全给，多一个就写明省了什么', () => {
 });
 
 test('一条提案在对话里只露开头：全文另有地方看，要写明是哪一份', () => {
-	const d = desk(); d.hub.propose(letters(301), []); assert.match(d.pmo(), /^proposal 2 \(waiting for the human\): x{100}\n… \(1 characters? left out\) …/m); d.hub.propose(letters(300), []); assert.match(d.pmo(), /^proposal 3 \(waiting for the human\): x{300}$/m);
+	const d = desk(); d.hub.propose(letters(301), []); assert.match(d.pmo(), new RegExp(`^proposal 2, ${TIME} \\(waiting for the human\\): x{100}\\n… \\(1 characters? left out\\) …`, 'm')); d.hub.propose(letters(300), []); assert.match(d.pmo(), new RegExp(`^proposal 3, ${TIME} \\(waiting for the human\\): x{300}$`, 'm'));
 });
 
 test('太长的全文存成文件，写明在哪里；不长的原样给，空的就是空的', () => {

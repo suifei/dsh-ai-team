@@ -40,20 +40,23 @@ export class Store {
 	run(sql, ...args) { return this.#statement(sql).run(...args.map((one) => typeof one === 'string' ? one.replaceAll('\0', '␀') : one)); }
 	count(sql, ...args) { return this.#statement(sql).get(...args).n; }
 
-	/** 要么全有，要么全无。里面还可以再套，最外面那层做完才算数，也只通知一次。 */
+	/** 要么全有，要么全无。里面还可以再套，最外面那层做完才算数，也只通知一次；看了一遍、什么都没改的，不通知。 */
 	tx(work) {
 		if (this.#depth > 0) return work();
 		this.#db.exec('begin immediate'); this.#depth += 1;
-		let value;
+		const before = this.count('select total_changes() n'); let value;
 		try { value = work(); this.#db.exec('commit'); }
 		catch (error) { if (this.#db.isTransaction) this.#db.exec('rollback'); throw error; }        // 磁盘满了，SQLite 自己已经退回去了：再退一次会报错，把真正的原因盖掉
 		finally { this.#depth -= 1; }
-		this.#changed();
+		if (this.count('select total_changes() n') !== before) this.#changed();
 		return value;
 	}
 
 	get(key) { const row = this.#statement('select v from kv where k=?').get(key); return row ? JSON.parse(row.v) : null; }
-	set(key, value) { this.run('insert or replace into kv values(?,?)', key, JSON.stringify(value)); }
+	/** 和原来一样的不算改：什么时候定的不动，也不通知谁。 */
+	set(key, value) { this.run('insert into kv(k,v,at) values(?,?,?) on conflict(k) do update set v=excluded.v, at=excluded.at where v<>excluded.v', key, JSON.stringify(value), this.now()); }
+	/** 这一项是什么时候定成现在这样的。没有这一项、旧库里没记的，是 null。 */
+	since(key) { return this.#statement('select at from kv where k=?').get(key)?.at ?? null; }
 
 	/** 一类记录里符合条件的。条件是 { 字段: 值 }，值写成数组就是“其中之一”。 */
 	list(kind, where) { const [text, args] = this.#where(kind, where); return this.all(`select * from ${kind}${text} order by ${ORDER[kind]}`, ...args); }

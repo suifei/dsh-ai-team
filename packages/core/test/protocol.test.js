@@ -602,9 +602,9 @@ test('48 人类说“确认，选 A”：程序不替他拿主意，PMO 读懂�
 			assert.match(await s.call('propose', { text: '方案 A（推荐）或方案 B', goals: [{ id: 'G1', text: '做 A' }] }), /The program tells you when they do[\s\S]*do not ask them to choose something and agree in the same sentence/);
 			return '方案发出来了';
 		}
-		assert.match(s.brief, /# Proposal #1 is waiting for the human\n[\s\S]*call accept_proposal and put the number of that chat line in said/);
+		assert.match(s.brief, /# Proposal #1, [\d:. -]+, is waiting for the human\n[\s\S]*call accept_proposal and put the number of that chat line in said/);
 		assert.match(await s.call('pause', { confirm: 1 }), /The human has not confirmed a change of goals/);
-		const lines = [...s.brief.matchAll(/chat (\d+), (human|PMO)(?:, not answered yet)?: (.*)/g)].map(([, id, who, text]) => ({ id: Number(id), who, text })), at = (who, text) => lines.find((row) => row.who === who && row.text === text).id;
+		const lines = [...s.brief.matchAll(/chat (\d+), (human|PMO), [\d:. -]+(?:, not answered yet)?: (.*)/g)].map(([, id, who, text]) => ({ id: Number(id), who, text })), at = (who, text) => lines.find((row) => row.who === who && row.text === text).id;
 		assert.match(await s.call('accept_proposal', { said: at('human', '做个工具') }), /said that before they saw proposal #1/);
 		assert.match(await s.call('accept_proposal', { said: at('PMO', '方案发出来了') }), /was not said by the human/);
 		assert.match(await s.call('accept_proposal', { said: 999 }), /There is no chat 999/);
@@ -652,7 +652,7 @@ test('49 人和成员写的话给全：看的人没有别的办法看到原文�
 	p.engine.say('方案我再看看'); await p.until(() => briefs.talk.length === 2 && p.engine.idle);
 	p.engine.say('确认'); await p.until(() => p.notices('delivered').length === 1, 60_000);
 	assert.match(briefs.talk[0], /人类的要求里要紧的/, 'PMO 要看到人类的完整要求');
-	assert.match(briefs.talk[1], /# Proposal #1 is waiting for the human\n[\s\S]*提案里要紧的/); assert.match(briefs.talk[2], /The human has confirmed proposal #1:\n[\s\S]*提案里要紧的/, 'PMO 要按人类确认过的完整提案落实');
+	assert.match(briefs.talk[1], /# Proposal #1, [\d:. -]+, is waiting for the human\n[\s\S]*提案里要紧的/); assert.match(briefs.talk[2], /The human has confirmed proposal #1, [\d:. -]+:\n[\s\S]*提案里要紧的/, 'PMO 要按人类确认过的完整提案落实');
 	assert.match(briefs.blocked[0], /卡住的原因里要紧的/); assert.match(briefs.blocked[0], /笔记里要紧的/, '重新拆任务要用到笔记');
 });
 
@@ -727,7 +727,10 @@ test('54 对话太长被宿主换成摘要以后，任务原文还找得回来�
 	p.engine.say('做个工具'); await p.until(() => p.hub.pendingProposal() && p.engine.idle);
 	p.engine.say('确认'); await p.until(() => p.notices('delivered').length === 1);
 	for (const role of ['pmo', 'agent', 'qa']) assert.ok([...seen.keys()].some((key) => key.startsWith(role)), role);
-	for (const [name, [text, brief]] of seen) assert.equal(text, brief, name);
+	for (const [name, [text, brief]] of seen) {
+		const [head, ...rest] = brief.split('\n'), [again, ...body] = text.split('\n'), opened = /^It is now ([\d:. -]+)\.$/.exec(head)?.[1], [, written, now] = /^This was written ([\d:. -]+)\. It is now ([\d:. -]+)\.$/.exec(again) ?? [];
+		assert.deepEqual(body, rest, name); assert.ok(opened, `${name}：开场没说现在几点`); assert.equal(written, opened, `${name}：原文是什么时候写的`); assert.ok(now >= opened, `${name}：现在几点`);
+	}
 });
 
 test('55 任务的验收标准引用了目标：工程师和 QA 都看得到目标原文，并且知道只做、只验自己这一条', async (t) => {

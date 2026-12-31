@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { Hub, Refused } from '../index.js';
-import { after, center, elsewhere, everything, folder, LEAF, opened, refused } from './kit.js';
+import { after, center, elsewhere, everything, folder, LEAF, LEASE, opened, refused } from './kit.js';
 
 test('八个程序抢 120 条任务，没有一条被领两次', async (t) => {
 	const file = join(folder(t), 'hub.db'), { hub } = center({ file, now: Date.now, quota: 40, leaves: Array.from({ length: 120 }, (_, k) => LEAF(`L${k}`)) }); after(t, () => hub.close()); const names = Array.from({ length: 8 }, (_, k) => `A${k}`);
@@ -24,6 +24,13 @@ test('别的程序写的，这边马上看得到；几件事放在一次里做�
 	const file = join(folder(t), 'hub.db'); let told = 0; const { hub } = center({ file, now: Date.now, changed: () => { told += 1; } }); after(t, () => hub.close()); const other = opened(t, file); other.myWork('A'); assert.deepEqual(other.claim('A'), [1]); assert.equal(hub.issue(1).status, 'claimed');
 	const before = everything(hub); told = 0; assert.match(refused(() => hub.tx(() => { hub.say(1, 'pmo', '先写一句'); hub.chat.hear('再说一句'); hub.confirm(99); })), /There is no proposal #99/); assert.equal(everything(hub), before); assert.equal(told, 0, '没做成的不通知');
 	assert.equal(hub.tx(() => { hub.say(1, 'pmo', '一'); hub.tx(() => hub.say(1, 'pmo', '二')); return '好'; }), '好'); assert.equal(told, 1); assert.deepEqual(other.talk(1).map((row) => row.body), ['一', '二']);
+});
+
+test('内容变了才通知：反复来问、什么都没变的不叫，也不写盘；报到过了租期的五分之一才再写一次，时钟拨回去也接得上', () => {
+	let told = 0; const c = center({ leaves: [LEAF('T1'), LEAF('T2', { deps: ['T1'] })], changed: () => { told += 1; } }), { hub } = c, seen = () => hub.list('agents')[0].seen, lease = () => hub.issue(1).lease, START = 1_000_000_000;
+	hub.myWork('A'); assert.deepEqual(hub.claim('A'), [1]); told = 0; for (let n = 0; n < 10; n += 1) { hub.myWork('A'); hub.publish(); hub.sweep(); assert.deepEqual(hub.claim('A'), []); assert.equal(hub.dispatch('Q'), null); hub.set('commands', hub.commands); assert.deepEqual(hub.closeGoals(), []); hub.offline('没有这个人'); } assert.equal(told, 0);
+	c.later(LEASE / 5 - 1); hub.myWork('A'); assert.deepEqual([told, seen(), lease()], [0, START, START + LEASE]); c.later(1); hub.myWork('A'); assert.deepEqual([told, seen(), lease()], [1, START + LEASE / 5, START + LEASE / 5 + LEASE]);
+	c.later(-3 * LEASE); hub.myWork('A'); assert.deepEqual([told, seen(), lease()], [2, START + LEASE / 5 - 3 * LEASE, START + LEASE / 5 - 2 * LEASE], '不改过来的话，这个人要过很久才算不在了'); c.later(LEASE); assert.deepEqual(hub.sweep(), []); c.later(1); assert.deepEqual(hub.sweep(), [1]); assert.equal(told, 3);
 });
 
 test('查记录：条件写错了马上说，不会悄悄返回空的', () => {

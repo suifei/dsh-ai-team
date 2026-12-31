@@ -3,7 +3,7 @@
  * 样板项目（scene.js）里什么情况都有，页面写成什么样，一字一句都在那份文件里，改了提示词或者页面，差异一眼看得到。
  * 要改：改完代码跑 UPDATE_PAGES=1 node --test test/pages.test.js，再把 pages.md 的差异逐页读一遍。
  */
-process.env.TZ = 'UTC';
+process.env.TZ = 'UTC'; process.env.GIT_COMMITTER_DATE = '2026-03-05T08:30:00Z';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -55,9 +55,9 @@ function notices(s) {
 	const { hub } = s, changed = [1, 5, 6].map((id) => hub.agreements.get(id));
 	page('通知：共识变了，给工程师', changesText(hub, changed, 'agent')); page('通知：共识变了，给 QA', changesText(hub, changed.slice(0, 1), 'qa'));
 	page('通知：守则变了', rulesText('新的守则')); page('通知：守则清空了', rulesText('')); page('通知：项目规则变了', projectRulesText([{ file: 'AGENTS.md', text: '新的规则\n' }, { file: 'docs/AGENTS.md', text: null }]));
-	const said = [{ id: 21, who: 'human', text: '导出的文件名也要能选', files: [{ type: 'image', name: '截图.png' }] }, { id: 22, who: 'human', text: '确认', offer: 2 }], plan = hub.list('proposals', { id: 2 })[0];
+	const time = Date.UTC(2026, 2, 5, 10, 1, 2, 34), said = [{ id: 21, who: 'human', at: time, text: '导出的文件名也要能选', files: [{ type: 'image', name: '截图.png' }] }, { id: 22, who: 'human', at: time + 5_500, text: '确认', offer: 2 }], plan = hub.list('proposals', { id: 2 })[0];
 	page('通知：人类送进来一句', steerText({ rows: said.slice(0, 1), save })); page('通知：人类点了头', steerText({ rows: said.slice(1), offers: [plan], save })); page('通知：人类送进来两句，其中一句是点头，还叫了停', steerText({ rows: said, offers: [plan], halted: true, save })); page('通知：人类叫停了', steerText({ rows: [], halted: true, save })); page('通知：人类让继续', steerText({ rows: [], halted: false, save }));
-	const standing = standingText([{ category: 'instruction', body: '回复用中文' }, { category: 'reference', body: '不该出现' }, { category: 'preference', body: '先出能跑的' }]);
+	const standing = standingText([{ category: 'instruction', body: '回复用中文', time: new Date(time) }, { category: 'reference', body: '不该出现' }, { category: 'preference', body: '先出能跑的' }]);
 	page('系统提示词：工程师', systemPrompt('agent', { rules: '（守则）', commands: hub.commands, extra: standing })); page('系统提示词：QA', systemPrompt('qa', { rules: '（守则）', commands: hub.commands, extra: '' })); page('系统提示词：PMO，项目命令登记过了', `…\n${systemPrompt('pmo', { rules: '', commands: hub.commands }).split('\n').slice(-6).join('\n')}`); page('系统提示词：PMO', systemPrompt('pmo', { rules: '', commands: null, extra: standingText([{ category: 'reference', body: '不该出现' }]) }));
 }
 

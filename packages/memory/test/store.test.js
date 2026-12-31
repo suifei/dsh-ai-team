@@ -31,7 +31,7 @@ test('文件里随便哪个字节坏了：要么照样能用，要么换一个�
 test('文件只剩半截、是空的、是别的版本写的：换新的，找到的一样多', async (t) => {
 	const { dir, bytes } = await made(t), old = (sql) => (file) => { writeFileSync(file, bytes); const db = new DatabaseSync(file); db.exec(sql); db.close(); };
 	for (const [name, make] of Object.entries({ 空的: (file) => writeFileSync(file, ''), 半截: (file) => writeFileSync(file, bytes.subarray(0, 4096 * 3)), 只有头: (file) => writeFileSync(file, bytes.subarray(0, 4096)), 新版本: old('pragma user_version=99'), 旧版本少了表: old('pragma user_version=0; drop table vectors'), 少了一列: old('alter table pieces drop column line') })) {
-		const file = join(dir, `${name}.db`); make(file); const memory = open(t, notes(ROWS), { file }); await check(memory, name); await memory.close(); const db = new DatabaseSync(file); assert.equal(db.prepare('pragma user_version').get().user_version, 1, name); db.close();
+		const file = join(dir, `${name}.db`); make(file); const memory = open(t, notes(ROWS), { file }); await check(memory, name); await memory.close(); const db = new DatabaseSync(file); assert.equal(db.prepare('pragma user_version').get().user_version, 2, name); db.close();
 	}
 });
 

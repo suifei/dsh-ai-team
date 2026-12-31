@@ -18,12 +18,12 @@ export interface Options {
 	quiet?: string[];
 	/** 现在几点，毫秒 */
 	now?: () => number;
-	/** 写过一次就叫一声。一次里做了几件事，也只叫一声；没做成的不叫 */
+	/** 库里的内容变了就叫一声。一次里做了几件事，也只叫一声；没做成的、什么都没变的不叫 */
 	changed?: () => void;
 }
 
-export interface Goal { id: string; text: string; state: 'open' | 'closed'; /** 补充过几轮任务 */ extra: number }
-export interface Proposal { id: number; text: string; goals: { id: string; text: string }[]; state: 'pending' | 'confirmed' | 'superseded'; /** 目标已经写进计划 */ used: number; at: number }
+export interface Goal { id: string; text: string; state: 'open' | 'closed'; /** 补充过几轮任务 */ extra: number; /** 人类什么时候点头定下来的，再次确认就是最后那一次。升级来的老库可能没有 */ at: number | null }
+export interface Proposal { id: number; text: string; goals: { id: string; text: string }[]; state: 'pending' | 'confirmed' | 'superseded'; /** 目标已经写进计划 */ used: number; /** 什么时候提的 */ at: number; /** 什么时候点的头，或者被新的提案顶掉。还没有，或者是升级来的老库，就是 null */ settled: number | null }
 
 /** 计划里的一条任务 */
 export interface NewLeaf {
@@ -48,7 +48,7 @@ export interface NewLeaf {
 	/** 只许改哪些文件，可以写目录和通配符。不写就不限 */
 	scope?: string[];
 }
-export interface Leaf extends Required<Omit<NewLeaf, 'setup'>> { setup: number; seq: number; state: 'planned' | 'published' | 'done' | 'void' }
+export interface Leaf extends Required<Omit<NewLeaf, 'setup'>> { setup: number; seq: number; state: 'planned' | 'published' | 'done' | 'void'; /** 要求是什么时候写的，改过就是最后一次改的时间；只调先后、依赖的不算。升级来的老库可能没有 */ at: number | null }
 
 /** 发布出来的一条任务 */
 export interface Issue {
@@ -82,7 +82,7 @@ export interface Issue {
 	fresh: number;
 	/** 卡住以后重开过几次 */
 	reopened: number;
-	declared: { what: 'path' | 'tests'; target: string; reason: string }[];
+	declared: { what: 'path' | 'tests'; target: string; reason: string; at?: number }[];
 	/** 要求改过几次。改过以后，照旧要求做的就不作数了 */
 	epoch: number;
 	/** 下面四样由你用 track 记 */
@@ -92,7 +92,11 @@ export interface Issue {
 	base_score: unknown;
 	/** 审查时对照到第几条生效的共识 */
 	agreed: number | null;
+	/** 要求是什么时候写的，改过就是最后一次改的时间。QA 加的验收命令不算改要求。升级来的老库可能没有 */
+	written_at: number | null;
+	/** 什么时候发布的 */
 	created_at: number;
+	/** 最近一次有动静：状态变了、交了、审了 */
 	updated_at: number;
 	closed_at: number | null;
 }
@@ -260,6 +264,8 @@ export class Hub {
 	/** 你自己要存的零碎，什么值都行 */
 	get(key: string): any;
 	set(key: string, value: unknown): void;
+	/** 那一项是什么时候定成现在这样的，毫秒。没有这一项、旧库里没有记的，是 null */
+	since(key: string): number | null;
 	/** 查一类记录。类名、字段写错了会抛出 TypeError */
 	list<K extends keyof Records>(kind: K, where?: Where): Records[K][];
 	count(kind: keyof Records, where?: Where): number;
