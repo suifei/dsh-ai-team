@@ -658,7 +658,7 @@ function byType(tree, type) {
 	return found;
 }
 
-async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,sideChat,pluginUpdate,collaboration,onActivate,markdown=true}={}) {
+async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,teams,onRiskRequest,onKey,history,sideChat,pluginUpdate,collaboration,onActivate,events,markdown=true}={}) {
 	const source=await readFile(new URL('../client.js',import.meta.url),'utf8');
 	const data=structuredClone(BOOTSTRAP),React=makeReact(),commands=[],uploads=[];
 	data.projects[0].owner='a1';
@@ -682,6 +682,7 @@ async function dispatchHarness({upload,post,setup,browser,onFrame,get,bootstrap,
 			if (url==='/ai-team/api/collaboration' && collaboration) return ok(await collaboration(JSON.parse(options.body)));
 			if (history && url.includes('/members/') && url.includes('/history')) return history(url,options);
 			if (sideChat && url.endsWith('/side-chat')) return sideChat(url,options);
+			if (events && url.endsWith('/events')) return ok(events(url));
 			if (pluginUpdate && url.startsWith('/ai-team/api/plugin-update')) return pluginUpdate(url,options);
 			if (url.startsWith('/ai-team/api/risks') && onRiskRequest) { onRiskRequest(url); return ok(RISKS); }
 			if (url==='/ai-team/api/teams' && teams) return ok({teams:await teams});
@@ -4756,4 +4757,58 @@ test('在成员对话、任务讨论、快速交办里说的话，都进负责�
 	const receipt=()=>JSON.stringify(find(panel(),'at-quick-receipt')); assert.match(receipt(),/排队中，前面还有 3 条/);
 	data.stream.push({id:'m3',kind:'human_message',seq:103,at:now,body:'做个报表',author:{kind:'human'},turn:'working'}); data.queue.length=0; assert.match(receipt(),/等待负责人回复或建卡/);
 	data.stream.push({id:'r',kind:'milestone',seq:104,at:now,body:'好',author:{kind:'agent'},answers:['m3']}); assert.doesNotMatch(receipt(),/等待负责人|排队中/,'负责人答了这句，就不再等'); assert.match(receipt(),/查看交办记录/);
+});
+
+/** 一块界面上看得见的字。 */
+const textOf=(node)=>node===null||node===undefined||typeof node==='boolean'?'':typeof node!=='object'?String(node):Array.isArray(node)?node.map(textOf).join(''):node.type==='dsh-markdown'?node.props.text:textOf(node.children);
+
+/** 新核心带的项目：一条卡住的、一条审过合并的、一条还在计划里的；负责人问了一句，又提了一版方案。 */
+function coreProject(data) {
+	const work=(state,more={})=>({state,kind:'code',tries:0,returns:0,best:null,stuck:null,detail:'写 src/a.mjs',accept:'测试全过',checks:['npm test'],...more}), task=(id,number,title,status,more)=>({id,number,title,status,ownerId:'a2',owner:'墨渊',revision:1,blockedBy:[],resultDefinition:'写 src/a.mjs\n\n验收标准：测试全过',createdAt:now,updatedAt:now,...more});
+	Object.assign(data,{core:{running:1,limit:3,max:8},queue:[],talking:false,gitMode:null,planOptions:null,follows:{},concurrency:{running:1,limit:3,hostLimit:8,configuredLimit:3,available:2,source:'project',queue:[],paused:false},
+		tasks:[task('core_T1',1,'加导出','in_progress',{assigneeId:'a1',assignee:'青岚',work:work('blocked',{tries:3,returns:1,best:'通过 7，失败 2',stuck:'接口文档和测试对不上，不知道听谁的'})}),
+			task('core_T2',2,'加筛选','done',{assigneeId:'a1',assignee:'青岚',work:work('done'),gitIntegration:{state:'integrated',commit:'0123456789abcdef'},completedAt:now}),
+			task('core_T3',3,'加合计','pending_acceptance',{assigneeId:'a1',assignee:'青岚',reviewTargetId:'a2',reviewTargetName:'墨渊',work:work('in_review')}), task('core_T4','T4','写手册','pending',{blocked:true,blockedBy:['core_T1'],work:work('planned')})],
+		goalProgress:{goals:[{id:'G2',title:'能导出 CSV',taskIds:['core_T1','core_T2','core_T3','core_T4'],done:1,cancelled:0,currentId:'core_T1'}],focus:'core_T1',updatedAt:now,completed:0},
+		stream:[{id:'s1',seq:1,kind:'milestone',at:now,author:{name:'墨渊',kind:'agent'},body:'表头用中文还是英文？',ask:{id:'core_4',kind:'question'}},{id:'s2',seq:2,kind:'milestone',at:now,author:{name:'墨渊',kind:'agent'},body:'方案（提案 #2）\n1. 能导出 CSV',ask:{id:'core_5',kind:'proposal',proposal:2}},{id:'s3',seq:3,kind:'milestone',at:now,author:{name:'墨渊',kind:'agent'},body:'老早的一句'}],
+		inbox:[{id:'core_4',memberId:'h1',type:'decision_required',requiresDecision:true,state:'unread',createdAt:now,ref:{core:'question',humanOnly:true,title:'表头用中文还是英文？',questions:[{id:'reply',text:'表头用中文还是英文？'}]}},
+			{id:'core_5',memberId:'h1',type:'decision_required',requiresDecision:true,state:'unread',createdAt:now,ref:{core:'proposal',humanOnly:true,title:'方案等你确认（提案 #2）',proposal:2,questions:[{id:'reply',text:'方案（提案 #2）\n1. 能导出 CSV',options:['确认']}]}}]});
+	data.projects[0].owner='a2'; data.agents[1].status='idle'; delete data.agents[1].lastFailure;
+}
+
+test('新核心的项目：等着人类的提案和提问，在对话里、收件箱里点一下就能回答；换过一版的，说清楚为什么没办成',async()=>{
+	let late=false; const {data,commands,render,find,tick}=await dispatchHarness({ setup:coreProject, post:()=>late?{ok:false,json:async()=>({error:{message:'这件事已经不用回答了'}})}:{ok:true,json:async()=>({ok:true})} });
+	const settle=async()=>{for(let i=0;i<6;i+=1){await tick();render();}}, said=()=>commands.map(({type,payload})=>({type,...payload})), named=(node,name)=>byType(node,'button').find((one)=>textOf(one).includes(name));
+	const asks=()=>byClass(render(),'at-ask'); assert.deepEqual(asks().map((one)=>one.props['data-ask']),['question','proposal'],'只有等着人类的两句有'); assert.match(textOf(asks()[0]),/等你回答.*直接在下面回答就行/); assert.equal(byType(asks()[0],'button').length,0);
+	assert.match(textOf(asks()[1]),/等你确认.*要改的地方直接写在下面/); assert.match(textOf(find(render(),'at-askjump')),/2 件事等你回答/);
+	named(asks()[1],'确认提案 #2').props.onClick(); await settle(); assert.deepEqual(said(),[{type:'decision.answer',itemId:'core_5',answers:[{id:'reply',value:'确认'}]}]);
+	late=true; named(asks()[1],'确认提案 #2').props.onClick(); await settle(); assert.equal(find(render(),'at-notetext').children[0],'这件事已经不用回答了'); late=false; commands.length=0;
+
+	find(render(),'at-pending').props.onClick(); await settle(); const items=()=>byClass(render(),'at-inboxitem'); assert.deepEqual(items().map((one)=>textOf(find(one,'at-inboxtitle'))),['等你回答','等你确认 · #2']);
+	const box=(at)=>find(items()[at],'textarea').props, answer=(at)=>named(items()[at],'回答').props; assert.equal(answer(0).disabled,true,'没写就不能交'); assert.ok(find(items()[1],'MessageBody'),'内容和对话里的一样');
+	box(0).onChange({target:{value:' 用中文 '}}); await settle(); answer(0).onClick(); await settle(); assert.deepEqual(said(),[{type:'decision.answer',itemId:'core_4',answers:[{id:'reply',value:'用中文'}]}]);
+	named(items()[1],'确认提案 #2').props.onClick(); await settle(); assert.deepEqual(said()[1],{type:'decision.answer',itemId:'core_5',answers:[{id:'reply',value:'确认'}]});
+	named(items()[1],'去对话里看').props.onClick(); await settle(); assert.match(textOf(find(render(),'at-msg-highlight')),/方案（提案 #2）/); data.stream.forEach((row)=>delete row.ask); assert.equal(find(render(),'at-askjump'),undefined,'都答过了就不再提');
+});
+
+test('新核心的项目：卡住、返工看得出来，任务里写着卡在哪和每次尝试；手动改任务、派单、关注这些办不到的，一个都不给',async()=>{
+	const {data,render,find,tick,commands,open,panel}=await dispatchHarness({ setup:coreProject, post:()=>({ok:true,json:async()=>({ok:true,event:{id:'e',seq:9}})}), events:()=>({events:[
+		{id:'core_T1_e1',seq:1,type:'task/created',taskId:'core_T1',at:now,text:'加导出',evidence:[]},{id:'core_T1_e2',seq:2,type:'task/attempted',taskId:'core_T1',at:now,text:'',evidence:[],attempt:{n:3,model:'m1',approach:'换个写法',before:'通过 5，失败 4',after:'通过 7，失败 2',output:'not ok 1',verdict:'better',notes:'',current:true}},
+		{id:'core_T1_e3',seq:3,type:'task/blocked',taskId:'core_T1',at:now,text:'接口文档和测试对不上',author:'青岚',evidence:[]}],sessions:[{ref:'s-1',member:'青岚',role:'agent',kind:'code',at:now,ms:90_000,steps:12,input:3000,output:400,cached:0,outcome:'error'}],runs:[],actions:[],incompleteSessions:false}) });
+	const settle=async()=>{for(let i=0;i<6;i+=1){await tick();render();}}, labels=(node)=>byType(node,'button').map(textOf);
+	assert.equal(byClass(render(),'at-follow').length,0); assert.equal(find(render(),'Composer').props.onMode,null); assert.equal(find(render(),'Composer').props.mentions,true,'@ 成员照样能用');
+	find(render(),'at-project-controls').props.onClick(); assert.deepEqual(byClass(find(render(),'at-project-dialog'),'at-project-action').map((one)=>textOf(one).replace(/[开关]$/,'')),['天网','更换目录','常驻任务','项目运行','生成交接文档','归档项目']); find(render(),'at-project-dialog').props.onClose();
+	open(); assert.equal(find(panel(),'at-quick-manual'),undefined,'任务由团队自己发布'); panel().props.onClose();
+
+	byType(render(),'button').find((one)=>one.props['data-tab']==='board').props.onClick(); await settle(); const cards=()=>byClass(render(),'at-card'), card=(title)=>cards().find((one)=>textOf(one).includes(title));
+	assert.match(textOf(card('加导出')),/卡住了.*接口文档和测试对不上，不知道听谁的 · 已试 3 次 · 退回过 1 次 · 最好的一次：通过 7，失败 2/); assert.match(textOf(card('写手册')),/Task #T4计划中/); assert.doesNotMatch(textOf(card('加合计')),/已试|退回/); assert.equal(byClass(render(),'at-follow').length,0);
+	find(card('加导出'),'at-ct').props.onClick({}); await settle(); const thread=()=>find(render(),'ThreadPanel'), detail=()=>textOf(find(thread(),'TaskDetail'));
+	assert.match(detail(),/卡在哪.*接口文档和测试对不上.*要做什么.*写 src\/a\.mjs.*验收标准.*测试全过.*验收命令.*npm test/); assert.ok(!labels(thread()).some((name)=>/转为任务|取消任务|改派|重新打开|关注/.test(name)),labels(thread()).join('|'));
+	thread().props.onLoadEvents('core_T1'); await settle(); const records=()=>textOf(find(thread(),'TaskRecords')); assert.match(records(),/开过的会话 1 次.*青岚.*开发.*出错.*12 步.*1\.5.*3,400 Token/); assert.match(records(),/第 3 次尝试.*换个写法.*通过 5，失败 4 → 通过 7，失败 2.*有进步.*m1.*not ok 1.*卡住/s);
+	thread().props.onOpen(data.tasks[2]); await settle(); assert.equal(find(thread(),'AcceptancePanel'),undefined,'QA 在审，不用人类点通过'); thread().props.onOpen(data.tasks[1]); await settle(); assert.match(detail(),/已合进主分支，提交 0123456789/);
+
+	byType(render(),'button').find((one)=>one.props['data-tab']==='center').props.onClick(); await settle(); const center=()=>find(render(),'TaskCenter'); await center().props.onSend('验收通过',[data.tasks[2]],null,null); assert.deepEqual([commands.at(-1).type,commands.at(-1).payload.taskIds],['stream.post',['core_T3']],'说给负责人听，不去动任务');
+	const slice=byType(center(),'button').find((one)=>one.props['data-slice']==='blocked'); assert.match(textOf(slice),/2$/,'等前置的和做不下去的都算');
+	const {default:nothing,...slots}=find(render(),'Concurrency').props; assert.equal(slots.projectId,'prj_t'); assert.match(textOf(find(render(),'at-concurrency')),/1\/3/); assert.equal(find(render(),'at-concurrency-queue'),undefined); find(render(),'at-concurrency').props.onClick(); assert.match(textOf(find(render(),'at-concurrency-dialog')),/项目设置8.*max_sessions/s);
+	byType(render(),'button').find((one)=>one.props['data-tab']==='main').props.onClick(); await settle(); find(render(),'at-goalbutton').props.onClick({}); assert.match(textOf(find(render(),'at-goal-dialog')),/G2 能导出 CSV/); assert.equal(find(render(),'at-flow-trigger'),undefined);
 });
