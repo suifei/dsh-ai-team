@@ -12,7 +12,7 @@ const kept = (value, what) => { assert.deepStrictEqual(JSON.parse(JSON.stringify
 
 /** 最小宿主：只实现新核心用到的那部分会话接口。 */
 export function fakeHost(brains, sessions = []) {
-	const routes = [], titles = new Map(), archived = []; let disposer = null;
+	const routes = [], titles = new Map(), archived = [], listeners = {}; let disposer = null;
 	const agents = {
 		get: () => undefined, list: () => sessions.filter((row) => !row.disposed),
 		async create({ sessionId, setup, meta, agentOptions, signal }) {
@@ -45,7 +45,7 @@ export function fakeHost(brains, sessions = []) {
 	const services = { llm, sessionPersistence, workspaceRegistry: { resolveByPath: async () => workspace, get archivedSessionIds() { return archived; }, archiveSession: async (id) => { if (!archived.includes(id)) archived.push(id); } }, agents, connection: { requestRejection: () => undefined }, webServer: { register: (route) => { routes.push(route); return () => {}; } },
 		permissionPresets: { catalog: () => ({ defaultPreset: 'danger-full-access', options: [], defaultOptions: [] }), resolve: () => ({ sandbox: 'danger-full-access', approval: 'never' }) }, sandboxPolicy: { defaultMode: 'danger-full-access' },
 		agentDefaultModel: { currentSelection: () => ({ provider: 'p', model: '默认模型' }) }, sessions: { get: (id) => ({ id }), flush: async () => {} }, sessionTitle: { get: () => undefined, rename: (session, title) => titles.set(session.id, title) } };
-	return { ctx: { effect: (work) => { disposer = work(); }, on: () => () => {}, get: (id) => services[id] }, routes, titles, sessions, archived, workspace, dispose: () => disposer?.() };
+	return { ctx: { effect: (work) => { disposer = work(); }, on: (name, listen) => { (listeners[name] ??= []).push(listen); return () => {}; }, get: (id) => services[id] }, emit: (name, ...args) => { for (const listen of listeners[name] ?? []) listen(...args); }, routes, titles, sessions, archived, workspace, dispose: () => disposer?.() };
 }
 export async function call(host, method, url, body) {
 	let text = '', done; const finished = new Promise((resolve) => { done = resolve; });
@@ -56,11 +56,11 @@ export async function call(host, method, url, body) {
 }
 
 /** 起一套带插件的宿主，建好仓库，返回发命令和看界面的办法。 */
-export async function desk(t, brains, { prepare = () => {} } = {}) {
+export async function desk(t, brains, { prepare = () => {}, config = {} } = {}) {
 	const home = mkdtempSync(join(realpathSync(tmpdir()), 'ai-team-core-')), root = join(home, 'proj'), saved = { ...process.env }, all = [];
 	Object.assign(process.env, { DSH_HOME: home, DSH_PROFILE: 'test', GIT_CONFIG_GLOBAL: join(home, 'gitconfig') });
 	put(home, { gitconfig: '[user]\nname = 张三\nemail = zhang@example.com\n' }); mkdirSync(root); put(root, BASE); git(root, 'init', '-q', '-b', 'main'); git(root, 'add', '-A'); git(root, 'commit', '-qm', '初始'); prepare(root, home);
-	const start = () => { const made = fakeHost(brains, all); apply(made.ctx, { diagLevel: 'off', coreHome: home }); return made; }; let host = start();
+	const start = () => { const made = fakeHost(brains, all); apply(made.ctx, { diagLevel: 'off', coreHome: home, ...config }); return made; }; let host = start();
 	t.after(async () => { await host.dispose(); for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]; Object.assign(process.env, saved); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 	const send = async (type, payload = {}) => { const made = await call(host, 'POST', 'projects/prj_main/commands', { type, payload }); assert.equal(made.status, 200, JSON.stringify(made.body)); return made.body; }, state = async () => (await call(host, 'GET', 'bootstrap?project=prj_main')).body;
 	const until = async (check, what) => { for (let n = 0; n < 1200; n += 1) { const now = await state(); if (check(now)) return now; const bad = all.find((row) => row.error); if (bad) throw bad.error; await new Promise((resolve) => setTimeout(resolve, 20)); } assert.fail(`等不到：${what}`); };

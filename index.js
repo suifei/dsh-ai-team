@@ -772,9 +772,11 @@ export function apply(ctx, config = {}) {
 		}
 
 		// 本机项目由新核心驱动：独立会话、任务中心、执行闭环。天网（异地协作）项目仍走原来的流程。
+		/** 界面上“并发”里设的上限。0 是没设。 */
+		const coreLimit = () => (config.maxConcurrentAgents?.get?.() ?? config.maxConcurrentAgents) || null;
 		const usesCore = runtime => !runtime.collaboration && !runtime.participant && !runtime.id.startsWith('prj_peer_');
 		const coreHost = createCoreHost({
-			service: name => serviceOf(ctx, name), diag, home: config?.coreHome, dshHome: dshHome(), held: () => heap.active || pluginUpdating,
+			service: name => serviceOf(ctx, name), diag, home: config?.coreHome, dshHome: dshHome(), held: () => heap.active || pluginUpdating, limit: coreLimit,
 			opened: async (runtime, spec, sessionId) => {
 				await attachMemberWorkspace(runtime, sessionId);
 				titleSession(sessionId, `${spec.member} · ${spec.title}`, runtime.id);
@@ -1520,6 +1522,7 @@ export function apply(ctx, config = {}) {
 		function refreshConcurrency() {
 			if (disposed) return;
 			for (const host of hosts.values()) resampleCapacity(host.agent);
+			for (const id of booted?.runtimes?.keys() ?? []) coreHost.get(id)?.look();
 			for (const client of sseClients) markConcurrency(client.projectId);
 		}
 		const offConcurrency = ctx.on?.('loader/volatile-update', () => {
@@ -1538,8 +1541,9 @@ export function apply(ctx, config = {}) {
 		// 造成 autoAnswerDecisions/reconcileJobs 并发执行同一条账本。按 Project 去重。
 		const backgroundBusy = new Map();
 		function tickBackgroundWork(runtime, resumed = false) {
-			if (pluginUpdating || heap.active || usesCore(runtime)) return;
-			const { state } = runtime.service;
+			if (pluginUpdating || heap.active) return;
+			const { state } = runtime.service, core = usesCore(runtime);
+			if (core && !coreHost.get(runtime.id)?.ready) return;                // 还没开工，先不说
 			if (disposed || (!state.timers && !state.outbox && !Object.keys(state.pendingDecisionReplies ?? {}).length)) return;
 			if (state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) return;
 			if (backgroundBusy.has(runtime.id)) {
@@ -1548,8 +1552,9 @@ export function apply(ctx, config = {}) {
 				return;
 			}
 			backgroundBusy.set(runtime.id, false);
-			void collectDueWork(runtime.service, runtime.id).then((plans) => {
-				for (const plan of plans) deferredWakes.defer({ kind: 'inbox', projectId: runtime.id, memberId: plan.memberId, plan });
+			void collectDueWork(runtime.service, runtime.id).then(async (plans) => {
+				if (core) for (const plan of plans) await coreHost.due(runtime, plan);
+				else for (const plan of plans) deferredWakes.defer({ kind: 'inbox', projectId: runtime.id, memberId: plan.memberId, plan });
 			}).catch(error => {
 				diag.append({ ev: 'background.tick.fail', projectId: runtime.id, message: error.message });
 			}).finally(() => {
@@ -3521,8 +3526,8 @@ export function apply(ctx, config = {}) {
 		function concurrencySnapshot(runtime) {
 			const id = runtime.id, core = coreHost.get(id);
 			if (core) {
-				const { limit, running } = core.load;
-				return { limit, configuredLimit: null, running, available: limit === null ? null : Math.max(0, limit - running), queue: [], paused: core.paused !== null };
+				const { limit, max, running } = core.load;
+				return { limit, hostLimit: max, configuredLimit: coreLimit(), running, available: limit === null ? null : Math.max(0, limit - running), source: 'project', queue: [], paused: core.paused !== null };
 			}
 			const slots = treeCapacity.snapshot(hosts.get(id)?.agent, serviceOf(ctx, 'subagents'));
 			const queue = deferredWakes.memberQueue(id);
@@ -3572,7 +3577,7 @@ export function apply(ctx, config = {}) {
 			concurrencyFrames.set(id, timer);
 		}
 		function syncDispatch(runtime) {
-			if (usesCore(runtime)) { markConcurrency(runtime.id); return; }
+			if (usesCore(runtime)) { coreHost.get(runtime.id)?.look(); markConcurrency(runtime.id); return; }
 			queueReviews(runtime);
 			markConcurrency(runtime.id);
 			const held = holdQueue(runtime);
@@ -4683,7 +4688,7 @@ export function apply(ctx, config = {}) {
 							}
 						}
 						inbox.sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0));
-						const gitMode = await gitModeFor(bootstrapRuntime).controller.readiness();
+						const gitMode = usesCore(bootstrapRuntime) ? null : await gitModeFor(bootstrapRuntime).controller.readiness();      // 核心自己管 git
 						return send(res, {
 							...bootstrap,
 							collaboration: bootstrapRuntime.collaboration,

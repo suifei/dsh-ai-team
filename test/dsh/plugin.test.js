@@ -184,6 +184,27 @@ test('同一个工程师同时做两条任务，后开始的先做完：界面�
 	const end = await d.until(d.said('全部目标已完成，可以验收'), '交付'); assert.equal(end.members.find((row) => row.id === member.id).status, 'idle');
 });
 
+test('界面上设的并发上限管得住新核心：和项目配置取小的，改大了马上接着开；旧核心的流程编排、Git 并行这些不再给出来', { timeout: 60_000 }, async (t) => {
+	let own = 1; const gate = {}, hold = (id) => (gate[id] ??= (() => { let open; const wait = new Promise((done) => { open = done; }); return { wait, open }; })()); t.after(() => { for (const id of ['a', 'b', 'c']) hold(id).open(); });
+	const d = await desk(t, { pmo: planner([['a', []], ['b', []], ['c', []]]), qa: async (s) => { await s.call('verdict', { pass: true }); }, agent: (s) => maker(s, (id) => hold(id).wait) }, { config: { maxConcurrentAgents: { get: () => own } } });
+	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('同意就回复“确认”'), '提案'); await d.send('stream.post', { body: '确认' });
+	const live = () => d.all.filter((row) => row.role === 'agent' && !row.disposed).length; let now = await d.until((view) => live() === 1 && !view.talking, '第一个在做'); await new Promise((resolve) => setTimeout(resolve, 200)); assert.equal(live(), 1, '只许一个'); now = await d.state();
+	assert.deepEqual([now.concurrency.limit, now.concurrency.configuredLimit, now.concurrency.hostLimit, now.concurrency.running, now.concurrency.source, now.concurrency.available], [1, 1, 8, 1, 'project', 0]); assert.deepEqual([now.planOptions, now.gitMode], [null, null]);
+	own = 0; d.host.emit('loader/volatile-update'); await d.until(() => live() === 3, '放开以后三个一起做'); now = await d.state(); assert.deepEqual([now.concurrency.limit, now.concurrency.configuredLimit], [8, null]);
+	for (const id of ['a', 'b', 'c']) hold(id).open(); await d.until(d.said('全部目标已完成，可以验收'), '交付');
+});
+
+test('到点的跟进交给负责人，和人类说的话一样排队；周期的接着排下一次；停着的时候不说；通知照样写进对话', { timeout: 60_000 }, async (t) => {
+	t.mock.timers.enable({ apis: ['setInterval'] });                       // 每分钟看一遍有没有到点的，不真等一分钟
+	const heard = [], d = await desk(t, { pmo: async (s) => { const line = /^chat \d+, human, [^\n]*not answered yet: (.*)$/m.exec(s.brief)?.[1]; if (line) heard.push(line); return line ? '知道了。' : '没有缺口'; } }), past = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+	const minute = () => t.mock.timers.tick(60_000), timer = (now, id) => now.alwaysOn.timers.find((row) => row.id === id), qa = (await d.state()).agents.find((row) => row.qa);
+	await d.send('timer.schedule', { id: 'report', memberId: qa.id, body: '看看测试报告', dueAt: past(25), intervalMinutes: 10 }); await d.send('timer.schedule', { id: 'once', memberId: 'mem_lead', body: '问问进度', dueAt: past(1) }); await d.send('timer.schedule', { id: 'later', memberId: 'mem_lead', body: '还没到', dueAt: past(-60) }); await d.send('notification.queue', { id: 'note', body: '今晚停机维护' });
+	await d.send('project.runState', { runState: 'stopped' }); await d.until((now) => now.project.runState === 'stopped', '停下'); minute(); await new Promise((resolve) => setTimeout(resolve, 100)); assert.deepEqual([heard, timer(await d.state(), 'once').status], [[], 'scheduled'], '停着的时候不说');
+	await d.send('project.runState', { runState: 'running' }); await d.until((now) => now.project.runState !== 'stopped', '接着做'); let now = await d.until((view) => { minute(); return heard.length === 2 && !view.talking; }, '两条都交给了负责人');
+	assert.deepEqual(heard, [`（定时跟进 report，请 ${qa.name} 来做）看看测试报告`, `（定时跟进 once，请 ${now.agents.find((row) => row.id === 'mem_lead').name} 来做）问问进度`]); assert.deepEqual([timer(now, 'once').status, timer(now, 'once').nextDueAt, timer(now, 'later').status], ['done', null, 'scheduled']); const { status, nextDueAt } = timer(now, 'report'); assert.equal(status, 'scheduled'); assert.ok(nextDueAt > Date.now() && nextDueAt <= Date.now() + 10 * 60_000, '错过的几次合成一次，沿原来的时间接着排');
+	assert.ok(now.stream.some((row) => row.body === '今晚停机维护')); minute(); await d.reopen(); minute(); now = await d.until((view) => view.stream.length > 0, '重开'); await new Promise((resolve) => setTimeout(resolve, 200)); assert.equal(heard.length, 2, '说过的不再说'); assert.equal(now.stream.filter((row) => row.body?.startsWith('（定时跟进')).length, 2);
+});
+
 test('界面上写的常驻指令和偏好：每个角色的会话都带着；守则写在哪，对话里说一次', { timeout: 60_000 }, async (t) => {
 	const d = await desk(t, { pmo: planner([['a', []]]), qa: async (s) => { await s.call('verdict', { pass: true }); }, agent: (s) => maker(s) });
 	await d.send('memory.save', { id: 'lang', category: 'instruction', body: '回复一律用中文' }); await d.send('memory.save', { id: 'pace', category: 'preference', body: '先出能跑的版本' }); await d.send('memory.save', { id: 'wiki', category: 'reference', body: '旧接口说明在第 12 页' });
