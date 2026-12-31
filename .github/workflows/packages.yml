@@ -26,7 +26,7 @@ jobs:
         node: ['22.19', '24']
         package: [intent, git, hub, memory, core]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +47,9 @@ jobs:
       - name: Dependencies of the core
         if: matrix.package == 'core'
         run: npm install --prefix packages/core --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+      # Windows 上起一个进程慢得多，核心的测试要 4 倍的时间
       - name: Test
         env:
-          CORE_TEST_WAIT: '60000'
-        run: node --test --test-reporter=spec --test-timeout=600000 "packages/${{ matrix.package }}/test/*.test.js"
+          CORE_TEST_WAIT: ${{ runner.os == 'Windows' && '180000' || '60000' }}
+          POWER_EVERY: ${{ runner.os == 'Windows' && '120' || '40' }}
+        run: node --test --test-reporter=spec --test-timeout=1800000 "packages/${{ matrix.package }}/test/*.test.js"

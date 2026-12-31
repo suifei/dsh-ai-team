@@ -5,13 +5,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Project } from '../index.js';
-import { actor, approve, BASE, COMMANDS, Down, git, leaf, M, put, repo, transcriptOf, untimed } from './kit.js';
+import { actor, after, approve, BASE, COMMANDS, Down, git, leaf, M, most, put, repo, transcriptOf, untimed, WAIT } from './kit.js';
 
 /** 新目录，身份写在单独的 git 设置里，不碰用这台电脑的人的设置。 */
 function folder(t, files = BASE, identity = '[user]\nname = 张三\nemail = zhang@example.com\n') {
 	const home = mkdtempSync(join(tmpdir(), 'ai-team-core-')), root = join(home, 'proj'), before = process.env.GIT_CONFIG_GLOBAL;
 	mkdirSync(root); put(root, files); writeFileSync(join(home, 'gitconfig'), identity); process.env.GIT_CONFIG_GLOBAL = join(home, 'gitconfig');
-	t.after(() => { if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = before; rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
+	after(t, () => { if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = before; rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 	return { home, root };
 }
 const engineer = async (s) => { const { files } = JSON.parse(/^\{.*\}$/m.exec(s.brief)[0]); s.put(files); await s.call('check'); await s.call('finish', { approach: '按要求实现', note: '写好了' }); };
@@ -27,9 +27,9 @@ function desk(t, { root, home, pmo = async (s) => { s.step(); return '收到。'
 		library: { transcript: transcriptOf(trace) }, log: (row) => logs.push(row), tell: async (text, about) => { await tell(text, about); said.push({ text, ...about }); }, ...more, ...extra });
 	/** 要说的话不耽误干活，会晚一点点到。等它到了再看。 */
 	const calm = (project) => { for (const name of ['open', 'say']) { const run = project[name].bind(project); project[name] = async (...args) => { const out = await run(...args); await new Promise((resolve) => { setImmediate(resolve); }); return out; }; } return project; };
-	d.project = calm(make()); t.after(() => d.project.close());
+	d.project = calm(make()); after(t, () => d.project.close());
 	d.restart = async (extra) => { await d.project.close(); d.project = calm(make(extra)); await d.project.open(); };
-	d.until = async (check, what) => { for (let n = 0; n < 1500; n += 1) { if (check()) return; const bad = trace.find((row) => row.error); if (bad) throw bad.error; await new Promise((resolve) => setTimeout(resolve, 20)); } assert.fail(`等不到：${what}\n${JSON.stringify({ said: said.map((row) => row.text), logs: logs.slice(-5) }, null, 1)}`); };
+	d.until = async (check, what) => { for (let n = 0; n < WAIT / 20; n += 1) { if (check()) return; const bad = trace.find((row) => row.error); if (bad) throw bad.error; await new Promise((resolve) => setTimeout(resolve, 20)); } assert.fail(`等不到：${what}\n${JSON.stringify({ said: said.map((row) => row.text), logs: logs.slice(-5) }, null, 1)}`); };
 	d.heard = (text) => said.some((row) => row.text.includes(text));
 	/** PMO 最近一次看到的对话，它自己的“收到。”不算。哪几句还没答，在 queue.test.js 里核对。 */
 	d.chat = () => (/# The latest conversation\n([\s\S]*?)\n\n#/.exec(untimed(trace.findLast((row) => row.kind === 'talk')?.brief ?? ''))?.[1] ?? '').replaceAll(', not answered yet:', ':').split('\n').filter((line) => line && !/, PMO: 收到。$|^\(The human’s messages are answered one by one\./.test(line));
@@ -38,7 +38,7 @@ function desk(t, { root, home, pmo = async (s) => { s.step(); return '收到。'
 	return d;
 }
 
-test('从一个普通文件夹走到交付，只靠这一个入口：建仓库、提案、说声“好”、开发、审查、交付；关掉重开，说过的不再说一遍', { timeout: 60_000 }, async (t) => {
+test('从一个普通文件夹走到交付，只靠这一个入口：建仓库、提案、说声“好”、开发、审查、交付；关掉重开，说过的不再说一遍', { timeout: most(60_000) }, async (t) => {
 	const place = folder(t), d = desk(t, { ...place, pmo: planner([leaf('a', { 'src/a.mjs': 'export {};\n' }), leaf('b', { 'src/b.mjs': 'export {};\n' }, { deps: ['a'] })]) }), { project } = d;
 	assert.deepEqual(project.view(), { ready: false, paused: null, goals: [], tasks: [], agreements: [], proposal: null, queue: [], sessions: [] });
 	assert.equal(await project.open(), false); assert.match(d.said[0].text, /不是 git 仓库[\s\S]*4 个文件[\s\S]*- src\/core\.mjs[\s\S]*回复“创建仓库”/); assert.equal(d.said[0].setup, true);
@@ -54,7 +54,7 @@ test('从一个普通文件夹走到交付，只靠这一个入口：建仓库�
 	const told = d.said.length; await d.restart(); assert.equal(d.project.ready, true); await new Promise((resolve) => setTimeout(resolve, 200)); assert.equal(d.said.length, told); assert.equal(d.project.view().tasks.length, 2);
 });
 
-test('还不能开工的每一种情况：说清楚差什么、怎么办；弄好以后说一声就接着来，不用重启', { timeout: 60_000 }, async (t) => {
+test('还不能开工的每一种情况：说清楚差什么、怎么办；弄好以后说一声就接着来，不用重启', { timeout: most(60_000) }, async (t) => {
 	const { home, root } = folder(t, {}, '[user]\nuseConfigOnly = true\n'), put_ = (text) => writeFileSync(join(home, 'gitconfig'), text), first = async (dir, more = {}) => { const d = desk(t, { root: dir, home, ...more }); await d.project.open(); return d; };
 	assert.match((await first(join(home, '没有'))).said[0].text, /^项目目录 .*没有 不存在。处理好之后/); assert.match((await first(homedir())).said[0].text, existsSync(join(homedir(), '.git')) ? /./ : /太大了，不能整个建成一个项目的仓库/);
 	const empty = await first(root); assert.match(empty.said[0].text, /^git 还没有设置提交身份/, '建仓库要提交一次，没有身份建不成，所以先说这个'); await empty.project.close();
@@ -66,7 +66,7 @@ test('还不能开工的每一种情况：说清楚差什么、怎么办；弄�
 	await d.answered('PMO 看到之前的话'); assert.deepEqual(d.chat(), ['chat 1, human: 设好了', 'chat 2, human: 这回设好了']);
 });
 
-test('问过要不要建仓库以后，人类自己建好了：再说一声“好”就开工，他没提交的东西不替他提交；打不开时说明原因', { timeout: 30_000 }, async (t) => {
+test('问过要不要建仓库以后，人类自己建好了：再说一声“好”就开工，他没提交的东西不替他提交；打不开时说明原因', { timeout: most(30_000) }, async (t) => {
 	const { home } = folder(t);
 	for (const broken of [false, true]) {
 		const root = join(home, broken ? 'b' : 'a'); mkdirSync(root); put(root, BASE); const d = desk(t, { root, home }); await d.project.open(); assert.match(d.said[0].text, /回复“创建仓库”/);
@@ -77,7 +77,7 @@ test('问过要不要建仓库以后，人类自己建好了：再说一声“�
 	}
 });
 
-test('认不出主分支：问人类，怎么回答都认得；写进设置，原来的设置和注释都在；设置里写的分支不存在，也问', { timeout: 60_000 }, async (t) => {
+test('认不出主分支：问人类，怎么回答都认得；写进设置，原来的设置和注释都在；设置里写的分支不存在，也问', { timeout: most(60_000) }, async (t) => {
 	const { home } = folder(t), root = repo(BASE, { branch: 'develop' }), file = join(root, '.ai-team', 'config.yaml'); git(root, 'branch', 'feature/x'); git(root, 'branch', 'issue/7');
 	put(root, { '.ai-team/config.yaml': '# 我们组的设置\nmain: gone   # 以前叫这个\nquota: 2\n' });
 	const d = desk(t, { root, home }); await d.project.open(); assert.match(d.said[0].text, /^设置里写的主分支是 gone，但没有这个分支。现有分支：develop、feature\/x。/); assert.doesNotMatch(d.said[0].text, /issue/);
@@ -86,7 +86,7 @@ test('认不出主分支：问人类，怎么回答都认得；写进设置，�
 	await d.until(() => d.chat().length > 0, 'PMO'); assert.deepEqual(d.chat(), ['chat 1, human: 先做导出功能']);
 });
 
-test('开工前的问答，词表没认出来的问一次模型：建不建仓库、哪个是主分支；没答上来、没有成员、宿主不让开会话，都照没认出来办，话留给 PMO', { timeout: 60_000 }, async (t) => {
+test('开工前的问答，词表没认出来的问一次模型：建不建仓库、哪个是主分支；没答上来、没有成员、宿主不让开会话，都照没认出来办，话留给 PMO', { timeout: most(60_000) }, async (t) => {
 	const { home } = folder(t), book = { 芝麻开门: 'create', 木头人: 'no', 月亮真圆: 'other', 有年头的那条: 'trunk', 新的那条: 'none of these' }, decide = async ({ message }) => book[message] ?? '说不好', asked = (d) => (d.trace.choices ?? []).map((row) => row.message);
 	const make = async (name, more = {}, branches = []) => { const root = join(home, name); mkdirSync(root); put(root, BASE); if (branches.length > 0) { git(root, 'init', '-q', '-b', branches[0]); git(root, 'add', '-A'); git(root, 'commit', '-qm', '起点'); for (const branch of branches.slice(1)) git(root, 'branch', branch); } const d = desk(t, { root, home, decide, ...more }); await d.project.open(); return d; };
 	const d = await make('a'); for (const text of ['木头人', '月亮真圆', '不好说']) { assert.equal(await d.project.say(text), 'setup'); assert.equal(d.project.ready, false, text); assert.match(d.said.at(-1).text, /^已记下[\s\S]*创建仓库/); }
@@ -97,7 +97,7 @@ test('开工前的问答，词表没认出来的问一次模型：建不建仓�
 	for (const [name, more, n] of [['d', { roster: () => ({ pmo: null, agents: [], qas: [] }) }, 0], ['e', { held: () => true }, 0], ['f', { decide: async () => { throw new Down('503'); } }, 1]]) { const off = await make(name, more); await off.project.say('芝麻开门'); assert.equal(off.project.ready, false, name); assert.equal(asked(off).length, n, name); assert.match(off.said.at(-1).text, /^已记下/); }
 });
 
-test('设置写错、任务库坏了：说明原因，文件一个字节都不动；改好以后再说一句就能开工', { timeout: 30_000 }, async (t) => {
+test('设置写错、任务库坏了：说明原因，文件一个字节都不动；改好以后再说一句就能开工', { timeout: most(30_000) }, async (t) => {
 	const { home } = folder(t), root = repo(), file = join(root, '.ai-team', 'config.yaml'); put(root, { '.ai-team/config.yaml': 'quota: [2\n' });
 	const d = desk(t, { root, home }); assert.equal(await d.project.open(), false); assert.match(d.said[0].text, /^团队没能开工：.*config\.yaml 不是正确的 YAML/);
 	writeFileSync(file, 'loop: 3\n'); await d.project.say('改好了'); assert.match(d.said[1].text, /^团队没能开工：.*不认识的配置项 loop/); writeFileSync(file, 'quota: 2\n');
@@ -105,19 +105,19 @@ test('设置写错、任务库坏了：说明原因，文件一个字节都不�
 	rmSync(join(root, '.ai-team', 'hub.db')); await d.project.say('这回好了'); assert.equal(d.project.ready, true); await d.answered(); assert.deepEqual(d.chat(), ['改好了', '再试', '这回好了'].map((text, n) => `chat ${n + 1}, human: ${text}`), '说过的话一句都不丢，先后也不乱');
 });
 
-test('同一个项目不能让两个程序一起带：后来的说清楚，不碰任何东西；先来的关掉以后，说一声就接上，刚才说的话都在', { timeout: 30_000 }, async (t) => {
+test('同一个项目不能让两个程序一起带：后来的说清楚，不碰任何东西；先来的关掉以后，说一声就接上，刚才说的话都在', { timeout: most(30_000) }, async (t) => {
 	const { home } = folder(t), root = repo(), one = desk(t, { root, home }), two = desk(t, { root, home }); await one.project.open(); await one.project.say('先做导出'); await one.until(() => one.chat().length > 0, 'PMO');
 	assert.equal(await two.project.open(), false); assert.match(two.said[0].text, /^团队没能开工：这个项目正由另一个程序（或者另一个窗口）带着/); assert.equal(await two.project.say('再做导入'), 'failed'); assert.equal(two.trace.length, 0); assert.equal(one.project.view().ready, true);
 	await one.project.close(); await two.project.say('那边关掉了'); assert.equal(two.project.ready, true); await two.answered(); assert.deepEqual(two.chat().filter((row) => row.includes('human')).map((row) => row.split(': ')[1]), ['先做导出', '再做导入', '那边关掉了']);
 });
 
-test('程序说话用人类的语言：还没说过话看宿主，说过话看他说的；中途换了也跟着换', { timeout: 30_000 }, async (t) => {
+test('程序说话用人类的语言：还没说过话看宿主，说过话看他说的；中途换了也跟着换', { timeout: most(30_000) }, async (t) => {
 	const { home, root } = folder(t), d = desk(t, { root, home, language: 'zh' }); await d.project.open(); assert.match(d.said[0].text, /项目目录不是 git 仓库/);
 	await d.project.say('Build me a small to-do app'); assert.match(d.said[1].text, /^Noted\. I will take care of it once work starts\./); await d.project.say('yes, go ahead'); assert.equal(d.project.ready, true); await d.until(() => d.heard('The team rules are ready'), '英文的说明'); assert.equal(d.project.language, 'en');
 	await d.project.halt(); await d.until(() => d.heard('Paused. No new work will start.'), '英文的暂停'); await d.project.say('继续吧'); await d.until(() => d.heard('已恢复运行。'), '改说中文'); assert.equal(d.project.language, 'zh');
 });
 
-test('宿主没接住的话再给一次，不会丢；没接住的时候后面的先等着，先后不乱', { timeout: 30_000 }, async (t) => {
+test('宿主没接住的话再给一次，不会丢；没接住的时候后面的先等着，先后不乱', { timeout: most(30_000) }, async (t) => {
 	const { home } = folder(t), root = repo(); let broken = 3; const d = desk(t, { root, home, tell: async () => { if (broken-- > 0) throw new Error('界面还没起来'); } });
 	await d.project.open(); await d.project.say('在吗'); await d.until(() => d.heard('收到。'), 'PMO 的回复'); assert.equal(d.logs.filter((row) => row.ev === 'core.tell.fail').length, 3); assert.match(d.said[0].text, /^团队守则写好了/); assert.deepEqual(d.said.map((row) => row.kind), ['team', 'reply']);
 	// 说到一半关掉：等它说完再关，下次打开不重复
@@ -126,7 +126,7 @@ test('宿主没接住的话再给一次，不会丢；没接住的时候后面�
 	assert.equal(slow.said.length, 1); await slow.restart(); await new Promise((resolve) => setTimeout(resolve, 200)); assert.equal(slow.said.length, 1);
 });
 
-test('宿主的界面卡住了，或者正等着 say 返回才显示下一句：活照干，话照收，关也关得掉；没接住的下次打开再说', { timeout: 30_000 }, async (t) => {
+test('宿主的界面卡住了，或者正等着 say 返回才显示下一句：活照干，话照收，关也关得掉；没接住的下次打开再说', { timeout: most(30_000) }, async (t) => {
 	const { home, root: bare } = folder(t), root = repo(), order = []; let showing = Promise.resolve();
 	// 有的软件收话和显示排在同一个队里：say 没返回，显示就排不上
 	const d = desk(t, { root: bare, home, tell: (text) => showing.then(() => { order.push(text.slice(0, 5)); }) }), type = (text) => { showing = d.project.say(text); return showing; }; showing = d.project.open(); await showing;
@@ -135,7 +135,7 @@ test('宿主的界面卡住了，或者正等着 say 返回才显示下一句：
 	const next = desk(t, { root, home }); await next.project.open(); await next.until(() => next.heard('收到。') && next.heard('已暂停'), '没接住的话');
 });
 
-test('连着说几句，先后不乱；界面把目标又发一遍，不交给 PMO 两次；第一次接管时，以前的对话只当背景', { timeout: 60_000 }, async (t) => {
+test('连着说几句，先后不乱；界面把目标又发一遍，不交给 PMO 两次；第一次接管时，以前的对话只当背景', { timeout: most(60_000) }, async (t) => {
 	const at = Date.now(), human = (text, more) => ({ who: 'human', text, at, ...more }), team = (text, more) => ({ who: 'team', text, at, ...more }), { home, root: bare } = folder(t);
 	const seen = async (history, words = [], root = repo()) => { const d = desk(t, { root, home, history: () => history }); const opening = d.project.open(), said = words.map((text) => d.project.say(text)); await opening; await Promise.all(said); await d.answered(); await d.until(() => d.project.load.running === 0, '说完'); await d.project.close(); return d.chat(); };
 	assert.deepEqual(await seen({}, ['一', '二', '三']), ['chat 1, human: 一', 'chat 2, human: 二', 'chat 3, human: 三']);
@@ -146,7 +146,7 @@ test('连着说几句，先后不乱；界面把目标又发一遍，不交给 P
 	const old = desk(t, { root: repo(), home, history: () => ({ rows: [{ ...human('很久以前说的'), at: at - 3 * 86400_000 }], stopped: true }) }); await old.project.open(); assert.equal(old.project.paused, 'human', '本来停着的保持停着'); assert.equal(old.trace.length, 0); assert.equal(existsSync(join(bare, '.git')), false);
 });
 
-test('排着队的话，界面看得到、挑得出：先后、轮到没有、宿主自己的编号和附件；挑一句立即发送，撤回一句；回复写明答的是哪几句', { timeout: 30_000 }, async (t) => {
+test('排着队的话，界面看得到、挑得出：先后、轮到没有、宿主自己的编号和附件；挑一句立即发送，撤回一句；回复写明答的是哪几句', { timeout: most(30_000) }, async (t) => {
 	const { home } = folder(t), root = repo(), file = { type: 'file', name: '数据.csv', from: '宿主自己的' }; let go; const wait = new Promise((resolve) => { go = resolve; }), queue = () => d.project.view().queue.map(({ text, state }) => `${text} ${state}`);
 	const d = desk(t, { root, home, pmo: async (s) => { if (d.trace.length === 1) { await wait; await s.call('read_memory', {}); assert.match(untimed(s.notes[0]), /chat 3, human: 三/); } s.step(); return `答${d.trace.length}`; } }); await d.project.open(); assert.equal(await d.project.sendNow(1), false); assert.equal(await d.project.withdraw(1), false);
 	assert.equal(await d.project.say('一', { ref: '甲' }), 'heard'); await d.until(() => d.trace.length === 1, 'PMO'); assert.equal(await d.project.say('二', { files: [file] }), 'queued'); assert.equal(await d.project.say('三', { ref: '丙' }), 'queued'); await d.project.say('四'); assert.equal(await d.project.say('五', { ref: '戊', now: true }), 'heard');
@@ -155,7 +155,7 @@ test('排着队的话，界面看得到、挑得出：先后、轮到没有、�
 	assert.deepEqual(d.said.filter((row) => row.kind === 'reply').map(({ text, answers }) => [text, answers]), [['答1', ['甲', '丙', '戊']], ['答2', [2]]]); assert.deepEqual(d.project.view().queue, []); assert.doesNotMatch(d.chat().join(), /四/); await d.project.halt(); await d.until(() => d.heard('已暂停'), '暂停'); assert.equal('answers' in d.said.at(-1), false, '程序自己说的，没有回答谁');
 });
 
-test('停和继续、歇下和接着做、关掉：什么时候点都行，还没开工也算数；宿主的回调出错，不影响干活', { timeout: 60_000 }, async (t) => {
+test('停和继续、歇下和接着做、关掉：什么时候点都行，还没开工也算数；宿主的回调出错，不影响干活', { timeout: most(60_000) }, async (t) => {
 	const { home, root } = folder(t), d = desk(t, { root, home, changed: () => { throw new Error('界面刷新失败'); }, history: () => { throw new Error('读不到'); } });
 	await d.project.open(); await d.project.halt(); assert.equal(d.project.paused, 'human'); await d.project.say('做个小工具'); await d.project.say('创建仓库'); assert.equal(d.project.ready, true); assert.equal(d.project.paused, 'human'); assert.ok(!d.heard('已暂停'), '开工前就停着的，不用再说一遍');
 	await d.until(() => d.heard('收到。'), '停着也要回应人类'); await d.project.proceed(); await d.project.proceed(); await d.until(() => d.heard('已恢复运行。'), '继续'); assert.equal(d.said.filter((row) => row.text === '已恢复运行。').length, 1); assert.ok(d.logs.some((row) => row.ev === 'core.changed.fail') && d.logs.some((row) => row.ev === 'core.history.fail'));
@@ -164,7 +164,7 @@ test('停和继续、歇下和接着做、关掉：什么时候点都行，还�
 	const quick = desk(t, { root, home }), opening = quick.project.open(); await quick.project.close(); assert.equal(await opening, false, '还在打开就关掉'); const asleep = desk(t, { root, home }); void asleep.project.rest(); await asleep.project.open(); await asleep.project.say('有人吗'); await new Promise((resolve) => setTimeout(resolve, 150)); assert.equal(asleep.trace.length, 0, '归档的项目打开也不开工');
 });
 
-test('设置里给角色指定了模型，以设置为准；没指定的用宿主给的；没写服务商，就用成员平时那个', { timeout: 30_000 }, async (t) => {
+test('设置里给角色指定了模型，以设置为准；没指定的用宿主给的；没写服务商，就用成员平时那个', { timeout: most(30_000) }, async (t) => {
 	const { home } = folder(t), root = repo(); put(root, { '.ai-team/config.yaml': 'roles:\n  pmo:\n    models:\n      - provider: other\n        model: 大模型\n  qa:\n    models:\n      - model: 细心的\n' }); const d = desk(t, { root, home, pmo: planner([leaf('a', { 'src/a.mjs': 'export {};\n' })]) });
 	await d.project.open(); await d.project.say('加常量'); await d.until(() => d.heard('回复“确认”'), '提案'); await d.project.say('确认'); await d.until(() => d.heard('可以验收'), '交付'); assert.deepEqual([...new Set(d.trace.map((row) => `${row.role} ${row.provider} ${row.model}`))].sort(), ['agent test m1', 'pmo other 大模型', 'qa test 细心的']);
 });

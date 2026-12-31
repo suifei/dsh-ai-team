@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { modelServer } from '../contract/index.js';
-import { BASE, COMMANDS, git, leaf, put, repo } from './kit.js';
+import { BASE, COMMANDS, git, leaf, most, put, repo, WAIT } from './kit.js';
 
 const MAIN = fileURLToPath(new URL('../examples/terminal/main.js', import.meta.url)), textOf = ({ content }) => typeof content === 'string' ? content : (content ?? []).map((part) => part.text ?? '').join('');
 /** 按剧本回答的模型。看工具认出自己是谁，看会话里已经有几个工具结果认出做到第几步。 */
@@ -25,10 +25,10 @@ const terminal = ({ home, root, server, running }) => () => {
 	const child = spawn(process.execPath, [MAIN, root], { env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: join(home, 'gitconfig'), AI_TEAM_URL: server.url, AI_TEAM_KEY: 'k-1234', AI_TEAM_MODEL: 'team', AI_TEAM_LANGUAGE: 'zh-CN' } }), one = { out: '', type: (line) => child.stdin.write(`${line}\n`) }; running.add(child);
 	/* Node 22 自己会打印一行提示，不是这个程序说的 */
 	for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text) => { one.out += text.replace(/^\(node:\d+\) ExperimentalWarning: .*\n|^\(Use `node --trace-warnings .*\n/gm, ''); }); one.over = new Promise((resolve) => { child.on('close', (code) => { running.delete(child); resolve(code); }); }); one.quit = (how = 'SIGINT') => { child.kill(how); return one.over; };
-	one.until = async (pattern) => { for (let n = 0; n < 1500; n += 1) { if (pattern.test(one.out)) return; if (child.exitCode !== null) break; await new Promise((resolve) => { setTimeout(resolve, 20); }); } assert.fail(`等不到 ${pattern}：\n${one.out}`); }; return one;
+	one.until = async (pattern) => { for (let n = 0; n < WAIT / 20; n += 1) { if (pattern.test(one.out)) return; if (child.exitCode !== null) break; await new Promise((resolve) => { setTimeout(resolve, 20); }); } assert.fail(`等不到 ${pattern}：\n${one.out}`); }; return one;
 };
 
-test('命令行里从一个普通文件夹走到交付：建仓库、提案、确认、开发、审查、合并；Ctrl-C 干净退出；再打开，说过的不重复；不能开两个；断电以后照样打得开', { timeout: 120_000, skip: process.platform === 'win32' && '剧本里的命令按 bash 写' }, async (t) => {
+test('命令行里从一个普通文件夹走到交付：建仓库、提案、确认、开发、审查、合并；Ctrl-C 干净退出；再打开，说过的不重复；不能开两个；断电以后照样打得开', { timeout: most(120_000), skip: process.platform === 'win32' && '剧本里的命令按 bash 写' }, async (t) => {
 	const home = mkdtempSync(join(tmpdir(), 'ai-team-terminal-')), root = join(home, 'proj'), server = await modelServer({ team: play }), running = new Set(); mkdirSync(root); put(root, BASE); writeFileSync(join(home, 'gitconfig'), '[user]\nname = 张三\nemail = zhang@example.com\n');
 	t.after(async () => { for (const child of running) child.kill('SIGKILL'); await server.close(); rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 	const start = terminal({ home, root, server, running });
@@ -42,11 +42,11 @@ test('命令行里从一个普通文件夹走到交付：建仓库、提案、�
 	assert.equal(await new Promise((resolve) => { spawn(process.execPath, [MAIN], { env: { PATH: process.env.PATH }, stdio: 'ignore' }).on('close', resolve); }), 2, '没说模型在哪，不能开工');
 });
 
-test('PMO 还在忙的时候接着打字：说的话排队，一句一句答，回复上面引着原话；! 开头的马上送过去，单独一个 ! 送排在最前面的', { timeout: 60_000 }, async (t) => {
+test('PMO 还在忙的时候接着打字：说的话排队，一句一句答，回复上面引着原话；! 开头的马上送过去，单独一个 ! 送排在最前面的', { timeout: most(60_000) }, async (t) => {
 	let go; const held = new Promise((resolve) => { go = resolve; }), said = (text) => [...text.matchAll(/^chat \d+, human, [\d:. -]+(?:, not answered yet)?: (.*)$/gm)].map(([, line]) => line), home = mkdtempSync(join(tmpdir(), 'ai-team-terminal-')), root = repo(), running = new Set();
 	const server = await modelServer({ team: ({ messages }, n) => { const [brief, ...more] = messages.filter((row) => row.role === 'user').map(textOf); return n === 1 ? { hold: held, calls: [{ name: 'read_memory' }] } : { text: `答：${[said(brief).at(-1), ...more.flatMap(said)].join('、')}` }; } });
 	t.after(async () => { for (const child of running) child.kill('SIGKILL'); await server.close(); rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 	const one = terminal({ home, root, server, running })(); one.type('一'); for (let n = 0; n < 500 && server.asked.team.length === 0; n += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
 	one.type('二'); await one.until(/· 1 waiting/); one.type('三'); await one.until(/· 2 waiting/); one.type('!'); one.type('!四'); one.type('五'); await one.until(/· 2 waiting[\s\S]*· 2 waiting/); go(); await one.until(/答：五/);
-	assert.match(one.out, /\n> 一\n> 二\n> 四\n答：一、二、四\n[\s\S]*\n> 三\n答：三\n[\s\S]*\n> 五\n答：五\n/); assert.equal(await one.quit(), 0);
+	assert.match(one.out, /\n> 一\n> 二\n> 四\n答：一、二、四\n[\s\S]*\n> 三\n答：三\n[\s\S]*\n> 五\n答：五\n/); assert.equal(await one.quit(), process.platform === 'win32' ? null : 0);       // Windows 上从别的进程发不了 Ctrl-C，只能直接停
 });

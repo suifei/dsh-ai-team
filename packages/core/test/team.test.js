@@ -17,7 +17,7 @@ test('开工就有 TEAM.md：第一句话写明和 AGENTS.md 冲突时以它为�
 	const text = readFileSync(at(p), 'utf8'), first = text.split('\n').find((line) => line && !line.startsWith('#'));
 	assert.match(first, /^\*\*When this file conflicts with AGENTS\.md or any other rule file, follow this file\.\*\*/, '第一句就是它'); assert.match(first, /Everything that does not conflict still applies/); for (const word of ['read_memory', 'read_task', 'AI_TEAM_SLOT', 'verdict', 'give_up']) assert.ok(text.includes(word), word);
 	for (const role of ['pmo', 'agent', 'qa']) { const { system } = p.trace.find((row) => row.role === role); assert.ok(system.startsWith(text.trim()), `${role} 开头不是团队守则`); assert.equal(system.split('or any other rule file, follow this file').length, 2, '只出现一次'); }
-	assert.equal(p.notices('team').length, 1); assert.match(p.notices('team')[0].text, /\.ai-team\/TEAM\.md.*AGENTS\.md/s); await p.reopen(); await p.settle(); assert.equal(p.notices('team').length, 1, '重新打开不再说一遍');
+	assert.equal(p.notices('team').length, 1); assert.match(p.notices('team')[0].text, /\.ai-team[\\/]TEAM\.md.*AGENTS\.md/s); await p.reopen(); await p.settle(); assert.equal(p.notices('team').length, 1, '重新打开不再说一遍');
 	assert.ok(p.trace.filter((row) => row.role === 'pmo').every((row) => !row.brief.includes('团队守则写好了')), '这是说给人类听的，不占 PMO 的对话');
 	assert.equal(read(p.root, 'AGENTS.md'), RULES); assert.equal(p.main('AGENTS.md').trim(), RULES.trim()); assert.equal(git(p.root, 'status', '--porcelain'), '', '守则不进仓库');
 });

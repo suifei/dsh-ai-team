@@ -9,7 +9,7 @@ import { existsSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { BASE, git, leaf, project, put, read } from './kit.js';
+import { BASE, git, leaf, most, project, put, read } from './kit.js';
 
 const CHILD = fileURLToPath(new URL('power-child.js', import.meta.url)), WINDOWS = process.platform === 'win32', seeds = (process.env.POWER_SEEDS ?? '1').split(',').map(Number), KILLS = Number(process.env.POWER_KILLS ?? 12), EVERY = Number(process.env.POWER_EVERY ?? 40), PARALLEL = Number(process.env.POWER_PARALLEL ?? 3);
 const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -41,7 +41,7 @@ async function whole(t, root, many, story) {
 	} finally { await p.close(); }
 }
 
-for (const seed of seeds) test(`一个项目从头到尾，断了一次又一次 ${seed}`, { timeout: 300_000 }, async (t) => {
+for (const seed of seeds) test(`一个项目从头到尾，断了一次又一次 ${seed}`, { timeout: most(300_000) }, async (t) => {
 	const r = rng(seed), many = 7, root = await begun(many, r), at = [], states = new Set(); let done = false;
 	for (let n = 0; n < KILLS && !done; n += 1) { const row = await run(root, seed * 100 + n, 1 + Math.floor(r() * 250), r, 'changes'); if (row.done) done = true; else { at.push(`${row.cut}（${row.state}）`); states.add(row.state); } if (r() < 0.5) later(join(root, '.git')); }
 	const story = `停过 ${at.length} 次：\n${at.join('\n')}`; if (!done) assert.ok((await run(root, seed, 0, r)).done > 0, story); const { runs, aborted } = await whole(t, root, many, story);

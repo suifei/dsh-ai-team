@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as core from '../index.js';
 import * as contract from '../contract/index.js';
-import { actor, approve, COMMANDS, leaf, M, repo, transcriptOf } from './kit.js';
+import { actor, approve, COMMANDS, leaf, M, most, repo, transcriptOf } from './kit.js';
 
 const text = (file) => readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''), DTS = text('../index.d.ts');
 /** 按分隔符拆开，括号里面的不拆。 */
@@ -40,7 +40,7 @@ function same(value, want, at, open = false) {
 }
 const fits = (value, name) => assert.equal(wrong(value, name, name), null);
 
-test('会话、工具、界面：真跑一个项目，每个对象都和声明的一样', { timeout: 60_000 }, async (t) => {
+test('会话、工具、界面：真跑一个项目，每个对象都和声明的一样', { timeout: most(60_000) }, async (t) => {
 	const root = repo(), home = mkdtempSync(join(tmpdir(), 'ai-team-types-')), specs = [], results = [], trace = []; t.after(() => rmSync(home, { recursive: true, force: true }));
 	const leaves = [leaf('T1', { 'src/a.mjs': 'export const a = 1;\n' }, { checks: ['node tests/run.mjs'], scope: ['src/'] }), leaf('T2', null, { kind: 'reply' }), leaf('T3', { 'src/b.mjs': '' }, { deps: ['T1'] })], one = (name) => ({ name, models: M('m1') });
 	const play = actor({ qa: approve, agent: async (s) => {

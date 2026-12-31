@@ -107,6 +107,16 @@ export const transcriptOf = (trace, steps = {}) => async (ref) => {
 	return row.calls.flatMap(([name, args, text]) => [{ at: 1, kind: `called ${name}`, text: Object.entries(args).map(([key, value]) => `${key}: ${value}`).join('\n') }, { at: 1, kind: 'result', text }]);
 };
 
+/** 等一件事最多等多久；一条测试最多跑多久。慢的机器用 CORE_TEST_WAIT 放宽，找得出毛病的测试不受影响。 */
+export const WAIT = Number(process.env.CORE_TEST_WAIT) || 30_000, most = (ms) => Math.max(ms, 3 * WAIT);
+
+/** 测试完要收拾的，后来的先收：先关数据库，再删文件夹。测试工具自己是先登记的先做，Windows 上开着的文件删不掉。 */
+const jobs = new WeakMap();
+export function after(t, work) {
+	if (!jobs.has(t)) { jobs.set(t, []); t.after(async () => { const bad = []; for (const one of jobs.get(t).reverse()) try { await one(); } catch (error) { bad.push(error); } if (bad.length > 0) throw bad[0]; }); }
+	jobs.get(t).push(work);
+}
+
 export const M = (...names) => names.map((model) => ({ provider: 'test', model }));
 /** 按任务说明里的 JSON 写文件的工程师：detail 是 {files, stuck, answer}。 */
 export const plan = (issue) => { try { return JSON.parse(issue.detail); } catch { return {}; } };
@@ -144,7 +154,7 @@ export async function project({ files, root = repo(files), leaves = [], goals = 
 }
 
 export async function until(p, test, ms = 30_000) {
-	ms = Number(process.env.CORE_TEST_WAIT) || ms;                         // 机器忙的时候放宽，找得出毛病的测试不受影响
+	ms = Number(process.env.CORE_TEST_WAIT) || ms;
 	const end = Date.now() + ms;
 	for (;;) {
 		const broken = p.trace.find((row) => row.error?.code === 'ERR_ASSERTION');      // 脚本里的断言失败要立刻报出来

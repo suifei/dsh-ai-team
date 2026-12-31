@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coder, COMMANDS, Down, git, leaf, plan, project, put, repo, untimed } from './kit.js';
+import { coder, COMMANDS, Down, git, leaf, most, plan, project, put, repo, untimed } from './kit.js';
 
 const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 test('源码里除了词表和说给人类听的话，没有写死的中文', () => {
@@ -54,12 +54,12 @@ const ZH = { readme: '示例', rule: '每个命令都要支持 --help', accept: 
 /** 真正送出去的每一段文字：来自哪里、内容。 */
 const seen = ({ p, tools }) => ({ model: [...p.trace.flatMap((row) => [['system', row.system], ['brief', row.brief], ...row.notes.map((text) => ['notice', text]), ...row.calls.map(([name, , text]) => [`result of ${name}`, text])]), ...[...tools].map(([name, tool]) => [name, JSON.stringify([tool.description, tool.parameters])])], human: [...p.notices().map((row) => [`to the human: ${row.kind}`, row.text]), ...p.trace.map((row) => ['title', row.title])] });
 
-test('整个项目都用英文时，模型看到的、人类看到的，从头到尾一个汉字都没有', { timeout: 90_000 }, async (t) => {
+test('整个项目都用英文时，模型看到的、人类看到的，从头到尾一个汉字都没有', { timeout: most(90_000) }, async (t) => {
 	const run = await busy(t, 'en', EN), { model, human } = seen(run), all = [...model, ...human], bad = all.filter(([, text]) => HAN.test(text ?? '')).map(([where, text]) => `${where}: ${/.{0,60}[\p{Script=Han}].{0,60}/u.exec(text)[0]}`);
 	assert.deepEqual([...new Set(bad)], []); assert.ok(run.tools.size >= 25 && all.length > 150, `样本太少：${run.tools.size} 个工具，${all.length} 段`);
 });
 
-test('人类说中文时，说给他听的全是中文；模型看到的，除了人和成员自己写的字，全是英文', { timeout: 90_000 }, async (t) => {
+test('人类说中文时，说给他听的全是中文；模型看到的，除了人和成员自己写的字，全是英文', { timeout: most(90_000) }, async (t) => {
 	const run = await busy(t, 'zh', ZH), { model, human } = seen(run), own = [...Object.values(ZH), '起点', '张三', ...run.p.notices().map((row) => row.text)].sort((a, b) => b.length - a.length), strip = (text) => own.reduce((now, word) => now.replaceAll(word, ''), text ?? '');
 	const bad = model.map(([where, text]) => [where, strip(text)]).filter(([, text]) => HAN.test(text)).map(([where, text]) => `${where}: ${/.{0,60}[\p{Script=Han}].{0,60}/u.exec(text)[0]}`); assert.deepEqual([...new Set(bad)], [], '模型看到的');
 	const english = human.map(([where, text]) => [where, strip(text === undefined ? '' : where.startsWith('to') ? text.replace(/\/\S+/g, '') : text)]).filter(([, text]) => /[A-Za-z]{2,}(?:[ ,]+[A-Za-z]{2,}){3,}/.test(text)).map(([where, text]) => `${where}: ${text.slice(0, 160)}`); assert.deepEqual([...new Set(english)], [], '人类看到的');

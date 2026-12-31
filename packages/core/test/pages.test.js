@@ -18,11 +18,13 @@ import { approve, BASE, leaf, plan, project, until } from './kit.js';
 import { bare, crowd, empty, heavy, scene, single } from './scene.js';
 
 const FILE = fileURLToPath(new URL('pages.md', import.meta.url)), MARK = '═══ ', PAGES = new Map(), save = (name) => `/tmp/${name}.md`;
+/** 项目每次开在不同的临时目录，Windows 上路径用反斜杠：都写成一个样子再对。 */
+const moved = (text, root) => text.split(root).map((part, n) => n === 0 ? part : `/项目${part.replace(/^\S*/, (path) => path.replaceAll('\\', '/'))}`).join('');
 const page = (name, text) => { assert.ok(!PAGES.has(name), name); PAGES.set(name, text.trimEnd()); };
 
 /** 用 read_memory 看到的。 */
 async function records(s) {
-	const show = async (name, args, self = 99) => page(`read_memory：${name}`, (await readMemory(s.engine.kit, args, self)).replaceAll(s.root, '/项目'));
+	const show = async (name, args, self = 99) => page(`read_memory：${name}`, moved(await readMemory(s.engine.kit, args, self), s.root));
 	await show('目录', {});
 	for (const id of ['G1', 'G2', 'T1', '#2', 'T3', 'T4', 'T5', '共识', '共识 1', 'agreement 2', 'agreement 3', 'agreement 4', 'agreement 5', 'agreement 6', 'agreement 7', 'agreement 8', 'agreement 9', '提案', 'proposal 1', 'proposal 2', '对话', 'chat 1', 'chat 3', '会话', 'session 1', 'session 2', 'session 3', 'session 4', '项目', '文档', 'notes.txt', '技能', '技能 对账', 'MCP', 'MCP jira', '长期记忆', '长期记忆 旧接口', 'T9', '整数分']) await show(id, { id });
 	await show('正在查的这次会话', { id: 'this session' }, 1);
@@ -88,7 +90,7 @@ async function amounts(t) {
 		['最简项目', bare, [{}, { id: 'G1' }, { id: 'T1' }, { id: '项目' }, { id: '共识' }, { id: '提案' }, { id: '技能' }, { find: '示例' }]],
 		['一件的项目', single, [{}, { id: 'G1' }, { id: 'T1' }, { id: 'T2' }, { id: '项目' }, { id: '共识 1' }, { id: '对话' }, { find: '唯一的一行' }]],
 		['很多的项目', crowd, [{}, { find: '到处都有的词' }, { find: '每次都说的' }, { id: 'docs/长.md', find: '命中' }, { id: 'docs/长.md', find: '藏在中间' }, { find: '藏在中间' }]],
-	]) { const p = await make(t); for (const args of asks) page(`${name}：${args.id ? args.find ? `在 ${args.id} 里找“${args.find}”` : args.id : args.find ? `找“${args.find}”` : '目录'}`, cut((await readMemory(p.engine.kit, args)).replaceAll(p.root, '/项目'))); }
+	]) { const p = await make(t); for (const args of asks) page(`${name}：${args.id ? args.find ? `在 ${args.id} 里找“${args.find}”` : args.id : args.find ? `找“${args.find}”` : '目录'}`, cut(moved(await readMemory(p.engine.kit, args), p.root))); }
 }
 
 /** 每个角色手里的工具：名字、说明、参数。模型每一步都看得到，和提示词一样要紧。 */

@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { approve, BASE, Down, git, leaf, M, project } from './kit.js';
+import { approve, BASE, Down, git, leaf, M, most, project } from './kit.js';
 
 const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const seeds = (process.env.CHAOS_SEEDS ?? '1,2').split(',').map(Number);
 
-for (const seed of seeds) test(`混乱测试 ${seed}`, { timeout: 540_000 }, async (t) => {
+for (const seed of seeds) test(`混乱测试 ${seed}`, { timeout: most(540_000) }, async (t) => {
 	const r = rng(seed), chance = (p) => r() < p, count = 8;
 	const clock = { extra: 0, now: () => Date.now() + clock.extra };
 	const leaves = Array.from({ length: count }, (_, k) => leaf(`T${k}`, {}, { deps: k > 2 && chance(0.5) ? [`T${Math.floor(r() * k)}`] : [], checks: [`node -e "import('./src/t${k}.mjs').then(m=>process.exit(m.v===${k}?0:1))"`], prio: Math.floor(r() * 3) }));
