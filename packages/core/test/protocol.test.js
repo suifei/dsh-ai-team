@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../lib/config.js';
-import { initRepo, inspect, previewInit } from '../lib/repo.js';
+import { create, inspect, preview } from '../lib/place.js';
 import { approve, BASE, coder, COMMANDS, Down, git, leaf, M, project, put, read, refused, repo } from './kit.js';
 
 const MIN = 60_000;
@@ -76,7 +76,7 @@ test('02 八个进程抢 120 条任务，没有一条被领两次', async (t) =>
 
 run('03 工程师失联：租约到期退回，换人接手沿用没做完的改动', { leaves: [leaf('a')], agents: ['A'], autostart: false }, async (p) => {
 	let at = Date.now(); p.hub.now = () => at;
-	p.hub.myWork('A'); const [id] = p.hub.claim('A'), dir = await p.engine.repo.open(id);
+	p.hub.myWork('A'); const [id] = p.hub.claim('A'), { dir } = await p.engine.repo.open(id);
 	put(dir, { 'src/half.mjs': 'export const half = 1;\n' });
 	at += 6 * MIN; assert.deepEqual(p.hub.sweep(), [id]);
 	p.roster.agents = [{ name: 'B', models: M('m1') }];
@@ -342,10 +342,10 @@ test('16 识别主分支和启动检查：拿不准就交给人类，不硬猜',
 	const plain = mkdtempSync(join(tmpdir(), 'ai-team-core-')); put(plain, { '密钥.env': 'x', 'a.js': '1', '.ai-team/hub.db': 'x' });
 	assert.equal((await inspect(plain)).code, 'no_repo');
 	chmodSync(plain, 0o555);                                             // 人类还没同意，预览不能往项目目录里写任何东西
-	try { assert.deepEqual((await previewInit(plain)).sort(), ['a.js', '密钥.env']); } finally { chmodSync(plain, 0o755); }
+	try { assert.deepEqual((await preview(plain)).sort(), ['a.js', '密钥.env']); } finally { chmodSync(plain, 0o755); }
 	assert.equal(existsSync(join(plain, '.git')), false, '只是预览，还没有创建');
-	const home = process.env.HOME; process.env.GIT_CONFIG_GLOBAL = join(plain, 'gitconfig'); put(plain, { gitconfig: '[user]\nname = 李四\nemail = li@example.com\n' });
-	try { await initRepo(plain); } finally { delete process.env.GIT_CONFIG_GLOBAL; process.env.HOME = home; }
+	const home = process.env.HOME, usual = process.env.GIT_CONFIG_GLOBAL; process.env.GIT_CONFIG_GLOBAL = join(plain, 'gitconfig'); put(plain, { gitconfig: '[user]\nname = 李四\nemail = li@example.com\n' });
+	try { await create(plain); } finally { process.env.GIT_CONFIG_GLOBAL = usual; process.env.HOME = home; }
 	assert.doesNotMatch(git(plain, 'ls-files'), /ai-team/); assert.match(git(plain, 'log', '--format=%an'), /李四/);
 	mkdirSync(join(two, 'sub')); assert.equal((await inspect(join(two, 'sub'))).code, 'not_top');
 });
@@ -550,7 +550,7 @@ test('35 没有工程师或没有 QA：说清楚缺谁，补上后自动继续',
 test('36 程序自身反复出错：同一条任务 3 次后转给 PMO，不原地打转', async (t) => {
 	const clock = ticker(), p = await project({ clock, leaves: [leaf('a')] });
 	t.after(p.close);
-	p.engine.repo.sync = async () => { throw new Error('磁盘满了'); };
+	p.engine.repo.open = async () => { throw new Error('磁盘满了'); };
 	for (let k = 0; k < 4; k += 1) { await p.settle(); clock.add(3); p.engine.kick(); }
 	await p.until(() => p.st('a') === 'blocked');
 	assert.ok(p.hub.talk(1).some((row) => /Something went wrong 3 times in a row: 磁盘满了/.test(row.body)));

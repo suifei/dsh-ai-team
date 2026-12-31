@@ -2,7 +2,7 @@
  * 总调度：谁该干活由任务中心的状态决定，全部是程序。模型会话只在有活时启动。
  * tick 是同步的：读状态、续租、发布、领取、投递，然后把活交给各自的异步任务。任务结束或状态变化都会再触发一次。
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { decide as pick } from '#intent';
 import { params, refusal, take } from './args.js';
@@ -14,10 +14,10 @@ import { Hub, own, Refused } from './hub.js';
 import { solve } from './loop.js';
 import { memoryTools } from './memory.js';
 import { msg, Problem, render } from './messages.js';
+import { Docs, inspect, logText, open, rulesSince } from './place.js';
 import { Gate, limiter } from './proc.js';
 import { changesText, projectRulesText, rulesText, standingText, steerText, systemPrompt } from './prompts.js';
 import { agreement, APPROVAL, RESUMING, STOPPING, waiting } from './questions.js';
-import { inspect, Repo } from './repo.js';
 import { Team } from './team.js';
 import { consult, review } from './roles.js';
 import { clip, short } from './score.js';
@@ -46,6 +46,7 @@ export class Engine {
 	#unsure = [];           // 词表没认全、还没问过模型的话：{ id, text, at, offer }，先说的在前
 	#meant = new Map();     // 问过的：chat 编号 → 对着提案说的这句话是什么意思
 	#obeyed = 0;            // 上一次停下、继续，听的是哪句话
+	#rooted = new Set();    // 删不掉的工作目录（容器里的程序留下的文件）：不再每次都试，下次启动再说
 
 	/**
 	 * roster()：{ pmo, agents, qas }，每个成员 { name, models: [{ model, provider?, …宿主自己要的 }] }，models 从弱到强。配置里给角色指定了模型的，以配置为准。
@@ -59,7 +60,7 @@ export class Engine {
 	static async open({ root, main, home, session, library = {}, offLimits = [], roster, config, language, now = Date.now, log = () => {}, held = () => false, changed = () => {} }) {
 		const probe = await inspect(root, main || undefined);
 		if (!probe.ready) throw Object.assign(new Problem(probe.what), { code: probe.code });
-		const rules = config ?? loadConfig(root, home), repo = new Repo(root, main ?? probe.main), release = own(join(repo.dir, 'lock'));
+		const rules = config ?? loadConfig(root, home), repo = open(root, main ?? probe.main, { cleared: (row) => log({ ev: 'core.git.lock', ...row }) }), release = own(join(repo.dir, 'lock'));
 		let hub;
 		try {
 			hub = new Hub(join(repo.dir, 'hub.db'), rules, now);
@@ -82,8 +83,9 @@ export class Engine {
 		this.runSession = session;
 		this.slots = limiter(config.max_sessions);
 		this.kit = {
-			hub, repo, config, ci: this.ci, team: new Team({ dir: repo.dir, hub, log }), ruleFiles: () => hub.get('rule_files') ?? ['AGENTS.md'], library: { transcript: async () => [], pages: async () => [], path: () => undefined, standing: () => [], ...library },
-			check: (dir, issue, options) => this.ci.check(dir, issue, options),
+			hub, repo, config, ci: this.ci, docs: new Docs(repo), team: new Team({ dir: repo.dir, hub, log }), ruleFiles: () => hub.get('rule_files') ?? ['AGENTS.md'], library: { transcript: async () => [], pages: async () => [], path: () => undefined, standing: () => [], ...library },
+			check: (copy, issue, options) => this.ci.check(copy, issue, options),
+			save: (name, text) => { const file = join(repo.dir, 'tmp', `${name}.md`); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); return file; },      // 开场消息放不下的文字存成文件。每次会话都会重写，下次启动时一起清掉
 			guard: (dir, options) => { const alone = leaveAlone(repo.root, dir, { offLimits }), inside = stay(repo.root, dir, options); return (name, args) => alone(name, args) ?? inside(name, args); },
 			session: (spec) => this.#session(spec),
 			ensureIgnored: () => this.#ensureIgnored(),
@@ -175,14 +177,15 @@ export class Engine {
 	/**
 	 * 所有会话的统一入口：并发上限、系统提示词、共享记忆、用量记录。工具出错交还给模型，不让整个会话崩掉。
 	 * since：写开场消息时共识到第几条。之后的变化边做边告诉它，交付和下结论之前必须看过；返回的 seen 是它看到第几条。
+	 * base：会话的目录是从主分支的哪个提交分出来的，那以后主分支上改过的项目规则，写进开场消息。
 	 * words：会话中途人类又说了什么，返回 { text, files }，没有就是 null。
 	 */
-	async #session({ since, words, ...spec }) {
+	async #session({ since, base, words, ...spec }) {
 		const { hub, repo } = this, extra = this.config.roles[spec.role]?.prompt;
 		const run = async () => {
 			if (spec.signal?.aborted) return { ended: 'aborted', text: '' };
 			let rules = this.#rules(), heard = this.#ruleNews.length;
-			const late = spec.issue ? await repo.rules(this.kit.ruleFiles(), [`HEAD...${repo.main}`], spec.cwd) : [], brief = late.length > 0 ? `${spec.brief}\n\n## Project rules\n${projectRulesText(late)}` : spec.brief;
+			const late = base ? await rulesSince(repo, this.kit.ruleFiles(), base) : [], brief = late.length > 0 ? `${spec.brief}\n\n## Project rules\n${projectRulesText(late)}` : spec.brief;
 			const id = hub.recordStart({ issue: spec.issue, role: spec.role, member: spec.member, model: spec.model?.model, kind: spec.kind }), started = Date.now(), told = [];
 			let seen = since ?? hub.live, result;
 			const news = () => {
@@ -305,7 +308,7 @@ export class Engine {
 	async #ensureIgnored() {
 		if (this.hub.get('ignored')) return;
 		await this.#seeMain();
-		const to = await this.repo.ignoreSelf((sha) => this.#advancing(sha));
+		const to = await this.repo.ignore((sha) => this.#advancing(sha));
 		this.hub.tx(() => { this.hub.set('ignored', true); if (to) this.hub.set('known', to); });
 		await this.#catchUp();
 	}
@@ -326,7 +329,7 @@ export class Engine {
 	async #watchRules() {
 		const { hub, repo } = this, head = await repo.head(), from = hub.get('rules_head');
 		if (this.#stopped || head === from) return;
-		const rows = from ? await repo.rules(this.kit.ruleFiles(), [from, head]).catch(() => []) : [];      // 历史被改写，旧的提交可能已经不在了
+		const rows = from ? await rulesSince(repo, this.kit.ruleFiles(), from, head).catch(() => []) : [];      // 历史被改写，旧的提交可能已经不在了
 		if (this.#stopped || hub.get('rules_head') !== from) return;          // 两处同时来看，只算一次
 		hub.tx(() => hub.set('rules_head', head));
 		if (rows.length === 0) return;
@@ -338,7 +341,7 @@ export class Engine {
 		const now = head ?? await this.repo.head(), known = this.hub.get('known');
 		if (this.#stopped || now === known || !known) return now;
 		if (this.hub.get('advancing') === now) { this.hub.tx(() => this.hub.set('known', now)); return now; }
-		const log = await this.repo.log(known).catch(() => 'The history was rewritten');
+		const log = await this.repo.log({ from: known }).then(logText, () => 'The history was rewritten');
 		if (this.#stopped || this.hub.get('known') !== known) return now;
 		this.hub.outsideCommit(log);
 		this.hub.tx(() => { this.hub.set('known', now); if (this.hub.commands) this.hub.set('commands_ok', null); });
@@ -377,14 +380,14 @@ export class Engine {
 			this.log({ ev: 'core.catchup.fail', message: error?.message ?? String(error) });
 			if (hub.get('stale')) return;
 			hub.tx(() => hub.set('stale', true));
-			hub.notice('stale', msg('folder_behind', { why: why(error), lock: join(repo.root, '.git', 'index.lock') }));
+			hub.notice('stale', msg('folder_behind', { why: why(error), lock: error.lock ?? null }));
 		}
 	}
-	#gone() {
-		const dir = join(this.repo.dir, 'wt');
-		return (existsSync(dir) ? readdirSync(dir) : []).map((name) => Number(/^issue-(\d+)$/.exec(name)?.[1])).filter((id) => id && !this.#jobs.has(`issue:${id}`) && this.hub.issue(id)?.status === 'closed');
+	/** 做完了还没收走的工作目录。 */
+	#gone() { return this.repo.copies().map(Number).filter((id) => id && !this.#rooted.has(id) && !this.#jobs.has(`issue:${id}`) && this.hub.issue(id)?.status === 'closed'); }
+	async #reap(ids) {
+		for (const id of ids) if (!await this.repo.close(id, { keep: this.hub.issue(id).result === 'void' })) { this.#rooted.add(id); this.log({ ev: 'core.reap.left', dir: this.repo.path(id) }); }
 	}
-	async #reap(ids) { for (const id of ids) await this.repo.close(id, { keepBranch: this.hub.issue(id).result === 'void' }); }
 
 	// ---------------------------------------------------------------- 人类
 	/**
@@ -569,7 +572,7 @@ export class Engine {
 			const rows = hub.hand(hub.queue().filter((row) => row.now)), before = halted;
 			halted = hub.paused === 'human'; given.push(...rows);
 			if (rows.length === 0 && halted === before) return null;
-			return { text: steerText({ rows, offers: rows.map(offer).filter(Boolean), halted: halted === before ? null : halted, save: repo.save }), files: rows.flatMap((row) => row.files ?? []) };
+			return { text: steerText({ rows, offers: rows.map(offer).filter(Boolean), halted: halted === before ? null : halted, save: this.kit.save }), files: rows.flatMap((row) => row.files ?? []) };
 		};
 		const tell = (text) => {
 			const rows = given.slice(first.length).filter((row) => !row.offer && !answered.includes(row));
@@ -618,7 +621,7 @@ export class Engine {
 		const integration = await this.ci.integration(signal);
 		if (signal.aborted) { this.#untake('closed'); return; }
 		hub.tx(() => hub.set('integration_ok', integration.ok));
-		const session = await this.#consult(pmo, 'integrate', { issues, rules, integration: { ...integration, log: await repo.log() } }, signal);
+		const session = await this.#consult(pmo, 'integrate', { issues, rules, integration: { ...integration, log: logText(await repo.log()) } }, signal);
 		if (signal.aborted || session.ended === 'down') { this.#untake('closed'); return; }
 		const failed = session.ended !== 'done';
 		if (failed) {

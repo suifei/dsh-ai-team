@@ -14,7 +14,8 @@
   },
   "types": "./index.d.ts",
   "imports": {
-    "#intent": "./lib/intent.js"
+    "#intent": "./deps/intent.js",
+    "#git": "./deps/git.js"
   },
   "exports": {
     ".": {
@@ -31,6 +32,7 @@
     "index.js",
     "index.d.ts",
     "lib/**/*.js",
+    "deps/*.js",
     "contract/*",
     "examples/**/*.js"
   ],

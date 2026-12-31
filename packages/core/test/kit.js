@@ -12,6 +12,9 @@ for (const name of Object.keys(process.env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE
 
 const roots = [];
 process.on('exit', () => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
+process.env.GIT_TEST_FSYNC ??= '0';                                     // git 自己的测试也这样关：每次都等落盘，慢好几倍。落没落盘，git 库里有测试看
+process.env.GIT_CONFIG_NOSYSTEM ??= '1';                                // 这台机器上的 git 设置不算数：换行符怎么转、谁提交，各台机器都不一样
+if (!process.env.GIT_CONFIG_GLOBAL) { const at = mkdtempSync(join(tmpdir(), 'ai-team-core-')); roots.push(at); process.env.GIT_CONFIG_GLOBAL = join(at, 'gitconfig'); writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tname = 张三\n\temail = zhang@example.com\n'); }
 
 export const put = (root, files) => { for (const [file, body] of Object.entries(files)) { const path = join(root, file); if (body === null) rmSync(path, { force: true }); else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); } } };
 export const read = (root, file) => existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null;

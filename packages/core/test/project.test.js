@@ -57,7 +57,7 @@ test('从一个普通文件夹走到交付，只靠这一个入口：建仓库�
 test('还不能开工的每一种情况：说清楚差什么、怎么办；弄好以后说一声就接着来，不用重启', { timeout: 60_000 }, async (t) => {
 	const { home, root } = folder(t, {}, '[user]\nuseConfigOnly = true\n'), put_ = (text) => writeFileSync(join(home, 'gitconfig'), text), first = async (dir, more = {}) => { const d = desk(t, { root: dir, home, ...more }); await d.project.open(); return d; };
 	assert.match((await first(join(home, '没有'))).said[0].text, /^项目目录 .*没有 不存在。处理好之后/); assert.match((await first(homedir())).said[0].text, existsSync(join(homedir(), '.git')) ? /./ : /太大了，不能整个建成一个项目的仓库/);
-	const empty = await first(root); assert.match(empty.said[0].text, /不是 git 仓库/); await empty.project.close();
+	const empty = await first(root); assert.match(empty.said[0].text, /^git 还没有设置提交身份/, '建仓库要提交一次，没有身份建不成，所以先说这个'); await empty.project.close();
 	git(root, 'init', '-q', '-b', 'main'); const d = await first(root); assert.match(d.said[0].text, /^git 还没有设置提交身份/); assert.equal(await d.project.say('设好了'), 'setup'); assert.match(d.said[1].text, /^已记下.*问题还没解决/, '没弄好就说没弄好');
 	put_('[user]\nname = 张三\nemail = zhang@example.com\n'); await d.project.say('这回设好了'); assert.match(d.said[2].text, /^仓库还没有任何提交/); await d.project.say('行'); assert.equal(d.project.ready, true); assert.match(git(root, 'log', '--format=%an %s'), /张三 Initial commit/);
 	mkdirSync(join(root, 'sub')); assert.match((await first(join(root, 'sub'))).said[0].text, /^项目目录在另一个仓库/);

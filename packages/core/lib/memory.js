@@ -16,7 +16,7 @@ import { agreedLine, authorText, boardRows, listing, PLAN, planOf, runLine, spea
 import { clip, firstOf, short, tidy } from './score.js';
 
 const ROOM = 30_000;                                                    // 一次给这么多字，更长的存成文件，写明路径
-const saved = (kit, id, text) => whole(kit.repo.save, `memory-${id.replace(/[^\p{L}\p{N}]+/gu, '-')}`, text, ROOM);
+const saved = (kit, id, text) => whole(kit.save, `memory-${id.replace(/[^\p{L}\p{N}]+/gu, '-')}`, text, ROOM);
 
 // ---------------------------------------------------------------- 每样东西怎么变成一页
 /** parts：[{at, text, quiet?, id?}]。quiet：看得到，但原文在别的页，全局查找时不重复算。id：这一段单独的编号。flag：已经不作数的，查找结果里要写明。 */
@@ -55,7 +55,7 @@ async function sessionPage(kit, run) {
 	return page(`session ${run.id}`, runLine(run), [{ at: 'Last words', text: run.text }, ...parts], { missing: steps.length === 0, view() {
 		const head = `# ${runLine(run)}${run.text ? `\n\n## Last words\n${run.text}` : ''}`;
 		if (steps.length === 0) return `${head}\n\nNo record of what happened in this session.${lost}`;
-		const file = kit.repo.save(`session-${run.id}`, parts.map((row) => `## ${row.at}\n${row.text}`).join('\n\n'));
+		const file = kit.save(`session-${run.id}`, parts.map((row) => `## ${row.at}\n${row.text}`).join('\n\n'));
 		return `${head}\n\n## What happened\nOnly the beginning of each step is shown. The full text is in ${file} — use read or grep on it, or give both id and find to search this session.\n${parts.filter((row) => !row.quiet).map((row) => `${row.at}: ${short(row.text, 200)}`).join('\n')}`;
 	} });
 }
@@ -76,7 +76,7 @@ const standingPages = (kit) => kit.library.standing().map((row) => page(`memory 
 
 /** 全部的页，按分量从高到低。会话逐批读，读完就放掉，不把几百次会话同时留在内存里。words：文档由 git 去找，只取命中的行。 */
 async function* everything(kit, words, self) {
-	const { hub, repo } = kit;
+	const { hub } = kit;
 	for (const row of boardRows(hub).goals) yield goalPage(hub, row);
 	yield teamPage(kit); yield* standingPages(kit);
 	for (const row of hub.all('select * from agreements order by id desc')) yield agreedPage(hub, row);
@@ -84,7 +84,7 @@ async function* everything(kit, words, self) {
 	for (const row of hub.all('select * from proposals order by id desc')) yield planPage(row);
 	yield chatPage(kit); yield projectPage(kit);
 	const docs = new Map();
-	for (const row of await repo.grep(words)) docs.set(row.file, [...(docs.get(row.file) ?? []), row]);
+	for (const row of await kit.docs.find(words)) docs.set(row.file, [...(docs.get(row.file) ?? []), row]);
 	for (const [file, rows] of docs) yield page(file, file, [{ at: `Document, ${rows.length > 1 ? 'lines' : 'line'} ${firstOf(rows, 5, { show: (row) => row.line }).join(', ')}`, text: rows.map((row) => row.text).join('\n') }]);
 	for (const row of await kit.library.pages()) yield page(row.id, row.id, [{ at: 'Description', text: row.about }]);
 	const runs = hub.runs(self);                                                                // 自己这一次不算，刚说过的话不用再告诉它一遍
@@ -94,7 +94,7 @@ async function* everything(kit, words, self) {
 // ---------------------------------------------------------------- 看目录、按编号看、按关键词找
 /** 不知道有什么时看的目录：每样一行，写明看原文要填的编号。 */
 async function index(kit) {
-	const { hub, repo } = kit, { system, goals } = boardRows(hub), agreed = hub.agreements(), standing = standingPages(kit), plans = hub.all('select * from proposals order by id'), docs = await repo.docs(), more = await kit.library.pages(), said = hub.conversation().length, runs = hub.runs();
+	const { hub } = kit, { system, goals } = boardRows(hub), agreed = hub.agreements(), standing = standingPages(kit), plans = hub.all('select * from proposals order by id'), docs = await kit.docs.all(), more = await kit.library.pages(), said = hub.conversation().length, runs = hub.runs();
 	const section = (name, rows, empty) => rows.length > 0 || empty ? `## ${name}\n${listing(rows, empty)}` : '';
 	return [`The records the whole team shares. Give an id to read one, find to search all of them by keywords, or both to search in that one only.\n${system}`,
 		section('Goals and tasks', goals.map(({ goal, state, tasks }) => [`${goal.id} (${state}): ${short(goal.text)}`, ...tasks].join('\n  - ')), 'No goals yet'),
@@ -108,7 +108,7 @@ async function index(kit) {
 
 /** 只写了类别、没写编号的，给清单。 */
 async function listOf(kit, kind) {
-	const { hub, repo } = kit, more = async (name) => { const rows = (await kit.library.pages()).filter((row) => row.id.startsWith(`${name} `)); return page(name, name, [{ at: '', text: listing(rows.map((row) => `${row.id}: ${row.about}`)) }]); };
+	const { hub } = kit, more = async (name) => { const rows = (await kit.library.pages()).filter((row) => row.id.startsWith(`${name} `)); return page(name, name, [{ at: '', text: listing(rows.map((row) => `${row.id}: ${row.about}`)) }]); };
 	switch (kind) {
 		case 'goal': case 'task': case 'index': return page('index', 'Index', [{ at: '', text: await index(kit) }]);
 		case 'agreement': {
@@ -120,7 +120,7 @@ async function listOf(kit, kind) {
 		case 'session': return page('sessions', 'Sessions', [{ at: '', text: listing(hub.runs().reverse().map(runLine)) }]);
 		case 'project': return projectPage(kit);
 		case 'memory': return page('memory', 'Memory', standingPages(kit).map((one) => ({ at: one.title, text: one.parts[0].text })));
-		case 'document': return page('documents', 'Documents', [{ at: '', text: listing((await repo.docs()).map((row) => `${row.file}${row.title ? `: ${row.title}` : ''}`)) }]);
+		case 'document': return page('documents', 'Documents', [{ at: '', text: listing((await kit.docs.all()).map((row) => `${row.file}${row.title ? `: ${row.title}` : ''}`)) }]);
 		case 'rules': return teamPage(kit);
 		case 'skill': return more('skill');
 		case 'mcp': return more('MCP');
@@ -130,7 +130,7 @@ async function listOf(kit, kind) {
 
 /** 按文字里写的编号打开一份，打不开返回 null。目标和任务的编号是 PMO 起的，先按原样对。 */
 async function open(kit, id, self) {
-	const { hub, repo } = kit, named = reference(id) ?? (/^mcp$/i.test(id) ? { kind: 'mcp', rest: '' } : { kind: null, rest: '' }), low = id.toLowerCase(), number = Number(/^#?\s*(\d+)$/.exec(named.rest || id)?.[1] ?? 0);
+	const { hub } = kit, named = reference(id) ?? (/^mcp$/i.test(id) ? { kind: 'mcp', rest: '' } : { kind: null, rest: '' }), low = id.toLowerCase(), number = Number(/^#?\s*(\d+)$/.exec(named.rest || id)?.[1] ?? 0);
 	const is = (kind) => (value) => value.toLowerCase() === low || (named.kind === kind && named.rest !== '' && plain(value) === named.rest);
 	const goal = boardRows(hub).goals.find((one) => is('goal')(one.goal.id));
 	if (goal) return goalPage(hub, goal);
@@ -142,14 +142,14 @@ async function open(kit, id, self) {
 	if (plan) return planPage(plan);
 	if (run) return sessionPage(kit, run);
 	if (said) { const all = hub.conversation(), at = all.findIndex((one) => !one.kind && one.id === said.id); return chatPage(kit, all.slice(Math.max(0, at - 3), at + 4), `chat ${said.id}`, `Chat ${said.id} and the lines around it`); }
-	const docs = (await repo.docs()).map((one) => one.file), doc = docs.find((file) => file === id) ?? docs.find((file) => file.toLowerCase() === low);
+	const docs = await kit.docs.all(), doc = docs.find((one) => one.file === id) ?? docs.find((one) => one.file.toLowerCase() === low);
 	if (!doc && named.rest === '') { const list = await listOf(kit, named.kind); if (list) return list; }
 	const own = [teamPage(kit), ...standingPages(kit)].find((one) => one.id.toLowerCase() === low || (named.kind === 'memory' && plain(one.id) === `memory ${named.rest}`));
 	if (own) return own;
 	const extra = (await kit.library.pages()).find((one) => one.id.toLowerCase() === low || plain(one.id) === (named.kind === 'skill' ? `skill ${named.rest}` : plain(id)));
 	if (extra) return page(extra.id, extra.id, [{ at: 'Description', text: extra.about }, { at: 'Content', text: await extra.load() }]);
-	const file = doc ?? docs.find((one) => one.toLowerCase().endsWith(`/${low}`));
-	return file ? page(file, `${file} (on the main branch)`, [{ at: '', text: await repo.show(file) }]) : null;
+	const found = doc ?? docs.find((one) => one.file.toLowerCase().endsWith(`/${low}`));
+	return found ? page(found.file, `${found.file} (on the main branch)`, [{ at: '', text: found.text.trim() }]) : null;
 }
 
 const render = (one) => one.view?.() ?? [`# ${one.title}`, ...one.parts.map((row) => `${row.at ? `## ${row.at}\n` : ''}${row.text}`)].join('\n\n');
@@ -233,12 +233,12 @@ const overlap = (a, b) => [...a].filter((one) => b.has(one)).length / Math.min(a
  */
 const NEAR = 0.3;
 async function nearby(kit, text, { issue, replaces }) {
-	const { hub, repo } = kit, own = pairsOf(text), hits = [];                 // 太短的一对都没有，除出来不是数，下面的比较都不成立，等于放行
+	const { hub } = kit, own = pairsOf(text), hits = [];                 // 太短的一对都没有，除出来不是数，下面的比较都不成立，等于放行
 	const look = (where, body) => { const pairs = pairsOf(body), both = [...pairs].filter((one) => own.has(one)); if (both.length > 2 && overlap(own, pairs) >= NEAR) hits.push({ where, body: body.trim(), both }); };
 	for (const goal of hub.openGoals()) for (const one of sentences(goal.text)) look(`goal ${goal.id}`, one);
 	for (const row of [...hub.agreements(), ...(issue ? hub.drafts(issue) : [])]) if (row.id !== replaces && row.kind !== CANCEL) look(`agreement ${row.id}`, row.text);
 	for (const one of sentences(kit.team.text)) look(TEAM_PAGE, one);
-	for (const row of await repo.grep(['.'], { regex: true })) for (const one of sentences(row.text)) look(`${row.file}, line ${row.line}`, one);
+	for (const row of await kit.docs.find([''])) for (const one of sentences(row.text)) look(`${row.file}, line ${row.line}`, one);
 	return new Set(hits.flatMap((row) => row.both)).size / own.size >= NEAR ? hits.sort((a, b) => b.both.length - a.both.length).slice(0, 3) : [];
 }
 

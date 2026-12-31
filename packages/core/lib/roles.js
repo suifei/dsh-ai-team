@@ -7,7 +7,6 @@ import { LIBRARY, READ_TOOLS } from './loop.js';
 import { msg, Problem } from './messages.js';
 import { SHELL } from './proc.js';
 import { boardText, pmoBrief, qaBrief, resultOf } from './prompts.js';
-import { out } from './git.js';
 import { clip, describe, firstOf, short } from './score.js';
 
 /** 验收命令怎么跑。PMO 和 QA 都能写，工程师改不了，写错了任务就卡住，所以写之前要知道。 */
@@ -20,22 +19,23 @@ export async function review(kit, qa, issue, signal) {
 		try { hub.verdict(qa.name, id, { head: issue.head, ...result }); return result.pass ? 'pass' : 'fail'; }
 		catch (error) { if (error instanceof Refused) return 'stale'; throw error; }
 	};
-	return repo.temp(issue.mode === 'code' ? issue.head : repo.main, async (dir) => {
+	return repo.temp(issue.mode === 'code' ? issue.head : null, async (copy) => {
+		const { dir } = copy;
 		let score = null;
 		if (issue.mode !== 'reply') {
-			score = await ci.judge(dir, issue, { signal });
+			score = await ci.judge(copy, issue, { signal });
 			if (signal.aborted) return 'stale';
 			if (!score.pass) return send({ pass: false, problems: msg(issue.mode === 'code' ? 'failed_clean' : 'failed_main', { score: describe(score), output: clip(score.output, 3000) }) });
 		}
 		let said = null;
-		const base = issue.mode === 'code' ? await out(repo.root, 'merge-base', repo.main, issue.head) : null;
+		const base = issue.mode === 'code' ? await repo.base(issue.head) : null;
 		const talk = hub.talk(id);
 		const answer = issue.mode === 'reply' ? resultOf(talk) : '';
 		const session = await kit.session({
 			role: 'qa', member: qa.name, kind: 'review', issue: id, title: msg('title_review', { id, title: issue.title }), cwd: dir, model: qa.models[0], baseTools: issue.mode === 'reply' ? [...READ_TOOLS, 'web_search', 'web_fetch'] : READ_TOOLS, guard: kit.guard(dir, { readOnly: true }),
-			since: hub.live,
+			since: hub.live, base,
 			brief: qaBrief({ hub, issue, talk: issue.mode === 'reply' ? talk.filter((row) => row.body !== answer) : talk, answer, score,
-				stat: base ? await repo.diff(dir, '--stat', base, issue.head) : '', diff: base ? await repo.diff(dir, base, issue.head) : '', later: base ? await repo.merged(base) : '', save: repo.save }),
+				stat: base ? await repo.diff(base, issue.head, { stat: true }) : '', diff: base ? await repo.diff(base, issue.head) : '', later: base ? (await repo.log({ from: base, merges: true })).map((row) => `- ${row.title}`).join('\n') : '', save: kit.save }),
 			signal,
 			tools: [{ name: 'verdict', final: true, description: `Give your verdict. If the result passes, write in note what you checked. If it does not, list the concrete problems${issue.mode === 'reply' ? '' : '; if one command can reproduce a problem, put it in check'}.`,
 				parameters: params({ pass: boolean('Whether the result passes'), note: text('If it passes: what you checked, point by point, and how, in a few sentences. The whole team can look it up'), problems: list('Leave empty if it passes', params({ where: text('Where it is'), now: text('What happens now'), expect: text('What should happen'), verify: text('How to verify it') })), ...issue.mode === 'reply' ? {} : { check: text(`Optional. A command that fails now and will pass once the problem is fixed. ${EACH}`) }, conflict: text('Optional. Only if rules contradict each other and you cannot judge right or wrong: which two, and what each of them says. The PMO then decides; the result neither passes nor goes back') }, ['pass']),
@@ -79,7 +79,7 @@ export function pmoTools(kit, { dir, signal, tell }) {
 		{ name: 'run_on_main', description: 'Run a command in a fresh copy of the latest main branch, to find out how things stand or to try a command before you put it into checks.', parameters: params({ command: text('Command') }), run: async (args) => {
 			const refused = kit.guard(dir)('bash', args);
 			if (refused) return refused;
-			const row = await repo.temp(repo.main, (at) => ci.run(at, args.command, { slot: 'pmo', signal }));
+			const row = await repo.temp(null, ({ dir: at }) => ci.run(at, args.command, { slot: 'pmo', signal }));
 			return `${row.ok ? 'Succeeded' : `Failed with exit code ${row.code}`}\n${row.output}`;
 		} },
 		{ name: 'propose', final: true, description: 'Make a proposal to the human. Required before goals are added or changed and before the direction changes. If there are several options, put only the one you recommend into goals: that is the one carried out when the human agrees. If they prefer another one they will say so, and you propose again.', parameters: params({ text: text('The options, your recommendation, and what it costs'), goals: list('The goals in this proposal, word for word. Leave it empty if it is not about goals', GOAL) }), run: (args) => {
@@ -136,7 +136,7 @@ export async function consult(kit, pmo, kind, { chat = [], issues = [], integrat
 	return kit.session({
 		role: 'pmo', member: pmo.name, kind, issue: null, title: { talk: msg('title_talk'), blocked: msg('title_blocked'), integrate: msg('title_integrate'), stalled: msg('title_stalled') }[kind],
 		cwd: dir, model: pmo.models[0], baseTools: ['read', 'glob', 'grep', 'web_search', 'web_fetch', ...LIBRARY], guard: kit.guard(dir, { readOnly: true }),
-		brief: pmoBrief({ kind, hub, chat, files, issues, integration, confirmed, note, rules, save: repo.save }), attachments: chat.flatMap((row) => row.files ?? []), tools: pmoTools(kit, { dir, signal, tell }),
+		brief: pmoBrief({ kind, hub, chat, files, issues, integration, confirmed, note, rules, save: kit.save }), attachments: chat.flatMap((row) => row.files ?? []), tools: pmoTools(kit, { dir, signal, tell }),
 		signal, words,
 	});
 }

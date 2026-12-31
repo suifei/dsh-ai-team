@@ -250,8 +250,8 @@ test('断电前删掉了测试：重启后不会拿现场当基线，照样拦�
 test('审查和合并前再把一道关：就算闭环漏了，少了测试也过不去；声明过的可以', async (t) => {
 	const p = await project({ verified: 'real', files: { ...BASE, 'tests/old.t.mjs': 'export default { old() {} };\n' }, leaves: [leaf('a', {})], autostart: false });
 	t.after(p.close);
-	p.hub.myWork('A'); const [id] = p.hub.claim('A'), { repo: tree, ci } = p.engine, dir = await tree.open(id);
-	put(dir, { 'tests/old.t.mjs': null }); const head = await tree.commit(dir, '删测试'), from = await tree.head();
+	p.hub.myWork('A'); const [id] = p.hub.claim('A'), { repo: tree, ci } = p.engine, copy = await tree.open(id);
+	put(copy.dir, { 'tests/old.t.mjs': null }); const head = await copy.commit('删测试'), from = await tree.head();
 	const judge = () => tree.temp(head, (at) => ci.judge(at, p.hub.issue(id))), trial = () => ci.trial({ ...p.hub.issue(id), head }, from);
 	assert.equal(p.hub.get('main_tests'), 2);
 	const less = await judge(), merged = await trial(); assert.equal(less.pass, false); assert.equal(render(describe(less)), 'there is 1 test fewer than on the main branch, and nobody declared a reason'); assert.equal(render(describe(less), 'zh'), '测试比主分支少了 1 个，没有声明理由');
@@ -289,11 +289,11 @@ test('做不成转给 PMO 时，只带最近一份交接笔记，留言里不混
 test('检查命令没能跑起来：要报错，不能当成一条命令都没失败、全部通过', async (t) => {
 	const p = await project({ leaves: [], autostart: false });
 	t.after(p.close);
-	const { ci } = p.engine, issue = { id: 1, checks: [] };
-	put(p.root, { 'src/mine.mjs': 'export {};\n' });
-	ci.run = async () => { put(p.root, { 'made.lock': '1', 'README.md': '被改过' }); throw new Error('开不了新进程'); };
-	await assert.rejects(ci.check(p.root, issue), /开不了新进程/);
-	assert.deepEqual([read(p.root, 'made.lock'), read(p.root, 'README.md'), read(p.root, 'src/mine.mjs')], [null, BASE['README.md'], 'export {};\n'], '出错也要退回原来的内容');
+	const { ci, repo: tree } = p.engine, issue = { id: 1, checks: [] }, copy = await tree.open(1), { dir } = copy;
+	put(dir, { 'src/mine.mjs': 'export {};\n' });
+	ci.run = async () => { put(dir, { 'made.lock': '1', 'README.md': '被改过' }); throw new Error('开不了新进程'); };
+	await assert.rejects(ci.check(copy, issue), /开不了新进程/);
+	assert.deepEqual([read(dir, 'made.lock'), read(dir, 'README.md'), read(dir, 'src/mine.mjs')], [null, BASE['README.md'], 'export {};\n'], '出错也要退回原来的内容');
 });
 
 test('别的任务先合进主分支后，diff 只显示这条任务自己的改动，不会把别人新增的显示成被删掉', async (t) => {

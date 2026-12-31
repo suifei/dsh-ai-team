@@ -6,8 +6,8 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { languageFor, msg, Problem, render } from './messages.js';
-import { inScope } from './repo.js';
 import { reference } from './names.js';
+import { inScope } from './scope.js';
 
 /** 接口拒绝。调用方必须处理，不能忽略。 */
 export class Refused extends Error {}

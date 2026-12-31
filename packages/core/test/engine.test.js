@@ -1,14 +1,14 @@
 /** 调度的边角：两件事凑到一起、做到一半情况变了。平时很少碰到，碰到了不能记错、不能重复。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inScope } from '../lib/repo.js';
+import { inScope } from '../lib/scope.js';
 import { approve, BASE, coder, COMMANDS, git, leaf, project, put } from './kit.js';
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 /** 仓库的一个动作，凑齐 n 处才一起放行，保证两处真的同时在看。一直凑不齐也会放行，count 里看得出来。 */
 function together(target, name, n, count, when) {
 	const run = target[name].bind(target); let open; const all = new Promise((resolve) => { open = resolve; });
-	target[name] = async (...args) => { if (when(...args)) { count[name] = (count[name] ?? 0) + 1; if (count[name] >= n) open(); await Promise.race([all, wait(8_000)]); } return run(...args); };
+	target[name] = async (...args) => { if (when(...args)) { count[name] = (count[name] ?? 0) + 1; if (count[name] >= n) open(); await Promise.race([all, new Promise((resolve) => { setTimeout(resolve, 15_000).unref(); })]); } return run(...args); };
 }
 const commit = (root, files, text = '人类提交') => { put(root, files); git(root, 'add', '-A'); git(root, 'commit', '-qm', text); };
 
@@ -27,9 +27,9 @@ test('主分支上出现人类自己的提交：轮询和合并同时看到，�
 			if (!main(s)) { await p.until(() => p.st('a') === 'closed'); await wait(200); for (let n = 0; n < 2; n += 1) { s.step(); await s.call('main_log'); } heard.push(...s.notes); }
 			await coder(() => p.hub)(s);
 		}, qa: async (s) => { if (main(s)) commit(p.root, { 'AGENTS.md': '缩进用制表符\n' }); await approve(s); } });
-	together(p.engine.repo, 'log', 2, count, (from) => from); together(p.engine.repo, 'rules', 2, count, (_names, range) => range.length === 2 && count.log >= 2);      // 只算“从上次看到的地方起”的那种；先凑齐前一样，不然两处各等各的
+	together(p.engine.repo, 'log', 2, count, (which) => which?.from); together(p.engine.repo, 'files', 2, count, (ref) => ref === p.hub.get('rules_head') && count.log >= 2);      // 只算“从上次看到的地方起”的那种；先凑齐前一样，不然两处各等各的
 	t.after(p.close); p.engine.start(); await p.until(() => p.st('a') === 'closed' && p.st('b') === 'closed' && p.engine.idle);
-	assert.ok(count.log >= 2 && count.rules >= 2, `没有凑到一起：${JSON.stringify(count)}`);
+	assert.ok(count.log >= 2 && count.files >= 2, `没有凑到一起：${JSON.stringify(count)}`);
 	assert.equal(p.logs.filter((row) => row.ev === 'core.main.outside').length, 1);
 	assert.equal(heard.join('\n').split('缩进用制表符').length - 1, 1, heard.join('\n'));
 });

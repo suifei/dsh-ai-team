@@ -1,0 +1,35 @@
+{
+  "name": "@suifei/git-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "几个人（或者几个智能体）同时在一个本地仓库里干活：每人一个目录一个分支，先试合并再进主分支，断电也接得上，人类没提交的内容一律不碰。没有依赖",
+  "license": "MIT",
+  "author": "suifei",
+  "homepage": "https://github.com/suifei/dsh-ai-team/tree/main/packages/git",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suifei/dsh-ai-team.git",
+    "directory": "packages/git"
+  },
+  "sideEffects": false,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib/**/*.js"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

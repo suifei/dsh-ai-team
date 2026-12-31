@@ -11,10 +11,10 @@ import { decide, HOLD } from './decide.js';
 import { Engine } from './engine.js';
 import { languageFor, msg, reasonOf, render } from './messages.js';
 import { CREATING, mainBranch } from './questions.js';
-import { initRepo, inspect, previewInit } from './repo.js';
+import { create, inspect, preview } from './place.js';
 import { describe } from './score.js';
 
-const NEEDS_REPO = new Set(['no_repo', 'no_commit']);
+const NEEDS_REPO = new Set(['no_repo', 'no_commit']), NEEDS_MAIN = new Set(['no_main', 'main_gone']);
 /** 开工前说过、一直没人回应的话，隔了多久就不再当成新的要求。 */
 const RECENT = 24 * 3600_000;
 /** 关闭时等宿主把正在说的话接住，最多等这么久。没接住的下次打开再说。 */
@@ -91,8 +91,8 @@ export class Project {
 		this.#deliver();
 	}
 	async #offer({ code, what: why, branches }) {
-		if (NEEDS_REPO.has(code)) return msg('offer_create', { why, files: code === 'no_repo' ? await previewInit(this.#host.root) : [] });
-		return code === 'no_main' ? msg('offer_main', { why, branches }) : msg('offer_fix', { why });
+		if (NEEDS_REPO.has(code)) return msg('offer_create', { why, files: code === 'no_repo' ? await preview(this.#host.root) : [] });
+		return NEEDS_MAIN.has(code) ? msg('offer_main', { why, branches }) : msg('offer_fix', { why });
 	}
 
 	/** 第一次接管：以前的对话带进来当背景；没人回应过的话，还有创建项目时写的目标，交给 PMO；本来停着的保持停着。 */
@@ -154,12 +154,12 @@ export class Project {
 	async #settle(row) {
 		const { root } = this.#host, before = this.#asked;
 		this.#heard.unshift(row.text);
-		const main = before === 'no_main' ? await this.#branch(row.text) : null;
+		const main = NEEDS_MAIN.has(before) ? await this.#branch(row.text) : null;
 		if (main) { this.#settled.add(row.text); chooseMain(root, main); this.#asked = null; this.#answer(msg('main_is', { name: main, file: join(root, '.ai-team', 'config.yaml') })); }
-		else if (NEEDS_REPO.has(before) && await this.#ask('creating', CREATING, row.text) === 'create') { this.#settled.add(row.text); await initRepo(root); this.#asked = null; }
+		else if (NEEDS_REPO.has(before) && await this.#ask('creating', CREATING, row.text) === 'create') { this.#settled.add(row.text); await create(root); this.#asked = null; }
 		else this.#early.push(row);
 		await this.#open();
-		if (!this.#engine && before && this.#asked === before) this.#answer(msg('noted', { next: msg(NEEDS_REPO.has(before) ? 'next_create' : before === 'no_main' ? 'next_main' : 'next_fix') }));
+		if (!this.#engine && before && this.#asked === before) this.#answer(msg('noted', { next: msg(NEEDS_REPO.has(before) ? 'next_create' : NEEDS_MAIN.has(before) ? 'next_main' : 'next_fix') }));
 		return 'setup';
 	}
 	/** 界面上的“停止”和“继续”按钮，和说“停”“继续”一样。 */
