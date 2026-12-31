@@ -66,7 +66,7 @@ export class Git {
 		for (const end = Date.now() + patience; ;) {
 			const row = await this.#start(cwd, args, more), late = Date.now() >= end, locks = row.code === 0 ? [] : await this.#locks(cwd, row.stderr);
 			if (locks.length > 0) {
-				let gone = false; for (const lock of locks) gone = await this.#clear(lock, patience) || gone;
+				let gone = false; for (const lock of locks) gone = await this.clear(lock) || gone;
 				if (gone) continue;
 				if (!late) { await sleep(Math.min(100, patience)); continue; }                                       // 没拿到锁就什么都没做，重来是安全的
 			}
@@ -108,9 +108,9 @@ export class Git {
 		const { stdout } = await this.#start(cwd, ['rev-parse', '--git-dir', '--git-common-dir']);
 		return [...new Set(stdout.split('\n').filter(Boolean))].map((dir) => join(resolve(cwd, dir), 'reftable', 'tables.list.lock'));
 	}
-	/** 这把锁没有主人了，就清掉它。 */
-	async #clear(lock, patience) {
-		const at = statSync(lock, { throwIfNoEntry: false }); if (!at) return false;
+	/** 这把锁没有主人了，就清掉它。返回有没有清掉。 */
+	async clear(lock) {
+		const { patience = PATIENCE } = this.#how, at = statSync(lock, { throwIfNoEntry: false }); if (!at) return false;
 		const age = Math.abs(Date.now() - at.mtimeMs), booted = Date.now() - uptime() * 1000;
 		if (at.mtimeMs > booted - 2000) {                                                    // 开机以前留下的，主人不可能还在，下面的都不用查
 			if (age < patience || (basename(lock) === 'index.lock' && !this.#own(lock))) return false;      // 人类开着编辑器写提交说明的时候，会一直占着他那边的索引，那时文件并没有开着，查不出来

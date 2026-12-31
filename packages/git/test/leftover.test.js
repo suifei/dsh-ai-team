@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Repo } from '../index.js';
 import { BASE, folder, git, put, read, repo, script, status } from './kit.js';
 
@@ -65,6 +65,13 @@ test('收拾：上次的临时目录都清掉；人类自己开的目录一个�
 	let half; await tree.temp('main', async (one) => { half = `${one.dir}-留着`; cpSync(one.dir, half, { recursive: true }); cpSync(join(root, '.git/worktrees/r'), join(root, '.git/worktrees/r7'), { recursive: true }); writeFileSync(join(root, '.git/worktrees/r7/gitdir'), join(half, '.git')); put(join(root, '.git/worktrees/r8'), { locked: 'initializing' }); assert.ok(existsSync(half)); mkdirSync(join(root, '.workbench/tmp/w-旧/r'), { recursive: true }); });
 	put(join(root, '.workbench/tmp/w-旧'), { 'r/x.txt': '1', 'shut/y.txt': '1' }); if (!WINDOWS) chmodSync(join(root, '.workbench/tmp/w-旧/shut'), 0o500); await tree.cleanup(); assert.deepEqual(readdirSync(join(root, '.workbench/tmp')), [], '不让写的目录也删得掉'); assert.deepEqual(readdirSync(join(root, '.git/worktrees')).sort(), ['work-a', '人类的', '移动硬盘'].sort());
 	renameSync(`${away}-拔了`, away); assert.equal(git(away, 'rev-parse', '--abbrev-ref', 'HEAD'), 'x', '接回来还能用'); assert.deepEqual(status(root), []);
+});
+
+test('删分支删到一半断电：分支没了，锁还在，下次开始用之前收走；刚留下的、有进程占着的、别人的分支上的，都不碰', async (t) => {
+	const { root, tree, cleared } = await start(), heads = join(root, '.git/refs/heads'), left = join(heads, 'work/没了.lock'), others = ['feature.lock', 'workers/x.lock'].map((name) => join(heads, name)); put(heads, { 'feature.lock': '', 'workers/x.lock': '', 'work/没了.lock': '' }); for (const file of [left, ...others]) ago(file, 5 * MINUTE);
+	await tree.cleanup(); assert.deepEqual([existsSync(left), ...others.map((file) => existsSync(file))], [false, true, true]); assert.deepEqual(cleared.map((row) => basename(row.lock)), ['没了.lock']); for (const file of others) unlinkSync(file); assert.equal(git(root, 'fsck', '--no-dangling'), '');
+	writeFileSync(left, ''); await tree.cleanup(); assert.ok(existsSync(left), '刚留下的，主人可能还在'); const release = hold(t, left); ago(left, 5 * MINUTE); await tree.cleanup(); assert.ok(existsSync(left), '有进程占着'); await release(); ago(left, 5 * MINUTE); await tree.cleanup(); assert.equal(existsSync(left), false); assert.equal(cleared.length, 2);
+	await tree.close('a'); rmSync(join(heads, 'work'), { recursive: true, force: true }); await tree.cleanup(); git(root, 'branch', 'work'); await tree.cleanup();
 });
 
 test('同一份打开几次都是同一个，同时打开也只建一次；另一处正在里面跑命令，再打开不会把它的现场收拾掉', async () => {

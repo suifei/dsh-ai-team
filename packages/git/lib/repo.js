@@ -121,7 +121,13 @@ export class Repo {
 			for (const name of readdirSync(tmp)) await remove(join(tmp, name));
 			for (const name of this.copies()) await this.#linked(this.path(name));
 			await this.#forget((at, dir) => dir ? this.#ours.test(`${dir}/`) && !existsSync(join(dir, '.git')) : half.test(basename(at)));
+			for (const lock of await this.#branchLocks()) await this.#git.clear(lock);
 		});
+	}
+	/** 自己的分支上留着的锁。删分支时刚好断电，分支没了，锁还在：以后没有命令再碰到它，不收就一直在。 */
+	async #branchLocks() {
+		const mine = join(dirname(await this.#booksDir()), 'refs', 'heads', this.#label); let names = []; try { names = readdirSync(mine); } catch { /* 还没有自己的分支 */ }
+		return names.filter((name) => name.endsWith('.lock')).map((name) => join(mine, name));
 	}
 	async #booksDir() { return this.#books ??= join(resolve(this.root, await this.#git.out(this.root, 'rev-parse', '--git-common-dir')), 'worktrees'); }
 	/** 一本账记的是哪个目录。建到一半断电的，可能还没写下来。 */
