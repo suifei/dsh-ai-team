@@ -116,6 +116,7 @@ import { weeklyView } from './lib/host/weekly-view.js';
 import { isInformationalThreadMention } from './lib/domain/inbox.js';
 import { messageContent, normalizeAttachments } from './lib/domain/rich-message.js';
 import { createCoreHost } from './lib/dsh/host.js';
+import { leafOf } from './lib/dsh/project-view.js';
 import { waitForModel } from './lib/dsh/model-wait.js';
 import { readAttachment, uploadAttachment } from './lib/host/attachment-routes.js';
 import { createDiagLogger, defaultDiagDir, installDiagSink } from './lib/diaglog.js';
@@ -4487,10 +4488,12 @@ export function apply(ctx, config = {}) {
 						const runtime = projectRuntime(decodeURIComponent(quality[1]));
 						if (!runtime) return send(res, { error: { code: 'NOT_FOUND', message: 'project not found' } }, 404);
 						const now = Date.now();
-						const events = runtime.ledger.events.slice();
-						const tasks = runtime.service.state.tasks;
-						const usage = await readDeliveryUsage(sessionReader, events);
-						return send(res, { ...deliveryQuality(tasks, events, usage, now), directUsage: await modelUsage.report() });
+						// 新核心的任务和会话不在账本里，从任务中心取。升级以前的旧任务照旧读账本，两边一起算。
+						const core = coreHost.records(runtime);
+						const usage = await readDeliveryUsage(sessionReader, runtime.ledger.events);
+						if (core.turns.length) Object.assign(usage, { available: true, turns: [...usage.turns, ...core.turns], read: usage.read + core.turns.length, missing: usage.missing ?? 0 });
+						const events = [...runtime.ledger.events, ...core.events];
+						return send(res, { ...deliveryQuality(runtime.service.state.tasks, events, usage, now), directUsage: await modelUsage.report() });
 					}
 					// 项目周报（R-11）：同一投影的正向/负向双解读数据面。
 					const weekly = url.pathname.match(/^\/ai-team\/api\/projects\/([^/]+)\/weekly$/);
@@ -4513,8 +4516,10 @@ export function apply(ctx, config = {}) {
 						const runtime = projectRuntime(decodeURIComponent(taskEvents[1]));
 						const taskId = decodeURIComponent(taskEvents[2]);
 						if (runtime === null || runtime === undefined) return send(res, { error: { code: 'NOT_FOUND', message: 'project not found' } }, 404);
-						const events = taskHistory(runtime.ledger.events, runtime.service.state, taskId);
+						const story = coreHost.story(runtime, taskId);
+						const events = taskHistory(story?.events ?? runtime.ledger.events, runtime.service.state, taskId);
 						if (!events) return send(res, {error:{code:'NOT_FOUND', message:'task not found'}}, 404);
+						if (story) return send(res, {ok:true, taskId, events, sessions:story.sessions, runs:[], actions:[], incompleteSessions:false});
 						const usage = await readDeliveryUsage(sessionReader, runtime.ledger.events);
 						const runs = usage.turns.filter(turn=>turn.taskId===taskId || turn.taskIds?.includes(taskId));
 						const actions = [...(usage.actionsBySession ?? [])].flatMap(([sessionId,items]) =>
@@ -4883,8 +4888,15 @@ export function apply(ctx, config = {}) {
 								const done = body.type === 'message.withdraw' ? await coreHost.withdraw(runtime, text.id) : await core?.sendNow(text.id);
 								return done ? send(res, { ok: true }) : send(res, { error: { code: 'E_CONFLICT', message: '这条消息已经轮到了，正在处理。' } }, 409);
 							}
+							// 在收件箱里、在按钮上回答的，和他在对话里说一样，写明答的是哪一件
+							let answer = null;
+							if (['decision.answer', 'inbox.ack'].includes(body.type) && leafOf(text.itemId) !== null) {
+								const reply = body.type === 'decision.answer' ? [...(Array.isArray(text.answers) ? text.answers : []).map(row => row?.value), text.note].filter(part => typeof part === 'string' && part.trim()).join('\n').trim() : '';
+								answer = reply ? coreHost.answer(runtime, text.itemId, reply) : null;
+								if (answer === null) return send(res, { error: { code: 'E_CONFLICT', message: reply ? '这件事已经不用回答了：你后来说过话，或者情况已经变了。最新的在主对话里。' : '这件事在等你回答，回答以后就不在这里了。' } }, 409);
+							}
 							// 新增任务和对成员说的话都交给 PMO：任务要挂目标、写验收标准，不能绕过 WBS。
-							const said = body.type === 'task.create' ? `新增任务：${text.title ?? ''}\n${text.resultDefinition ?? text.description ?? ''}`.trim()
+							const said = answer !== null ? answer : body.type === 'task.create' ? `新增任务：${text.title ?? ''}\n${text.resultDefinition ?? text.description ?? ''}`.trim()
 								: body.type === 'member.message' && text.body ? `（对 ${runtime.service.state.members?.[text.memberId]?.name ?? '成员'} 说）${text.body}`
 								: body.type === 'thread.post' && text.body ? `（关于任务 #${runtime.service.state.tasks?.[text.taskId]?.number ?? '?'}）${text.body}` : null;
 							if (said !== null) {
