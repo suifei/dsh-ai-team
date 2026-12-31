@@ -4878,9 +4878,15 @@ export function apply(ctx, config = {}) {
 							if (['member.activate','member.retry','member.reseat','project.team.renew'].includes(body.type)) {
 								return send(res, { error: { code: 'E_INVALID_STATE', message: '成员没有常驻会话，有任务时才会开新会话，不需要激活、重试或重置。' } }, 409);
 							}
+							// 排着队的消息：不等了，马上送进正在处理的那次会话；或者不要了。轮到了就来不及
+							if (body.type === 'message.send_now' || body.type === 'message.withdraw') {
+								const done = body.type === 'message.withdraw' ? await coreHost.withdraw(runtime, text.id) : await core?.sendNow(text.id);
+								return done ? send(res, { ok: true }) : send(res, { error: { code: 'E_CONFLICT', message: '这条消息已经轮到了，正在处理。' } }, 409);
+							}
 							// 新增任务和对成员说的话都交给 PMO：任务要挂目标、写验收标准，不能绕过 WBS。
 							const said = body.type === 'task.create' ? `新增任务：${text.title ?? ''}\n${text.resultDefinition ?? text.description ?? ''}`.trim()
-								: body.type === 'member.message' && text.body ? `（对 ${runtime.service.state.members?.[text.memberId]?.name ?? '成员'} 说）${text.body}` : null;
+								: body.type === 'member.message' && text.body ? `（对 ${runtime.service.state.members?.[text.memberId]?.name ?? '成员'} 说）${text.body}`
+								: body.type === 'thread.post' && text.body ? `（关于任务 #${runtime.service.state.tasks?.[text.taskId]?.number ?? '?'}）${text.body}` : null;
 							if (said !== null) {
 								const result = await runtime.service.dispatch({ type: 'stream.post', payload: { body: said }, actor: { kind: 'human', memberId: HUMAN_ID }, projectId: runtime.id });
 								return send(res, { ok: true, forwarded: 'pmo', active: Boolean(core?.ready), ...result });

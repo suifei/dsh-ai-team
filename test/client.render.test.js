@@ -4696,3 +4696,63 @@ test('品牌栏提供GitHub Star与QQ群入口，QQ弹层显示群号二维码�
 	assert.equal(find(render(),'at-community'),undefined,'关闭按钮收起弹层');
 	assert.ok(byType(render(),'button').filter((node)=>node.props?.['data-community']==='qq').every((button)=>button.props['aria-expanded']==='false'));
 });
+
+test('排着队的消息列在输入框上面：插话发送、收回来改、不要了；刚好轮到了就说一声',async()=>{
+	const file={type:'file',attachment:{attachmentId:'f',bytes:10,name:'规格.pdf'}}, row=(id,body,attachments=[])=>({id,messageId:'m'+id,body,attachments,at:now});
+	let late=false;
+	const {data,commands,render,find,tick}=await dispatchHarness({
+		setup(data){ data.stream.push({id:'on',kind:'human_message',seq:50,at:now,body:'做个导出',author:{kind:'human',name:'你'},turn:'working'}); data.queue=[row(7,'再加个筛选'),row(8,'照这个做',[file]),row(9,'不要了的')]; },
+		post(command){ if(late) return {ok:false,json:async()=>({error:{code:'E_CONFLICT',message:'x'}})}; data.queue=data.queue.filter((one)=>one.id!==command.payload.id); return {ok:true,json:async()=>({ok:true})}; },
+	});
+	const composer=()=>find(render(),'Composer'), rows=()=>byType(byClass(composer(),'at-queue'),'li'), words=(node)=>node.children.flat().map((child)=>child?.props?.className==='at-queueactions'?null:child?.children?.[0]).filter(Boolean);
+	const buttons=(node)=>Object.fromEntries(byType(node,'button').map((one)=>[one.children[0],one.props])), press=async(at,name)=>{ buttons(rows()[at])[name].onClick(); for(let i=0;i<6;i+=1){await tick();render();} };
+	const said=()=>commands.map(({type,payload})=>({type,...payload}));
+
+	assert.deepEqual(rows().map(words),[['再加个筛选'],['照这个做','规格.pdf'],['不要了的']]);
+	assert.equal(byClass(composer(),'at-queuehead')[0].children[0],'3 条排队消息'); assert.equal(byClass(render(),'at-turn')[0].children[0],'正在处理');
+	assert.equal(find(composer(),'at-send').children[0],'排队发送','前面还有没处理完的，说清楚是排队');
+	assert.deepEqual(Object.entries(buttons(rows()[1])).map(([name,{disabled}])=>[name,disabled]),[['插话发送',false],['编辑',true],['删除',false]]); assert.match(buttons(rows()[1])['编辑'].title,/带了附件，不能编辑/);
+	assert.equal(buttons(rows()[0])['插话发送']['aria-label'],'插话发送：再加个筛选','读屏的人分得清是哪一条');
+
+	composer().props.onDraft('写了一半'); await press(0,'编辑'); assert.equal(composer().props.draft,'写了一半\n再加个筛选','收回来接在写了一半的后面，不盖掉');
+	await press(1,'删除'); await press(0,'插话发送');
+	assert.deepEqual(said(),[{type:'message.withdraw',id:7},{type:'message.withdraw',id:9},{type:'message.send_now',id:8}]);
+	assert.equal(byClass(composer(),'at-queue').length,0,'没有排队的，就什么都不显示');
+
+	data.queue=[row(10,'刚好轮到')]; await composer().props.onSend(); for(let i=0;i<4;i+=1){await tick();render();} late=true; data.queue=[row(10,'刚好轮到')]; const draft=composer().props.draft;
+	await press(0,'编辑'); assert.equal(find(render(),'at-notetext').children[0],'这条已经轮到了，正在处理。'); assert.equal(composer().props.draft,draft,'没收回来，就不放进输入框');
+	data.stream=data.stream.filter((one)=>one.id!=='on'); await press(0,'删除'); assert.equal(find(composer(),'at-send').children[0],'发送');
+});
+
+test('在成员对话、任务讨论、快速交办里说的话，都进负责人那里的同一个队列，页面说清楚交给了谁、排在第几',async()=>{
+	const passed=[]; let next=0;
+	const {data,render,find,panel,editor,update,send,open,tick,commands}=await dispatchHarness({
+		setup(data){ data.queue=[]; data.tasks[0].number='T1'; },
+		history:()=>({ok:true,json:async()=>({projectId:'prj_t',memberId:'a1',sessionId:null,messages:[]})}),
+		post(command){
+			passed.push(command.type); const id='m'+(next+=1); data.queue.push({id:next,messageId:id,body:command.payload.body,attachments:[],at:now});
+			return {ok:true,json:async()=>({ok:true,...(command.type==='stream.post'?{event:{id,seq:100+next}}:{forwarded:'pmo'})})};
+		},
+	});
+	const settle=async()=>{for(let i=0;i<6;i+=1){await tick();render();}}, notice=()=>find(find(render(),'at-memberchat'),'at-chatnotice').children[0];
+	data.projects[0].owner='a2'; data.projects[0].runState='stopped'; data.agents[1].status='idle';
+
+	find(render(),'at-agentmain').props.onClick({}); find(render(),'at-memberchat'); await settle();
+	assert.equal(notice(),'会交给负责人 墨渊，由他安排。回复写在主对话里','项目停着，说的话照样有人回，不说“只会唤醒这位成员”');
+	update(find(find(render(),'at-memberchat'),'textarea').props,'先别动数据库'); find(find(render(),'at-memberchat'),'at-send').props.onClick(); await settle();
+	assert.equal(notice(),'已交给负责人，按顺序处理。回复写在主对话里。'); assert.equal(find(find(render(),'at-memberchat'),'textarea').props.value,'');
+	update(find(find(render(),'at-memberchat'),'textarea').props,'再说一句'); assert.equal(notice(),'会交给负责人 墨渊，由他安排。回复写在主对话里'); update(find(find(render(),'at-memberchat'),'textarea').props,'');
+
+	find(render(),'MemberView').props.onBack(); await settle(); find(render(),'TeamPulse').props.onOpen(data.tasks[0]); await settle();
+	const thread=()=>find(render(),'ThreadPanel'), box=()=>find(byClass(thread(),'at-rbox')[0],'textarea').props;
+	assert.match(JSON.stringify(byClass(thread(),'at-rhmeta')[0]),/#T1/,'还在计划里的任务，叫法和团队说的一样');
+	assert.equal(box()['aria-label'],'这项任务要改什么、问什么，告诉负责人…'); thread().props.onReplyChange('标题改短一点'); await settle(); await thread().props.onReplySend(); await settle();
+	assert.equal(thread().props.note,'已交给负责人，按顺序处理。回复写在主对话里。'); assert.equal(thread().props.reply,'');
+
+	data.projects[0].runState='running'; data.stream.push({id:'on',kind:'human_message',seq:50,at:now,body:'做个导出',author:{kind:'human'},turn:'working'});
+	open(); update(editor(),'做个报表'); send().onClick(); await settle();
+	assert.deepEqual(passed,['member.message','thread.post','stream.post']); assert.equal(commands[1].payload.body,'标题改短一点');
+	const receipt=()=>JSON.stringify(find(panel(),'at-quick-receipt')); assert.match(receipt(),/排队中，前面还有 3 条/);
+	data.stream.push({id:'m3',kind:'human_message',seq:103,at:now,body:'做个报表',author:{kind:'human'},turn:'working'}); data.queue.length=0; assert.match(receipt(),/等待负责人回复或建卡/);
+	data.stream.push({id:'r',kind:'milestone',seq:104,at:now,body:'好',author:{kind:'agent'},answers:['m3']}); assert.doesNotMatch(receipt(),/等待负责人|排队中/,'负责人答了这句，就不再等'); assert.match(receipt(),/查看交办记录/);
+});

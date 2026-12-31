@@ -100,7 +100,7 @@ window.__ModuleLoader__.load({
 			quickAttach: '添加附件', quickLimit: '最多 {count} 个附件，每个不超过 {size} MB。',
 			quickRejected: '本次附件未添加，请移除后重新选择。', quickMissingReceipt: '未收到交办回执，请重试。',
 			quickManual: '手动建卡', quickManualHint: '在主对话填写结果定义和检查清单。',
-			quickSent: '已交办', quickWaiting: '等待负责人回复或建卡', quickTrack: '查看交办记录',
+			quickSent: '已交办', quickQueued: '排队中，前面还有 {n} 条', quickWaiting: '等待负责人回复或建卡', quickTrack: '查看交办记录',
 			quickPaused: '项目已暂停派发。', quickResume: '恢复派发', quickPilot: '当前项目处于首发试跑阶段。',
 			quickPlanBusy: '目标清单执行中。可追加工作或调整分工，主理人会保留已有进度。', quickLead: '发给主理人',
 			quickAfter: '加入待办', quickAfterHint: '先记录，等本轮清单结束再开工',
@@ -114,7 +114,14 @@ window.__ModuleLoader__.load({
 			taskDefinitionRequired: '请先写验收标准，再创建 Task。',
 			discuss: '讨论',
 			taskMode: '任务',
-			send: '发送',
+			send: '发送', sendQueued: '排队发送',
+			queueCount: '{n} 条排队消息', queueOrder: '一条一条按顺序处理，处理完一条才轮到下一条',
+			queueSendNow: '插话发送', queueSendNowHint: '不等前面的，马上交给正在处理的这次会话，它下一步就看到',
+			queueEdit: '编辑', queueEditHint: '收回到输入框里改', queueEditFiles: '带了附件，不能编辑。可以删除后重发',
+			queueRemove: '删除', queueRemoveHint: '不要这条了，团队不会看到它', queueLate: '这条已经轮到了，正在处理。',
+			turn_working: '正在处理', turn_now: '已插话，下一步就看到',
+			taskForwarded: '已交给负责人，由他写验收标准、发布任务。',
+			toLead: '会交给负责人 {name}，由他安排。回复写在主对话里', toLeadDone: '已交给负责人，按顺序处理。回复写在主对话里。', replyLead: '这项任务要改什么、问什么，告诉负责人…',
 			createTask: '创建任务',
 			enterHint: 'Ctrl/⌘ + Enter 发送',
 			discussEnterHint: 'Enter 发送 · Shift+Enter 换行',
@@ -402,7 +409,7 @@ window.__ModuleLoader__.load({
 			sideMissing: '找不到当前项目，请刷新页面。',
 			teamPulseWorking: '成员正在工作',
 			teamPulseStarting: '正在处理请求，有新任务时会显示在这里。',
-			memberShortcuts:'当前协作', memberAll:'{n} 人', memberOpenWork:'在手 {n} 项', memberSearch:'搜索成员姓名或职责', memberEmpty:'没有匹配的成员',
+			memberShortcuts:'当前协作', memberAll:'{n} 人', memberOpenWork:'在手 {n} 项', memberSearch:'搜索成员姓名或职责', memberNone:'没有匹配的成员',
 			memberFilterLabel:'成员显示范围', memberFilterAll:'全部', memberFilterWorking:'工作中', memberNoWorking:'暂无正在工作的成员',
 			switchModels:'换模型', modelTimeout:'模型请求超时', modelAlertOthers:'{name} 等 {n} 位成员',
 			modelQuota:'配额不足或请求被限流', modelUnavailable:'模型服务不可用',
@@ -674,7 +681,6 @@ window.__ModuleLoader__.load({
 			riskGateOpen: '查看并决定',
 			riskStaleHours: '待决 {n} 小时',
 			riskCounts: '待验收挡路 {gates} · 受阻 {blocked} · 失败 {failures} · 待决超时 {stale}',
-			followUpMissing: '主对话里还没有决策之后的新消息。',
 			permissionBadge: '完全权限',
 			permissionNote: '该成员以完全权限、只在本项目的工作目录里运行。请只在可信目录创建项目。',
 			obTitle: '开工三步',
@@ -929,7 +935,7 @@ window.__ModuleLoader__.load({
 			quickAttach: 'Attach files', quickLimit: 'Up to {count} files, {size} MB each.',
 			quickRejected: 'Files were not added. Remove this warning and choose again.', quickMissingReceipt: 'No receipt received. Try again.',
 			quickManual: 'Create manually', quickManualHint: 'Specify the result and checklist in main chat.',
-			quickSent: 'Sent to the team', quickWaiting: 'Waiting for a reply or task', quickTrack: 'View request',
+			quickSent: 'Sent to the team', quickQueued: 'Queued, {n} ahead of it', quickWaiting: 'Waiting for a reply or task', quickTrack: 'View request',
 			quickPaused: 'Project dispatch is paused.', quickResume: 'Resume dispatch', quickPilot: 'A pilot run is in progress.',
 			quickPlanBusy: 'A plan is running. Add work or adjust assignments without losing progress.', quickLead: 'Send to lead',
 			quickAfter:'Queue for later', quickAfterHint:'Start after this plan finishes',
@@ -943,7 +949,14 @@ window.__ModuleLoader__.load({
 			taskDefinitionRequired: 'Write the definition of done before creating a Task.',
 			discuss: 'Discuss',
 			taskMode: 'Task',
-			send: 'Send',
+			send: 'Send', sendQueued: 'Add to queue',
+			queueCount: '{n} queued messages', queueOrder: 'Handled one at a time, in this order',
+			queueSendNow: 'Send now', queueSendNowHint: 'Goes to the session at work without waiting for the ones before it. It is seen at the next step',
+			queueEdit: 'Edit', queueEditHint: 'Take it back into the input box', queueEditFiles: 'It has attachments and cannot be edited. Delete it and send it again',
+			queueRemove: 'Delete', queueRemoveHint: 'Drop this message. The team never sees it', queueLate: 'This message is already being worked on.',
+			turn_working: 'Working on it', turn_now: 'Sent to the session at work, seen at its next step',
+			taskForwarded: 'Passed to the project lead, who writes the acceptance criteria and publishes the task.',
+			toLead: 'Goes to the project lead, {name}, who arranges it. The reply appears in the main conversation', toLeadDone: 'Passed to the project lead and handled in order. The reply appears in the main conversation.', replyLead: 'Tell the project lead what to change or ask about this task…',
 			createTask: 'Create task',
 			enterHint: 'Ctrl/⌘ + Enter to send',
 			discussEnterHint: 'Enter to send · Shift+Enter for a new line',
@@ -1231,7 +1244,7 @@ window.__ModuleLoader__.load({
 			sideMissing: 'Project unavailable. Reload the page.',
 			teamPulseWorking: 'Members are working',
 			teamPulseStarting: 'Work is in progress. New tasks will appear here.',
-			memberShortcuts:'Team members', memberAll:'{n} members', memberOpenWork:'{n} open', memberSearch:'Search by name or role', memberEmpty:'No matching members',
+			memberShortcuts:'Team members', memberAll:'{n} members', memberOpenWork:'{n} open', memberSearch:'Search by name or role', memberNone:'No matching members',
 			memberFilterLabel:'Member list filter', memberFilterAll:'All', memberFilterWorking:'Working', memberNoWorking:'No members working now',
 			switchModels:'Switch model', modelTimeout:'Model request timed out', modelAlertOthers:'{n} members including {name}',
 			modelQuota:'Quota or rate limit reached', modelUnavailable:'Model service unavailable',
@@ -1503,7 +1516,6 @@ window.__ModuleLoader__.load({
 			riskGateOpen: 'Inspect and decide',
 			riskStaleHours: 'pending {n}h',
 			riskCounts: 'waiting acceptance {gates} · blocked {blocked} · failures {failures} · stale {stale}',
-			followUpMissing: 'No new stream messages since that decision yet.',
 			permissionBadge: 'full access',
 			permissionNote: 'This member runs with full permissions, only inside this project\'s workspace. Create projects in trusted directories only.',
 			obTitle: 'Three steps to start',
@@ -2758,6 +2770,19 @@ window.__ModuleLoader__.load({
 			.at-morelist { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-caption); }
 			.at-composer { flex: 0 0 auto; padding: 8px 18px 14px; }
 			.at-composerinner { width: 100%; max-width: 760px; margin: 0 auto; }
+			.at-queue { margin: 0 12px; border: 1px solid var(--dsw-alias-border-l2); border-bottom: 0; border-radius: var(--at-corner) var(--at-corner) 0 0; background: var(--dsw-alias-bg-layer-2); }
+			.at-queuehead { padding: 5px 10px 1px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }
+			.at-queue ul { max-height: 138px; margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent; }
+			.at-queue li { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-height: 34px; padding: 3px 5px 3px 10px; }
+			.at-queue li + li { box-shadow: inset 0 1px 0 var(--dsw-alias-border-l1); }
+			.at-queuetext { flex: 1 1 9rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; }
+			.at-queuefiles { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+			.at-queueactions { display: flex; flex: none; gap: 2px; margin-inline-start: auto; }
+			.at-queueactions button { min-height: 24px; padding: 0 7px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; white-space: nowrap; }
+			.at-queueactions button:enabled:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+			.at-queueactions button:disabled { color: var(--dsw-alias-label-caption); cursor: not-allowed; }
+			.at-queueactions .at-queuenow { color: var(--dsw-alias-state-business-primary); }
+			.at-turn { color: var(--dsw-alias-state-business-primary); }
 			#at-panel-main > .at-streaminner,
 			#at-panel-main ~ .at-composer > .at-composerinner { max-width: none; }
 			#at-panel-main .at-msg .at-msgt { max-width: 96ch; }
@@ -4059,6 +4084,7 @@ window.__ModuleLoader__.load({
 						agent ? h('span', { className: 'at-role' }, agent.role) : null,
 						h('time', { dateTime: iso(item.at) }, fmtTime(item.at)),
 						human && item.delivery ? h('span', { role: 'status' }, t('delivery_' + item.delivery)) : null,
+						item.turn ? h('span', { className: 'at-turn', role: 'status' }, t('turn_' + item.turn)) : null,
 						human && item.delivery === 'workspace' ? h('button', { className: 'at-workspacebtn', type: 'button', onClick: onWorkspace }, t('workspaceChoose')) : null,
 						// 成员对话在工作区内打开，保留主对话的阅读位置。
 						agent && onChat ? h('button', { className: 'at-workspacebtn', type: 'button', title: t('routingHint'), onClick: () => onChat(agent) }, t('agentChat')) : null,
@@ -4266,15 +4292,16 @@ window.__ModuleLoader__.load({
 		const quickLimits={count:10,size:50}; // Same caps as normalizeAttachments and the upload route.
 		const isNewRequest=text=>/^(?:新任务|另起交办|new task)\s*[:：]/i.test(text);
 		const requestKey=prefix=>prefix+'-'+(globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
-		function QuickDispatch({t,project,owner,tasks,stream,draft,blocked,update,onSend,onClose,onAttach,onRemove,onTrace,onTask,onOwner,onManual,activePlan}) {
+		function QuickDispatch({t,project,owner,tasks,stream,queue,draft,blocked,update,onSend,onClose,onAttach,onRemove,onTrace,onTask,onOwner,onManual,activePlan}) {
 			const [busy,setBusy]=React.useState(false);
 			const [error,setError]=React.useState('');
 			const sending=React.useRef(false);
 			const {text='',files=[],receipt}=draft ?? {};
-			const replies=receipt ? stream.filter(item=>item.parentEventId===receipt.id) : [];
+			const replies=receipt ? stream.filter(item=>answering(item,receipt.id)) : [];
 			const replyIds=new Set(replies.flatMap(item=>item.taskIds ?? []));
 			const linked=receipt ? tasks.filter(task=>task.originRefs?.includes(receipt.id) || replyIds.has(task.id)) : [];
 			const trace=receipt && (stream.find(item=>item.id===receipt.id) ?? replies.at(-1));
+			const waiting=receipt ? queue?.findIndex(row=>row.messageId===receipt.id) ?? -1 : -1;
 			const limits=tf(t,'quickLimit',quickLimits);
 			const updateFiles=change=>update(prev=>({files:change(prev.files ?? []),correlationId:null}));
 			const attach=items=>{
@@ -4333,7 +4360,7 @@ window.__ModuleLoader__.load({
 					h('span',{role:'status'},files.some(file=>file.status==='uploading') ? t('attachUploading') : limits)),
 				receipt ? h('div',{className:'at-quick-receipt',role:'status',key:receipt.id},
 					h('strong',null,t('quickSent')),h('span',{title:receipt.title},firstSentence(receipt.title)),
-					!linked.length && !replies.length ? t(trace?.delivery && trace.delivery!=='delivered'?'delivery_'+trace.delivery:'quickWaiting') : null,
+					waiting >= 0 ? tf(t,'quickQueued',{n:waiting+stream.filter(item=>item.turn).length}) : !linked.length && !replies.length ? t(trace?.delivery && trace.delivery!=='delivered'?'delivery_'+trace.delivery:'quickWaiting') : null,
 					linked.map(task=>h('button',{type:'button',key:task.id,className:'at-tasklink',onClick:()=>leave(()=>onTask(task.id))},
 						'#'+taskNo(task)+' '+task.title+' · '+t(statusMeta(task.status).label))),
 					trace ? h('button',{className:'at-tasklink',type:'button',onClick:()=>leave(()=>onTrace(trace.id))},t('quickTrack')) : null) : null));
@@ -6359,7 +6386,7 @@ window.__ModuleLoader__.load({
 			const answer = decision && question && (/^(?:答|回答|answer)\s*[:：]\s*(.+)$/i.exec(query.trim())?.[1]
 				|| question.options?.find(option=>option===query.trim()));
 			const latest = context && [...(stream ?? [])].reverse().find(entry =>
-				entry.kind === 'milestone' && entry.seq > context.seq && ((context.event && entry.parentEventId===context.event)
+				entry.kind === 'milestone' && entry.seq > context.seq && ((context.event && answering(entry,context.event))
 					|| entry.taskIds?.some(id => scoped.some(task => task.id === id))));
 			function reviewLabel(task) {
 				if (task.status === 'done') return task.reviewRound > 1 ? 'centerRepassed' : 'centerPassed';
@@ -7096,7 +7123,7 @@ window.__ModuleLoader__.load({
 
 		// 账本投递前后 seq 可能变化。优先使用同一条人工消息的幂等键。
 		const chatKey = row => row.correlationId ? 'direct:'+row.correlationId : 'session:'+row.seq;
-		function MemberChat({ t, agent, projectId, drafts, runCommand, isCurrentProject, feed, paused, blocked }) {
+		function MemberChat({ t, agent, projectId, drafts, runCommand, isCurrentProject, feed, paused, blocked, lead }) {
 			const key = JSON.stringify([projectId,agent.id]);
 			const [history,setHistory] = React.useState(null);
 			const [reading,setReading] = React.useState(false);
@@ -7190,7 +7217,7 @@ window.__ModuleLoader__.load({
 				try {
 					await runCommand('member.message',{memberId:agent.id,sessionId:history ? history.sessionId : agent.sessionId ?? null,
 						body,direct:true},projectId,correlationId);
-					drafts.delete(key);
+					if (lead) drafts.set(key,{text:'',sent:true}); else drafts.delete(key);
 				} catch (error) {
 					drafts.set(key,{text:draft.text,correlationId,error:tf(t,'sendFailed',{message:error?.message ?? String(error)})});
 				}
@@ -7212,7 +7239,7 @@ window.__ModuleLoader__.load({
 						!rows.length && !failed ? h('div',{className:'at-chatempty'},history ? [
 							h(Avatar,{key:'avatar',name:agent.name,avatar:agent.avatar,size:56}),
 							h('strong',{key:'name'},tf(t,'memberStart',{name:agent.name})),
-							h('span',{key:'hint'},t(history.sessionId?'memberEmpty':'memberStartHint')),
+							h('span',{key:'hint'},history.sessionId ? t('memberEmpty') : lead ? tf(t,'toLead',{name:lead}) : t('memberStartHint')),
 						] : t('loading')) : null,
 						rows.map(row=>{
 							const human = row.role==='user';
@@ -7228,7 +7255,7 @@ window.__ModuleLoader__.load({
 				h(JumpToLatest,{t,unseen:follow.unseen,onJump:follow.jump}),
 				failed ? h('div',{className:'at-chatnotice',role:'alert'},t('memberReadError'),
 					h('button',{className:'at-tasklink',type:'button',disabled:reading,onClick:()=>feed.current?.read()},t('retry'))) : null,
-				error || paused ? h('div',{className:cx('at-chatnotice',error && 'at-agentfail'),role:error?'alert':'status'},error || t('memberPaused')) : null,
+				error || paused || lead ? h('div',{className:cx('at-chatnotice',error && 'at-agentfail'),role:error?'alert':'status'},error || (lead ? draft.sent ? t('toLeadDone') : tf(t,'toLead',{name:lead}) : t('memberPaused'))) : null,
 				h(Composer,{t,mode:'member',recipient:agent.name,draft:draft.text,inputRef:box,onDraft:edit,onSend:send,
 					disabled:!!blocked || !!draft.busy,blocked:tooLong}));
 		}
@@ -7395,7 +7422,7 @@ window.__ModuleLoader__.load({
 							project && !switching ? h(Button, { size:'sm',onClick:onAdd }, withIco('plus',t('addAgent'),12)) : null),
 						switching || !project ? h('div', { className:'at-modalmeta', role:'status' },t(switching?'loading':'teamNoActiveProject')) : h(React.Fragment, null,
 							shown.length ? h(AgentList,{t,agents:shown,tasks,onAgentMore:onAgent,onAgentChat:onChat,onMember})
-								: h('div', { className: 'at-modalmeta', role:'status' }, t(query?'memberEmpty':'emptyColumn')),
+								: h('div', { className: 'at-modalmeta', role:'status' }, t(query?'memberNone':'emptyColumn')),
 							retired.length ? h('details', { className: 'at-archived' },
 								h('summary', null, tf(t, 'talentPoolCount', { n: retired.length })),
 								retired.map((agent) => h('div', { key: agent.id, className: 'at-agent at-talented' },
@@ -7722,9 +7749,9 @@ window.__ModuleLoader__.load({
 				: h(EmptyState, { t, compact: true, title: t('threadEmptyTitle'), body: t('threadEmptyBody') });
 		}
 
-		function ThreadPanel({ t, task, tasks, onHub, onOpen, onMember, thread, project, following, onToggleFollow, onClose, onChat, converting, convert, reply, onReplyChange, onReplySend, replyBase, onContinue, note, onDismissNote, acceptChecked, onAcceptChecked, qaChecks, onQaCheck, onAccept, onChanges, onRelease, actions, panelRef, replyRef, taskEventsData, onLoadEvents }) {
+		function ThreadPanel({ t, task, tasks, onHub, onOpen, onMember, thread, project, following, onToggleFollow, onClose, onChat, converting, convert, reply, onReplyChange, onReplySend, lead, replyBase, onContinue, note, onDismissNote, acceptChecked, onAcceptChecked, qaChecks, onQaCheck, onAccept, onChanges, onRelease, actions, panelRef, replyRef, taskEventsData, onLoadEvents }) {
 			const headSeq = thread?.headSeq ?? thread?.entries?.length ?? 0;
-			const stale = replyBase !== null && replyBase !== undefined && headSeq > replyBase;
+			const stale = !lead && replyBase !== null && replyBase !== undefined && headSeq > replyBase;
 			const entries = Array.isArray(thread?.entries) ? thread.entries : [];
 			// #33 任务记录同样打开即在最新回帖：换任务重置，新回帖到达时按是否停在底部决定跟随。
 			const threadFollow = useFollowLatest({
@@ -7794,8 +7821,8 @@ window.__ModuleLoader__.load({
 							rows: 2,
 							ref: replyRef,
 							onMouseUp: (event) => rememberTextareaDrag(event.currentTarget),
-							placeholder: (taskEventsData?.taskId===task.id && taskEventsData.active ? t('centerReference')+' #'+taskEventsData.active.seq+' · ' : '')+t('reply'),
-							'aria-label': t('reply'),
+							placeholder: (taskEventsData?.taskId===task.id && taskEventsData.active ? t('centerReference')+' #'+taskEventsData.active.seq+' · ' : '')+t(lead ? 'replyLead' : 'reply'),
+							'aria-label': t(lead ? 'replyLead' : 'reply'),
 							onChange: (event) => onReplyChange(event.target.value),
 							onKeyDown: (event) => {
 								if (!composingKey(event) && (event.metaKey || event.ctrlKey) && event.key === 'Enter') {
@@ -7805,11 +7832,35 @@ window.__ModuleLoader__.load({
 							},
 						}),
 						h('div', { className: 'at-barrow' },
-							h('span', { className: 'at-hint' }, headSeq ? tf(t, 'replyHint', { seq: replyBase ?? headSeq }) : t('replyHintNew')),
+							h('span', { className: 'at-hint' }, lead ? tf(t, 'toLead', { name: lead }) : headSeq ? tf(t, 'replyHint', { seq: replyBase ?? headSeq }) : t('replyHintNew')),
 							h('button', { className: 'at-send', type: 'button', disabled: !reply.trim(), onClick: onReplySend }, t('send'))))) : null);
 		}
 
-		function Composer({ t, mode, activePlan, recipient, draft, definition, qaChecklist, disabled, blocked, qaRequired, onQaRequired, onDefinition, onQaChecklist, onMode, onDraft, onSend, inputRef, agents, attachments, onAttach, onRemoveAttachment, prediction, onPrediction }) {
+		/** 哪几条是在回答 id 这句话。 */
+		const answering = (item, id) => item.parentEventId === id || item.answers?.includes(id) === true;
+
+		/** 还没轮到的消息，贴在输入框上面。先处理的在前。叫法和 DSH 自己的输入框一样。 */
+		function MessageQueue({ t, queue, onSendNow, onEdit, onRemove }) {
+			const [busy, setBusy] = React.useState(null);
+			if (!queue?.length) return null;
+			const run = async (row, work) => { setBusy(row.id); try { await work(row); } finally { setBusy(null); } };
+			const title = tf(t, 'queueCount', { n: queue.length });
+			return h('section', { className: 'at-queue', 'aria-label': title },
+				h('div', { className: 'at-queuehead', title: t('queueOrder') }, title),
+				h('ul', null, queue.map((row) => {
+					const files = row.attachments.map((block) => block.attachment?.name ?? 'file').join('、');
+					const action = (name, hint, work, more = {}) => h('button', { type: 'button', title: t(hint), 'aria-label': t(name) + '：' + row.body, disabled: busy !== null, onClick: () => run(row, work), ...more }, t(name));
+					return h('li', { key: row.id },
+						h('span', { className: 'at-queuetext', title: row.body }, row.body),
+						files ? h('span', { className: 'at-queuefiles', title: files }, files) : null,
+						h('span', { className: 'at-queueactions' },
+							action('queueSendNow', 'queueSendNowHint', onSendNow, { className: 'at-queuenow' }),
+							action('queueEdit', files ? 'queueEditFiles' : 'queueEditHint', onEdit, files ? { disabled: true } : {}),
+							action('queueRemove', 'queueRemoveHint', onRemove)));
+				})));
+		}
+
+		function Composer({ t, mode, queue, busy, activePlan, recipient, draft, definition, qaChecklist, disabled, blocked, qaRequired, onQaRequired, onDefinition, onQaChecklist, onMode, onDraft, onSend, inputRef, agents, attachments, onAttach, onRemoveAttachment, prediction, onPrediction }) {
 			const pending = Array.isArray(attachments) ? attachments : [];
 			const discuss = mode !== 'task';
 			const quick = mode === 'quick';
@@ -7850,6 +7901,7 @@ window.__ModuleLoader__.load({
 			};
 			return h('div', { className: 'at-composer' },
 				h('div', { className: 'at-composerinner' },
+					...(queue ? [queue] : []),
 					h('div', {
 						className: cx('at-box', mode === 'task' && 'at-taskmode', dragging && 'at-dropping'),
 						onDragOver: (event) => { if (discuss && event.dataTransfer?.types?.includes?.('Files')) { event.preventDefault(); if (!direct) setDragging(true); } },
@@ -7945,7 +7997,7 @@ window.__ModuleLoader__.load({
 								onChange: (event) => onQaChecklist(event.target.value),
 							}) : null) : null,
 						h('div', { className: 'at-barrow' },
-							h('button', { className: 'at-send', type: 'button', disabled: !canSend, onClick: send }, t(quick ? disabled?'working':activePlan?'quickLead':'quickTask' : discuss?'send':'createTask')),
+							h('button', { className: 'at-send', type: 'button', disabled: !canSend, onClick: send }, t(quick ? disabled?'working':activePlan?'quickLead':'quickTask' : discuss ? busy ? 'sendQueued' : 'send' : 'createTask')),
 							onMode ? h('div', { className: 'at-mode', role: 'group', 'aria-label': t('modeAria') },
 								h('button', { type: 'button', 'aria-pressed': mode === 'discuss', onClick: () => onMode('discuss') }, t('discuss')),
 								h('button', { type: 'button', 'aria-pressed': mode === 'task', onClick: () => onMode('task') }, t('taskMode'))) : null,
@@ -9276,7 +9328,7 @@ window.__ModuleLoader__.load({
 		// 每次编辑都有独立快照。即使删除后重新输入相同文字，旧回执也只能清理原稿。
 		function useProjectDraft(projectId) {
 			const [snapshot, set] = useProjectValue(projectId, null);
-			return [snapshot?.text ?? '', text => set({ text }), () => set(current => current === snapshot ? null : current)];
+			return [snapshot?.text ?? '', text => set(typeof text === 'function' ? current => ({ text: text(current?.text ?? '') }) : { text }), () => set(current => current === snapshot ? null : current)];
 		}
 
 		// 只在本次打开工作台期间保留。主对话、附件、成员会话都不自动作为上下文。
@@ -11295,6 +11347,16 @@ window.__ModuleLoader__.load({
 				// 命令已成功，不应让刷新失败触发重发，或让读取阻塞下一条输入。
 				void reloadData().catch(() => { if (isCurrentProject()) pushToast(t('submittedRefreshFailed')); });
 			}
+			/** 排着队的一条：插话、收回。刚好轮到了，就说一声。@returns {Promise<boolean>} 做成了没有 */
+			async function changeQueue(type, row) {
+				let done = true;
+				try { await runCommand(type, { id: row.id }); }
+				catch (error) { done = false; if (isCurrentProject()) say(error.code === 'E_CONFLICT' ? t('queueLate') : tf(t, 'sendFailed', { message: error?.message ?? String(error) })); }
+				if (!isCurrentProject()) return false;
+				await reloadData().catch(() => {});
+				composerInputRef.current?.focus({ preventScroll: true });
+				return done;
+			}
 			async function send() {
 				if (!isCurrentProject()) return;
 				const text = draft.trim();
@@ -11317,17 +11379,19 @@ window.__ModuleLoader__.load({
 					return;
 				}
 				try {
+					let sent = data.queue ? '' : 'discussSent';                          // 有队列的项目，消息在对话里还是在队列里，一眼看得到
 					if (mode === 'task') {
 						const definition = taskDefinition.trim();
 						const checklist = qaChecklistText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
 						if (definition === '') { say(t('taskDefinitionRequired')); return; }
 						if (qaTask && checklist.length === 0) { say(t('qaNeedsChecklist')); return; }
-						await runCommand('task.create', {
+						const made = await runCommand('task.create', {
 							title: text,
 							resultDefinition: definition,
 							qaRequired: qaTask,
 							...(qaTask ? { qaChecklist: checklist } : {}),
 						});
+						sent = made?.forwarded === 'pmo' ? 'taskForwarded' : 'taskSent';
 						clearSentDefinition();
 						if (qaTask) clearSentChecklist();
 					} else {
@@ -11341,7 +11405,7 @@ window.__ModuleLoader__.load({
 					}
 					clearSentDraft();
 					if (!isCurrentProject()) return;
-					say(mode === 'task' ? t('taskSent') : t('discussSent'));
+					say(sent && t(sent));
 					refreshAfterSubmit();
 				} catch (error) {
 					if (!isCurrentProject()) return;
@@ -11387,7 +11451,7 @@ window.__ModuleLoader__.load({
 						body: text,
 					});
 					const seq = result?.entry?.seq;
-					finishReply(tf(t, 'replySent', { seq: seq ?? '' }), seq);
+					finishReply(result?.forwarded === 'pmo' ? t('toLeadDone') : tf(t, 'replySent', { seq: seq ?? '' }), seq);
 				} catch (error) {
 					if (isCurrentProject() && activeReply.current === replyKey) sayRight(tf(t, 'replyFailed', { message: error?.message ?? String(error) }));
 				} finally {
@@ -11568,6 +11632,8 @@ window.__ModuleLoader__.load({
 			const inMembers = scope==='members';
 			const teamProject = project && project.id === projectId && data.project?.id === projectId && !project.archived && !data.project?.archived && !data.participant ? project : null;
 			const quickOwner=projectLead(data.agents,project);
+			// 有队列的项目，人类说的话不管在哪里写，都先到负责人那里排队
+			const coreLead=data.queue ? quickOwner?.name ?? t('owner') : null;
 			const quickBlock=blueprintProgress ? {reason:'quickPilot',label:'blueprintViewRecord',action:()=>setBlueprintOpen(projectId)}
 				: runStopped ? {reason:'quickPaused',label:'quickResume',action:toggleRunState}
 				: !project?.workspacePath ? {reason:'workspaceRequired',label:'workspaceChoose',action:openWorkspaceEditor}
@@ -11924,7 +11990,7 @@ window.__ModuleLoader__.load({
 				editingPrompts ? h(PromptEditor,{t,onClose:()=>setEditingPrompts(false)}) : null,
 				findOpen ? h(QuickFind,{...leftProps,key:projectId,onClose:()=>setFindOpen(false)}) : null,
 				teamProject && quickFor===projectId && scope==='project' ? h(QuickDispatch,{
-					key:projectId,t,project:teamProject,owner:quickOwner,onOwner:()=>openProfile(quickOwner),tasks,stream:data.stream,blocked:quickBlock,activePlan:!!data.planOptions?.active,
+					key:projectId,t,project:teamProject,owner:quickOwner,onOwner:()=>openProfile(quickOwner),tasks,stream:data.stream,queue:data.queue,blocked:quickBlock,activePlan:!!data.planOptions?.active,
 					draft:quickDraft,update:updateQuick,onClose:()=>setQuickFor(''),onSend:dispatchQuick,
 					onAttach:attachFiles,onRemove:removeAttachment,onTask:openTaskById,
 					onTrace:id=>{
@@ -12013,7 +12079,7 @@ window.__ModuleLoader__.load({
 							key:projectId+':'+memberViewAgent.id, t, agent: memberViewAgent, tasks: memberViewTasks, onBack: closeMemberView,
 							project, page:memberView.page, onPage:page=>setMemberView(view=>view && {...view,page}),
 							onOpenTask:openTask, onOpenProfile:openProfile, onSession:openRecordedSession,
-							chat:{ projectId, feed:memberFeed, drafts:memberDrafts.current, runCommand, isCurrentProject, paused:runStopped,
+							chat:{ projectId, feed:memberFeed, drafts:memberDrafts.current, runCommand, isCurrentProject, paused:runStopped, lead:coreLead,
 								blocked:blueprintProgress && memberViewAgent.duty!=='lead' ? t('blueprintLeadContact')
 									: memberViewAgent.status==='failed' ? t('memberFailed') : !project?.workspacePath ? t('workspaceRequired') : '' },
 						}) : null,
@@ -12021,6 +12087,9 @@ window.__ModuleLoader__.load({
 							key:projectId,
 							t,
 							mode,
+							busy: data.stream.some((item) => item.turn),
+							queue: h(MessageQueue, { key: 'queue', t, queue: data.queue, onSendNow: (row) => changeQueue('message.send_now', row), onRemove: (row) => changeQueue('message.withdraw', row),
+								onEdit: async (row) => { if (await changeQueue('message.withdraw', row)) setDraft((now) => now.trim() ? now + '\n' + row.body : row.body); } }),
 							draft,
 							// R-04：无目录只限制「任务」模式（执行需要工作目录），讨论仍可发；
 							// 输入框本体不禁用，保持轻入口可用。
@@ -12069,7 +12138,7 @@ window.__ModuleLoader__.load({
 						},
 						reply,
 						onReplyChange: setReply,
-						onReplySend: sendReply,
+						onReplySend: sendReply, lead: coreLead,
 						replyBase,
 						onContinue: continueFromLatest,
 						note: rightNote,

@@ -57,10 +57,13 @@ test('从插件界面走完全程：建仓库、提案、确认、开发、审�
 	assert.match((await send('member.activate', { memberId: 'mem_lead' })).body.error.message, /成员没有常驻会话/);
 	await send('stream.post', { body: '确认' });
 	now = await until(said('全部目标已完成，可以验收'), '交付');
-	assert.deepEqual(now.tasks.map((row) => [row.title, row.status, row.blockedBy]), [['常量 a', 'done', []], ['常量 b', 'done', ['core_a']]]);
+	assert.deepEqual(now.tasks.map((row) => [row.number, row.title, row.status, row.blockedBy]), [[1, '常量 a', 'done', []], [2, '常量 b', 'done', ['core_a']]]);
 	assert.deepEqual(now.goalProgress.goals.map((goal) => [goal.title, goal.done]), [['加两个常量', 2]]);
 	assert.match(git(root, 'ls-tree', '-r', '--name-only', 'main'), /src\/a\.mjs[\s\S]*src\/b\.mjs/);
 	const board = (await call(host, 'GET', 'projects/prj_main/board')).body; assert.equal(board.counts.done, 2);
+	// 对着一条任务、一个成员说的话，也是交给 PMO，写明说的是哪条、对谁说的
+	assert.equal((await send('thread.post', { taskId: 'core_b', body: '名字改短一点' })).body.forwarded, 'pmo'); assert.equal((await send('member.message', { memberId: 'mem_lead', body: '辛苦了' })).body.forwarded, 'pmo');
+	now = await until((view) => view.stream.filter((row) => row.body === '收到。').length === 2, '两句都答了'); assert.deepEqual(now.stream.filter((row) => row.kind === 'human_message').slice(-2).map((row) => row.body), ['（关于任务 #2）名字改短一点', `（对 ${now.agents.find((row) => row.id === 'mem_lead').name} 说）辛苦了`]);
 
 	assert.deepEqual([...seen].sort(), ['agent', 'pmo', 'qa']);
 	const engineer = all.find((row) => row.role === 'agent'), qa = all.find((row) => row.role === 'qa');
