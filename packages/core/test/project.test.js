@@ -62,7 +62,7 @@ test('还不能开工的每一种情况：说清楚差什么、怎么办；弄�
 	put_('[user]\nname = 张三\nemail = zhang@example.com\n'); await d.project.say('这回设好了'); assert.match(d.said[2].text, /^仓库还没有任何提交/); await d.project.say('行'); assert.equal(d.project.ready, true); assert.match(git(root, 'log', '--format=%an %s'), /张三 Initial commit/);
 	mkdirSync(join(root, 'sub')); assert.match((await first(join(root, 'sub'))).said[0].text, /^项目目录在另一个仓库/);
 	git(root, 'worktree', 'add', '-q', '-b', '另一条', join(home, '另一个目录')); assert.match((await first(join(home, '另一个目录'))).said[0].text, /^主分支 main 正在另一个目录 .*proj 里开着/);
-	const bad = join(home, '坏的'); mkdirSync(bad); writeFileSync(join(bad, '.git'), 'gitdir: /没有这个地方\n'); assert.match((await first(bad)).said[0].text, /^仓库在，但是 git 用不了。git 的原话：\n.*not a git repository[\s\S]*处理好之后/);
+	const bad = join(home, '坏的'); mkdirSync(bad); writeFileSync(join(bad, '.git'), 'gitdir: /没有这个地方\n'); assert.match((await first(bad)).said[0].text, /^仓库在，但是 git 用不了。git 的原话：\n.*(?:not a git repository|does not point to a valid repository)[\s\S]*处理好之后/);
 	await d.answered('PMO 看到之前的话'); assert.deepEqual(d.chat(), ['chat 1, human: 设好了', 'chat 2, human: 这回设好了']);
 });
 

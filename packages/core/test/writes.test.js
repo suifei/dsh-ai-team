@@ -1,7 +1,7 @@
 /** 一条命令明写着要改哪些文件：写得明白的都要认出来，拿不准的一律不报。 */
 import assert from 'node:assert/strict';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { test } from 'node:test';
 import { written } from '../lib/writes.js';
 
@@ -47,7 +47,7 @@ test('命令里带的程序：写文件的调用，路径写着或者刚赋给�
 test('不知道在哪个目录里跑，只认绝对路径；Windows 的写法', () => {
 	assert.deepEqual(written('rm a /b; cd c; rm d; cd /e; rm f', undefined, { windows: false }), ['/b', '/e/f']);
 	const win = (text) => written(text, 'D:\\work\\p', { windows: true });
-	for (const [text, ...want] of [['echo x > C:\\a\\b', 'C:\\a\\b'], ['rm "C:\\a b\\c"', 'C:\\a b\\c'], ['Remove-Item C:\\a', 'C:\\a'], ['cd C:\\a; rm b', 'C:\\a\\b'], ['rm ..\\x', 'D:\\work\\x'], ['node -e "fs.rmSync(\'C:/a/b\')"', 'C:\\a\\b'], ['Set-Content $env:USERPROFILE\\x 1', `${HOME.replaceAll('/', '\\')}\\x`, 'D:\\work\\p\\1']]) assert.deepEqual(win(text).map((one) => one.replace(/^D:(?=\\Users\\)/, '')), want, text);
+	for (const [text, ...want] of [['echo x > C:\\a\\b', 'C:\\a\\b'], ['rm "C:\\a b\\c"', 'C:\\a b\\c'], ['Remove-Item C:\\a', 'C:\\a'], ['cd C:\\a; rm b', 'C:\\a\\b'], ['rm ..\\x', 'D:\\work\\x'], ['node -e "fs.rmSync(\'C:/a/b\')"', 'C:\\a\\b'], ['Set-Content $env:USERPROFILE\\x 1', win32.resolve('D:\\work\\p', HOME, 'x'), 'D:\\work\\p\\1']]) assert.deepEqual(win(text), want, text);
 });
 
 /** 自己用掉了多少 CPU 时间，毫秒。不看钟：机器忙的时候，钟走得再久也不是它慢。 */

@@ -2,15 +2,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 import { basename, join } from 'node:path';
 import { Repo } from '../index.js';
-import { BASE, folder, git, put, read, repo, script, status } from './kit.js';
+import { BASE, copyAll, folder, git, put, read, repo, script, status } from './kit.js';
 
+/* 自动测试用的机器都是刚开机的，“五分钟以前”在那里就是开机以前，锁会按另一条规则直接清掉。这里说好它已经开了很久 */
+os.uptime = () => 30 * 24 * 3600; syncBuiltinESMExports();
 const WINDOWS = process.platform === 'win32', MINUTE = 60_000, ago = (file, ms) => { const at = new Date(Date.now() - ms); utimesSync(file, at, at); };
 async function start(options = {}) { const root = repo(), cleared = [], tree = new Repo(root, { main: 'main', patience: 300, cleared: (row) => cleared.push(row), ...options }); await tree.cleanup(); const copy = await tree.open('a'); return { root, tree, copy, dir: copy.dir, cleared, book: join(root, '.git/worktrees/work-a') }; }
-/** 另一个进程一直开着这个文件。 */
-function hold(t, file) { const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: [openSync(file, 'w'), 'ignore', 'ignore'] }); t.after(() => child.kill()); return () => new Promise((resolve) => { child.once('close', resolve); child.kill(); }); }
+/** 一直有人开着这个文件。Windows 上看的是打开的方式，不看是谁开的：Node 平常那样打开，别人照样删得掉；git 建锁的时候不许别人删，这里也一样，所以要独占着打开。 */
+const ALONE = 0x10000000;
+function hold(t, file) {
+	if (WINDOWS) { let fd = openSync(file, constants.O_RDWR | constants.O_CREAT | ALONE); const free = async () => { if (fd !== null) closeSync(fd); fd = null; }; t.after(free); return free; }
+	const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: [openSync(file, 'w'), 'ignore', 'ignore'] }); t.after(() => child.kill()); return () => new Promise((resolve) => { child.once('close', resolve); child.kill(); });
+}
 
 test('自己目录里的锁：没有人占着的，等够了就清掉，说一声；有进程占着的不碰，说得出是哪把锁', async (t) => {
 	const { root, tree, copy, dir, cleared, book } = await start(), lock = join(book, 'index.lock'); writeFileSync(lock, ''); put(dir, { 'a.txt': '1\n' }); const before = Date.now(); await copy.commit('清掉再提交'); assert.ok(Date.now() - before >= 250, '刚留下的先等一等，万一有人正在用'); assert.equal(cleared.length, 1); assert.ok(cleared[0].lock.endsWith('index.lock') && cleared[0].age >= 300);
@@ -48,21 +56,21 @@ test('退到一半、重来到一半断电：再打开时接着退完，不会�
 });
 
 test('项目整个搬了家、改了名：改到一半的都在，接着做；老地方的账不会一直留着', async () => {
-	const { root, tree, copy, dir } = await start(); put(dir, { 'a.txt': '存过的\n' }); const sha = await copy.commit('存过的'); put(dir, { 'b.txt': '没提交的\n' }); await tree.temp('main', async (one) => { cpSync(join(root, '.git/worktrees/r'), join(root, '.git/worktrees/r9'), { recursive: true }); return one.head(); });
+	const { root, tree, copy, dir } = await start(); put(dir, { 'a.txt': '存过的\n' }); const sha = await copy.commit('存过的'); put(dir, { 'b.txt': '没提交的\n' }); await tree.temp('main', async (one) => { copyAll(join(root, '.git/worktrees/r'), join(root, '.git/worktrees/r9')); return one.head(); });
 	const now = join(folder(), '搬到 这里'); renameSync(root, now); const moved = new Repo(now, { main: 'main' }); await moved.cleanup(); assert.deepEqual(moved.copies(), ['a']); const again = await moved.open('a'); assert.equal(await again.head(), sha); assert.equal(read(again.dir, 'b.txt'), '没提交的\n'); const more = await again.commit('接着做'); assert.equal(git(now, 'rev-parse', 'work/a'), more);
 	assert.equal(git(again.dir, 'status', '--porcelain'), '', '跑的程序在里面用 git 也行'); assert.deepEqual(readdirSync(join(now, '.git/worktrees')), ['work-a']); await moved.close('a'); assert.equal(git(now, 'worktree', 'list').split('\n').length, 1);
 	const gone = await start(), last = join(folder(), 'x'); rmSync(join(gone.root, '.workbench'), { recursive: true }); renameSync(gone.root, last); const fresh = new Repo(last, { main: 'main' }); await fresh.cleanup(); assert.equal(read((await fresh.open('a')).dir, 'a.txt'), BASE['a.txt'], '搬家前把自己的目录删了，也能重新开');
 });
 
 test('项目整个复制了一份：两份各做各的，谁也不会提交到对方那里去', async () => {
-	const { root, tree, copy, dir } = await start(); put(dir, { 'a.txt': '复制以前\n' }); const sha = await copy.commit('复制以前'), twin = join(folder(), '复制的'); cpSync(root, twin, { recursive: true });
+	const { root, tree, copy, dir } = await start(); put(dir, { 'a.txt': '复制以前\n' }); const sha = await copy.commit('复制以前'), twin = join(folder(), '复制的'); copyAll(root, twin);
 	const other = new Repo(twin, { main: 'main' }); await other.cleanup(); const hers = await other.open('a'); put(hers.dir, { 'a.txt': '复制的那份\n' }); const two = await hers.commit('在复制的那份里'); assert.equal(git(root, 'rev-parse', 'work/a'), sha, '原来那份没有动'); assert.equal(git(twin, 'rev-parse', 'work/a'), two); assert.equal(read(dir, 'a.txt'), '复制以前\n');
 	put(dir, { 'a.txt': '原来的那份\n' }); const one = await copy.commit('在原来的那份里'); assert.equal(git(root, 'rev-parse', 'work/a'), one); assert.equal(git(twin, 'rev-parse', 'work/a'), two); await other.close('a'); assert.equal(await (await tree.open('a')).head(), one); assert.equal(read(dir, 'a.txt'), '原来的那份\n', '那边收拾了，这边还在');
 });
 
 test('收拾：上次的临时目录都清掉；人类自己开的目录一个不碰，哪怕它在移动硬盘上、暂时没接上', async () => {
 	const { root, tree } = await start(), away = join(folder(), '移动硬盘'), near = join(folder(), '人类的'); git(root, 'worktree', 'add', '-q', '-b', 'x', away); git(root, 'worktree', 'add', '-q', '-b', 'y', near); renameSync(away, `${away}-拔了`);
-	let half; await tree.temp('main', async (one) => { half = `${one.dir}-留着`; cpSync(one.dir, half, { recursive: true }); cpSync(join(root, '.git/worktrees/r'), join(root, '.git/worktrees/r7'), { recursive: true }); writeFileSync(join(root, '.git/worktrees/r7/gitdir'), join(half, '.git')); put(join(root, '.git/worktrees/r8'), { locked: 'initializing' }); assert.ok(existsSync(half)); mkdirSync(join(root, '.workbench/tmp/w-旧/r'), { recursive: true }); });
+	let half; await tree.temp('main', async (one) => { half = `${one.dir}-留着`; copyAll(one.dir, half); copyAll(join(root, '.git/worktrees/r'), join(root, '.git/worktrees/r7')); writeFileSync(join(root, '.git/worktrees/r7/gitdir'), join(half, '.git')); put(join(root, '.git/worktrees/r8'), { locked: 'initializing' }); assert.ok(existsSync(half)); mkdirSync(join(root, '.workbench/tmp/w-旧/r'), { recursive: true }); });
 	put(join(root, '.workbench/tmp/w-旧'), { 'r/x.txt': '1', 'shut/y.txt': '1' }); if (!WINDOWS) chmodSync(join(root, '.workbench/tmp/w-旧/shut'), 0o500); await tree.cleanup(); assert.deepEqual(readdirSync(join(root, '.workbench/tmp')), [], '不让写的目录也删得掉'); assert.deepEqual(readdirSync(join(root, '.git/worktrees')).sort(), ['work-a', '人类的', '移动硬盘'].sort());
 	renameSync(`${away}-拔了`, away); assert.equal(git(away, 'rev-parse', '--abbrev-ref', 'HEAD'), 'x', '接回来还能用'); assert.deepEqual(status(root), []);
 });

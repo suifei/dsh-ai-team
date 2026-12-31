@@ -2,15 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, statSync, utimesSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HUMAN, work } from './cut-work.js';
-import { folder, git, put, repo } from './kit.js';
+import { copyAll, folder, git, put, repo } from './kit.js';
 
 const CHILD = fileURLToPath(new URL('cut-child.js', import.meta.url)), EVERY = Number(process.env.CUT_EVERY ?? 5), FIRST = Number(process.env.CUT_FIRST ?? 1);
-const START = repo(); put(START, HUMAN); const place = () => { const root = join(folder(), 'p'); cpSync(START, root, { recursive: true }); return root; };
+const START = repo(); put(START, HUMAN); const place = () => { const root = join(folder(), 'p'); copyAll(START, root); return root; };
 const run = (root, ...args) => new Promise((resolve) => { execFile(process.execPath, [CHILD, root, ...args.map(String)], { timeout: 60_000 }, (error, stdout, stderr) => resolve({ error, said: stdout.trim(), stderr })); });
 /** 重新开机：留下的锁都是关机以前的。 */
 function reboot(dir) { let rows = []; try { rows = readdirSync(dir, { withFileTypes: true }); } catch { /* 刚列出来的临时文件夹，也被它收走了 */ } for (const entry of rows) { const path = join(dir, entry.name); if (entry.isDirectory()) reboot(path); else if (entry.name.endsWith('.lock')) try { utimesSync(path, new Date(0), new Date(0)); } catch { /* 被杀的 git 自己开的进程，刚好收了尾 */ } } }
@@ -21,7 +21,8 @@ test('每条 git 命令上都断一次电', async (t) => {
 	const bad = [], seen = new Set(), locks = new Set(); let next = 0;
 	const one = async ({ at, how, wait }) => {
 		const root = place(), cut = await run(root, at, how, wait); seen.add(cut.said.split('\n')[0].replace(/^断在第 \d+ [条步]：/, '').split(' ').slice(0, how === 'file' ? 1 : 2).join(' ')); if (cut.error === null && how !== 'during') { bad.push(`${at} ${how}：没有断成`); return; }
-		if (cut.error && cut.error.signal !== 'SIGKILL' && cut.error.code === 1) { bad.push(`${at} ${how} 断之前就出错：${cut.stderr.slice(0, 600)}`); return; }
+		// Windows 上自己把自己停掉，也是以 1 结束，和出错分不开；真出了错会说一声
+		if (cut.error && cut.error.signal !== 'SIGKILL' && cut.stderr !== '') { bad.push(`${at} ${how} 断之前就出错：${cut.stderr.slice(0, 600)}`); return; }
 		reboot(join(root, '.git')); for (const dir of ['', ...(existsSync(join(root, '.git/worktrees')) ? readdirSync(join(root, '.git/worktrees')).map((name) => `worktrees/${name}`) : [])]) for (const name of readdirSync(join(root, '.git', dir))) if (/lock/.test(name)) locks.add(name);
 		try { await work(root); git(root, 'fsck', '--connectivity-only', '--no-dangling'); assert.deepEqual(readdirSync(join(root, '.git')).filter((name) => name.endsWith('.lock') && statSync(join(root, '.git', name)).mtimeMs > 1), []); const mine = join(root, '.git/refs/heads/work'); assert.deepEqual(existsSync(mine) ? readdirSync(mine).filter((name) => name.endsWith('.lock')) : [], []); } catch (error) { bad.push(`${cut.said}（${how}，${wait} 毫秒）\n${error.stack}`); }
 	};

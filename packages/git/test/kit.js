@@ -1,8 +1,8 @@
 /** 测试用的小工具：建仓库、放文件，和一整套活。 */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { Repo } from '../index.js';
 
 process.env.GIT_TEST_FSYNC ??= '0';                                     // git 自己的测试也这样关：每次都等落盘，慢好几倍。落没落盘另有测试看
@@ -17,6 +17,11 @@ if (!process.env.GIT_CONFIG_GLOBAL) { process.env.GIT_CONFIG_GLOBAL = join(folde
 /** 内容是 null 就是删掉。 */
 export const put = (root, files) => { for (const [file, body] of Object.entries(files)) { const path = join(root, file); if (body === null) rmSync(path, { recursive: true, force: true }); else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); } } };
 export const read = (root, file) => existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null;
+/** 整个文件夹复制一份。不用 cpSync：Node 22 在 Windows 上复制不了中文名字的。 */
+export function copyAll(from, to) {
+	mkdirSync(to, { recursive: true });
+	for (const entry of readdirSync(from, { withFileTypes: true })) { const [one, two] = [join(from, entry.name), join(to, entry.name)]; if (entry.isDirectory()) copyAll(one, two); else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(one), two); else copyFileSync(one, two); }
+}
 /** 测试自己用的 git：不管环境变量里写了什么，也不触发钩子，免得和库触发的混在一起。 */
 const CLEAN = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(?!TEST_|AUTHOR_|COMMITTER_|CONFIG_)/.test(name)));
 export const git = (root, ...args) => execFileSync('git', ['-c', 'core.quotepath=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], { cwd: root, env: CLEAN, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
@@ -39,7 +44,7 @@ export async function story(root, { before = () => {}, ...options } = {}) {
 	const merge = async (sha, title) => { const from = await repo.head(), to = await repo.temp(from, async (trial) => { const bad = await trial.merge(sha, title); return bad.length > 0 ? bad : trial.head(); }); return typeof to === 'string' ? repo.advance(from, to) : to; };
 	put(root, { 'README.md': '# 示例\n人类改到一半\n', '随手记.txt': '人类的\n' });
 	await step('收拾', () => repo.cleanup()); await step('忽略', async () => (await repo.ignore()) !== null); await step('跟上一', () => repo.catchUp());
-	const [one, two] = [await step('开甲', async () => (await repo.open('甲')).dir.slice(root.length)), await step('开乙', async () => (await repo.open('乙')).dir.slice(root.length))].map((dir) => join(root, dir)), a = await repo.open('甲'), b = await repo.open('乙');
+	const under = (copy) => copy.dir.slice(root.length).replaceAll(sep, '/'), [one, two] = [await step('开甲', async () => under(await repo.open('甲'))), await step('开乙', async () => under(await repo.open('乙')))].map((dir) => join(root, dir)), a = await repo.open('甲'), b = await repo.open('乙');
 	put(one, { 'a.txt': '一\n甲\n三\n', '甲 的/新 文件.md': '# 甲\n' }); put(two, { 'a.txt': '一\n乙\n三\n', 'src/core.js': null, 'src/b.js': '1\n' });
 	await step('甲跑命令', () => a.contained(async () => { put(one, { 'a.txt': '弄乱\n', 'out/x.log': 'x', 'deps/d.js': 'd' }); }));
 	const first = await b.base(), hers = await step('乙提交', () => b.commit('乙做完了')); await step('留底', () => repo.keep('乙', '1-1', hers)); await step('合乙', () => merge(hers, '合并乙')); await step('跟上二', () => repo.catchUp());
