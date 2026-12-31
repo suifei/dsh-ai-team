@@ -4292,7 +4292,7 @@ window.__ModuleLoader__.load({
 		const quickLimits={count:10,size:50}; // Same caps as normalizeAttachments and the upload route.
 		const isNewRequest=text=>/^(?:新任务|另起交办|new task)\s*[:：]/i.test(text);
 		const requestKey=prefix=>prefix+'-'+(globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
-		function QuickDispatch({t,project,owner,tasks,stream,queue,draft,blocked,update,onSend,onClose,onAttach,onRemove,onTrace,onTask,onOwner,onManual,activePlan}) {
+		function QuickDispatch({t,project,owner,tasks,stream,queue,talking,draft,blocked,update,onSend,onClose,onAttach,onRemove,onTrace,onTask,onOwner,onManual,activePlan}) {
 			const [busy,setBusy]=React.useState(false);
 			const [error,setError]=React.useState('');
 			const sending=React.useRef(false);
@@ -4360,7 +4360,7 @@ window.__ModuleLoader__.load({
 					h('span',{role:'status'},files.some(file=>file.status==='uploading') ? t('attachUploading') : limits)),
 				receipt ? h('div',{className:'at-quick-receipt',role:'status',key:receipt.id},
 					h('strong',null,t('quickSent')),h('span',{title:receipt.title},firstSentence(receipt.title)),
-					waiting >= 0 ? tf(t,'quickQueued',{n:waiting+stream.filter(item=>item.turn).length}) : !linked.length && !replies.length ? t(trace?.delivery && trace.delivery!=='delivered'?'delivery_'+trace.delivery:'quickWaiting') : null,
+					waiting >= 0 ? tf(t,'quickQueued',{n:waiting+(talking?1:0)}) : !linked.length && !replies.length ? t(trace?.delivery && trace.delivery!=='delivered'?'delivery_'+trace.delivery:'quickWaiting') : null,
 					linked.map(task=>h('button',{type:'button',key:task.id,className:'at-tasklink',onClick:()=>leave(()=>onTask(task.id))},
 						'#'+taskNo(task)+' '+task.title+' · '+t(statusMeta(task.status).label))),
 					trace ? h('button',{className:'at-tasklink',type:'button',onClick:()=>leave(()=>onTrace(trace.id))},t('quickTrack')) : null) : null));
@@ -11990,7 +11990,7 @@ window.__ModuleLoader__.load({
 				editingPrompts ? h(PromptEditor,{t,onClose:()=>setEditingPrompts(false)}) : null,
 				findOpen ? h(QuickFind,{...leftProps,key:projectId,onClose:()=>setFindOpen(false)}) : null,
 				teamProject && quickFor===projectId && scope==='project' ? h(QuickDispatch,{
-					key:projectId,t,project:teamProject,owner:quickOwner,onOwner:()=>openProfile(quickOwner),tasks,stream:data.stream,queue:data.queue,blocked:quickBlock,activePlan:!!data.planOptions?.active,
+					key:projectId,t,project:teamProject,owner:quickOwner,onOwner:()=>openProfile(quickOwner),tasks,stream:data.stream,queue:data.queue,talking:data.talking,blocked:quickBlock,activePlan:!!data.planOptions?.active,
 					draft:quickDraft,update:updateQuick,onClose:()=>setQuickFor(''),onSend:dispatchQuick,
 					onAttach:attachFiles,onRemove:removeAttachment,onTask:openTaskById,
 					onTrace:id=>{
@@ -12087,7 +12087,7 @@ window.__ModuleLoader__.load({
 							key:projectId,
 							t,
 							mode,
-							busy: data.stream.some((item) => item.turn),
+							busy: data.talking || data.queue?.length > 0,
 							queue: h(MessageQueue, { key: 'queue', t, queue: data.queue, onSendNow: (row) => changeQueue('message.send_now', row), onRemove: (row) => changeQueue('message.withdraw', row),
 								onEdit: async (row) => { if (await changeQueue('message.withdraw', row)) setDraft((now) => now.trim() ? now + '\n' + row.body : row.body); } }),
 							draft,

@@ -27,7 +27,8 @@ test('没轮到的列出来：先插话的在前；带着原文和附件；不�
 	const file = { type: 'file', attachment: { name: '样子.png' } }, stream = [human(1), { ...human(2), body: '原文', attachments: [file], projectId: 'p' }];
 	assert.deepEqual(conversation(stream, [open('h1', 'working', 1), open('h2', 'waiting', 7), { id: 8, ref: null, state: 'waiting', text: '导入的', at: 6 }]).queue, [
 		{ id: 7, messageId: 'h2', body: '原文', attachments: [file], seq: 2, projectId: 'p', at: 5 }, { id: 8, messageId: null, body: '导入的', attachments: [], seq: null, projectId: null, at: 6 }]);
-	assert.deepEqual(conversation(stream, []), { stream, queue: [] });
+	assert.deepEqual(conversation(stream, []), { talking: false, stream, queue: [] });
+	assert.equal(conversation(stream, [{ id: 1, ref: null, state: 'working', text: '项目目标', at: 1 }]).talking, true, '正在处理的那句不在对话里，也算手上有一句');
 });
 
 test('从界面走一遍：排队、插话、删除；轮到了就来不及；重开以后还是这个样子', { timeout: 60_000 }, async (t) => {

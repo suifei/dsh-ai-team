@@ -4701,7 +4701,7 @@ test('排着队的消息列在输入框上面：插话发送、收回来改、�
 	const file={type:'file',attachment:{attachmentId:'f',bytes:10,name:'规格.pdf'}}, row=(id,body,attachments=[])=>({id,messageId:'m'+id,body,attachments,at:now});
 	let late=false;
 	const {data,commands,render,find,tick}=await dispatchHarness({
-		setup(data){ data.stream.push({id:'on',kind:'human_message',seq:50,at:now,body:'做个导出',author:{kind:'human',name:'你'},turn:'working'}); data.queue=[row(7,'再加个筛选'),row(8,'照这个做',[file]),row(9,'不要了的')]; },
+		setup(data){ data.stream.push({id:'on',kind:'human_message',seq:50,at:now,body:'做个导出',author:{kind:'human',name:'你'},turn:'working'}); data.talking=true; data.queue=[row(7,'再加个筛选'),row(8,'照这个做',[file]),row(9,'不要了的')]; },
 		post(command){ if(late) return {ok:false,json:async()=>({error:{code:'E_CONFLICT',message:'x'}})}; data.queue=data.queue.filter((one)=>one.id!==command.payload.id); return {ok:true,json:async()=>({ok:true})}; },
 	});
 	const composer=()=>find(render(),'Composer'), rows=()=>byType(byClass(composer(),'at-queue'),'li'), words=(node)=>node.children.flat().map((child)=>child?.props?.className==='at-queueactions'?null:child?.children?.[0]).filter(Boolean);
@@ -4721,7 +4721,8 @@ test('排着队的消息列在输入框上面：插话发送、收回来改、�
 
 	data.queue=[row(10,'刚好轮到')]; await composer().props.onSend(); for(let i=0;i<4;i+=1){await tick();render();} late=true; data.queue=[row(10,'刚好轮到')]; const draft=composer().props.draft;
 	await press(0,'编辑'); assert.equal(find(render(),'at-notetext').children[0],'这条已经轮到了，正在处理。'); assert.equal(composer().props.draft,draft,'没收回来，就不放进输入框');
-	data.stream=data.stream.filter((one)=>one.id!=='on'); await press(0,'删除'); assert.equal(find(composer(),'at-send').children[0],'发送');
+	data.talking=false; await press(0,'删除'); assert.equal(find(composer(),'at-send').children[0],'排队发送','没人在处理，可是前面还有排着的');
+	late=false; data.queue=[]; composer().props.onDraft('再说一句'); await composer().props.onSend(); for(let i=0;i<4;i+=1){await tick();render();} assert.equal(find(composer(),'at-send').children[0],'发送');
 });
 
 test('在成员对话、任务讨论、快速交办里说的话，都进负责人那里的同一个队列，页面说清楚交给了谁、排在第几',async()=>{
@@ -4749,7 +4750,7 @@ test('在成员对话、任务讨论、快速交办里说的话，都进负责�
 	assert.equal(box()['aria-label'],'这项任务要改什么、问什么，告诉负责人…'); thread().props.onReplyChange('标题改短一点'); await settle(); await thread().props.onReplySend(); await settle();
 	assert.equal(thread().props.note,'已交给负责人，按顺序处理。回复写在主对话里。'); assert.equal(thread().props.reply,'');
 
-	data.projects[0].runState='running'; data.stream.push({id:'on',kind:'human_message',seq:50,at:now,body:'做个导出',author:{kind:'human'},turn:'working'});
+	data.projects[0].runState='running'; data.stream.push({id:'on',kind:'human_message',seq:50,at:now,body:'做个导出',author:{kind:'human'},turn:'working'}); data.talking=true;
 	open(); update(editor(),'做个报表'); send().onClick(); await settle();
 	assert.deepEqual(passed,['member.message','thread.post','stream.post']); assert.equal(commands[1].payload.body,'标题改短一点');
 	const receipt=()=>JSON.stringify(find(panel(),'at-quick-receipt')); assert.match(receipt(),/排队中，前面还有 3 条/);
