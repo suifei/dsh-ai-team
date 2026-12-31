@@ -67,6 +67,7 @@ export const BASE = [
 		run: async ({ pattern, path = '.', glob: only = '**/*' }, { cwd }) => {
 			const expression = new RegExp(pattern), hits = [];
 			for (const file of await within(resolve(cwd, path), only)) {
+				if (/\.db(-\w+)?$/.test(file)) continue;                                             // 数据库不打开：在 macOS 和 Linux 上，同一个进程里打开再关掉一个正在用的 SQLite 文件，它的锁就没了
 				const bytes = await readFile(file);
 				if (!bytes.includes(0)) for (const [at, line] of bytes.toString('utf8').split('\n').entries()) if (expression.test(line)) hits.push(`${file}:${at + 1}: ${line.slice(0, 500)}`);
 			}

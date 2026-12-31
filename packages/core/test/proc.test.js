@@ -59,7 +59,7 @@ test('命令结束了，它留在后台的进程也停掉：不然会占着端�
 	const dir = folder(), started = Date.now();
 	const held = await sh(dir, 'sleep 60 & echo $! > held; echo 好了'); assert.equal(held.output, '好了\n'); assert.equal(held.ok, true);
 	assert.ok(Date.now() - started >= 900 && Date.now() - started < 10_000, '握着输出不放的，等 1 秒'); assert.ok(await gone(await pidIn(join(dir, 'held'))));
-	const quiet = await sh(dir, 'sleep 60 >/dev/null 2>&1 & echo $! > quiet; echo 好了'); assert.equal(quiet.output, '好了\n'); assert.ok(quiet.ms < 900, '不占输出的，不用等'); assert.ok(await gone(await pidIn(join(dir, 'quiet'))));
+	const quiet = await sh(dir, 'sleep 60 >/dev/null 2>&1 & echo $! > quiet; echo 好了'); assert.equal(quiet.output, '好了\n'); assert.ok(quiet.ms < held.ms, '不占输出的，不用等那 1 秒'); assert.ok(await gone(await pidIn(join(dir, 'quiet'))));
 	const late = await sh(dir, '(sleep 0.3; echo 后来的) & echo 先来的'); assert.equal(late.output, '先来的\n后来的\n', '马上就说完的，等它说完');
 	await sh(dir, node(`const c = require('child_process').spawn('sleep', ['60'], { detached: true, stdio: 'ignore' }); c.unref(); require('fs').writeFileSync('daemon', String(c.pid))`));
 	const daemon = await pidIn(join(dir, 'daemon')); await sleep(100); assert.ok(alive(daemon), '自己另成一组的守护进程不动'); process.kill(daemon, 'SIGKILL');

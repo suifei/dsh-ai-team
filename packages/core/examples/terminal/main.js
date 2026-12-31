@@ -6,7 +6,7 @@
  *   AI_TEAM_URL=http://127.0.0.1:8000/v1 AI_TEAM_MODEL=模型名 node main.js <项目目录>
  *
  * 需要密钥时放在环境变量 AI_TEAM_KEY 里。各个角色用不同的模型，写在项目的 .ai-team/config.yaml 里。
- * 问模型的地址和密钥只有宿主知道：核心拿不到，成员跑的命令也看不到。
+ * 问模型的地址和密钥只有宿主知道：核心拿不到，成员跑的命令也继承不到。
  */
 import { existsSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';

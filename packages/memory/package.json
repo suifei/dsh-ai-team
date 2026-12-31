@@ -1,0 +1,35 @@
+{
+  "name": "@suifei/agent-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "一组智能体共用的记忆：任务、决定、对话、会话、文档，散在各处的记录用一个入口查。SQLite 全文索引，向量可选；索引删了能重建。没有依赖",
+  "license": "MIT",
+  "author": "suifei",
+  "homepage": "https://github.com/suifei/dsh-ai-team/tree/main/packages/memory",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suifei/dsh-ai-team.git",
+    "directory": "packages/memory"
+  },
+  "sideEffects": false,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib/**/*.js"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22.19"
+  }
+}

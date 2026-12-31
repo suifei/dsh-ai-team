@@ -26,7 +26,7 @@ test('主分支上出现人类自己的提交：轮询和合并同时看到，�
 			if (!main(s)) { await p.until(() => p.st('a') === 'closed'); await wait(200); for (let n = 0; n < 2; n += 1) { s.step(); await s.call('main_log'); } heard.push(...s.notes); }
 			await coder(() => p.hub)(s);
 		}, qa: async (s) => { if (main(s)) commit(p.root, { 'AGENTS.md': '缩进用制表符\n' }); await approve(s); } });
-	together(p.engine.repo, 'log', 2, count, (which) => which?.from); together(p.engine.repo, 'files', 2, count, (ref) => ref === p.hub.get('rules_head') && count.log >= 2);      // 只算“从上次看到的地方起”的那种；先凑齐前一样，不然两处各等各的
+	together(p.engine.repo, 'log', 2, count, () => new Error().stack.includes('#seeMain')); together(p.engine.repo, 'files', 2, count, (ref) => ref === p.hub.get('rules_head') && count.log >= 2);      // 先凑齐前一样，不然两处各等各的
 	t.after(p.close); p.engine.start(); await p.until(() => p.st('a') === 'closed' && p.st('b') === 'closed' && p.engine.idle);
 	assert.ok(count.log >= 2 && count.files >= 2, `没有凑到一起：${JSON.stringify(count)}`);
 	assert.equal(p.logs.filter((row) => row.ev === 'core.main.outside').length, 1);
@@ -35,8 +35,8 @@ test('主分支上出现人类自己的提交：轮询和合并同时看到，�
 
 for (const [name, what] of [['seeMain', '不会把程序自己的合并当成外来提交'], ['watchRules', '规则不会倒着再通知一遍']]) test(`刚看完主分支在哪，还没来得及比，正好合并完一条：手里的位置已经旧了，${what}`, async (t) => {
 	const heard = []; let trying = false, held = 0;
-	const p = await project({ files: { ...BASE, 'AGENTS.md': '缩进用两个空格\n' }, config: { poll_seconds: 0.02 }, agents: ['A', 'B'], leaves: [leaf('a', { 'src/a.mjs': 'export {};\n', 'AGENTS.md': '缩进用制表符\n' }), leaf('b', { 'src/b.mjs': 'export {};\n' })], autostart: false,
-		agent: async (s) => { if (s.issue === p.id('b')) { await p.until(() => p.st('a') === 'closed'); await wait(300); for (let n = 0; n < 2; n += 1) { s.step(); await s.call('main_log'); } heard.push(...s.notes); } await coder(() => p.hub)(s); } });
+	const p = await project({ files: { ...BASE, 'AGENTS.md': '缩进用两个空格\n' }, config: { poll_seconds: 0.2 }, agents: ['A', 'B'], leaves: [leaf('a', { 'src/a.mjs': 'export {};\n', 'AGENTS.md': '缩进用制表符\n' }), leaf('b', { 'src/b.mjs': 'export {};\n' })], autostart: false,
+		agent: async (s) => { if (s.issue === p.id('b')) { await p.until(() => p.st('a') === 'closed' && p.hub.get('rules_head') === p.hub.get('known')); await wait(300); for (let n = 0; n < 2; n += 1) { s.step(); await s.call('main_log'); } heard.push(...s.notes); } await coder(() => p.hub)(s); } });
 	const { repo, ci } = p.engine, head = repo.head.bind(repo), trial = ci.trial.bind(ci); t.after(p.close);
 	ci.trial = async (...args) => { trying = true; await p.until(() => held > 0); return trial(...args); };      // 合并的人自己已经看过主分支了，这时候来看的是轮询
 	repo.head = async (...args) => { const mine = trying && held === 0 && new Error().stack.includes(`#${name}`), sha = await head(...args); if (mine) { held += 1; await p.until(() => p.st('a') === 'closed' && p.hub.get('rules_head') !== sha); } return sha; };

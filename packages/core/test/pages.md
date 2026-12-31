@@ -472,7 +472,7 @@ the whole project
 等我想想
 
 ═══ read_memory：chat 1
-# Chat 1 and the lines around it
+# chat 1 and what is around it
 
 ## proposal 1, 03-05 09:01
 方案一：数据存成 CSV。 好处是能直接用表格软件打开，代价是并发写会互相覆盖。 (replaced by a newer proposal; the full text is in “proposal 1”)
@@ -500,7 +500,7 @@ the whole project
 要不要支持多种货币？
 
 ═══ read_memory：chat 3
-# Chat 3 and the lines around it
+# chat 3 and what is around it
 
 ## chat 2, PMO, 03-05 09:01
 好的，我先提一份方案。
@@ -558,7 +558,7 @@ No record of what happened in this session.
 ═══ read_memory：session 3
 # session 3: 玄策 wrote the answer for #2, 03-05 09:12, interrupted
 
-No record of what happened in this session. It can no longer be read: the log file was deleted
+The rest cannot be read: the log file was deleted
 
 ═══ read_memory：session 4
 # session 4: 白砚 reviewed #2, 03-05 09:12, finished
@@ -702,14 +702,15 @@ The project is running. Project commands: working
 - session 1: 青岚 worked on #1, 03-05 09:08, finished
 
 ═══ read_memory：整数分
-There is no record with the id “整数分”. Searching for it instead: Found in 6 places, 6 records. Give the id to read the original:
+There is no record with the id “整数分”. Searching for it instead: Found in 7 places, 6 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
 - agreement 1 | Text: 金额一律存整数分
-- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错
-- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。
-- chat 1 | chat 1, human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
-- docs/设计.md | Document, lines 7, 32, 57: 第 5 条：金额一律存整数分。 第 30 条：金额一律存整数分。 第 55 条：金额一律存整数分。
-- session 1 | 03-05 09:22 said: 金额按整数分存， 四舍五入到分。
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错 — What to do: 实现 add 命令。
+- chat 1 | human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
+- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。 — What to do: 写清楚导出文件的格式。
+- session 1 | 03-05 09:22 said: 金额按整数分存， 四舍五入到分。 — Last words: add 命令写好了。
+- docs/设计.md | 存储设计, line 7: …再多写几个字。 第 4 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 5 条：金额一律存整数分。 第 6 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 7 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 8 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 9 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 10 条：说明文字…
+- docs/设计.md | 存储设计, line 57: …写几个字。 第 54 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 55 条：金额一律存整数分。 第 56 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 57 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 58 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 59 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 60 条：…
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：正在查的这次会话
 # session 1: 青岚 worked on #1, 03-05 09:08, finished
@@ -724,80 +725,86 @@ Only the beginning of each step is shown. The full text is in /项目/.ai-team/t
 03-05 09:22 said: 金额按整数分存， 四舍五入到分。
 
 ═══ read_memory：找“整数分”
-Found in 6 places, 6 records. Give the id to read the original:
+Found in 7 places, 6 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
 - agreement 1 | Text: 金额一律存整数分
-- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错
-- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。
-- chat 1 | chat 1, human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
-- docs/设计.md | Document, lines 7, 32, 57: 第 5 条：金额一律存整数分。 第 30 条：金额一律存整数分。 第 55 条：金额一律存整数分。
-- session 1 | 03-05 09:22 said: 金额按整数分存， 四舍五入到分。
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错 — What to do: 实现 add 命令。
+- chat 1 | human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
+- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。 — What to do: 写清楚导出文件的格式。
+- session 1 | 03-05 09:22 said: 金额按整数分存， 四舍五入到分。 — Last words: add 命令写好了。
+- docs/设计.md | 存储设计, line 7: …再多写几个字。 第 4 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 5 条：金额一律存整数分。 第 6 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 7 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 8 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 9 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 10 条：说明文字…
+- docs/设计.md | 存储设计, line 57: …写几个字。 第 54 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 55 条：金额一律存整数分。 第 56 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 57 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 58 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 59 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 60 条：…
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：找“金额 整数分”
-Found in 5 places, 5 records. Give the id to read the original:
+Found in 7 places, 6 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
 - agreement 1 | Text: 金额一律存整数分
-- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错
-- chat 1 | chat 1, human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
-- docs/设计.md | Document, lines 7, 32, 57: 第 5 条：金额一律存整数分。 第 30 条：金额一律存整数分。 第 55 条：金额一律存整数分。
-- session 1 | 03-05 09:22 said: 金额按整数分存， 四舍五入到分。
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错 — What to do: 实现 add 命令。
+- chat 1 | human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
+- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。 — What to do: 写清楚导出文件的格式。
+- session 1 | 03-05 09:22 said: 金额按整数分存， 四舍五入到分。 — Last words: add 命令写好了。
+- docs/设计.md | 存储设计, line 7: …字数，这里再多写几个字。 第 4 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 5 条：金额一律存整数分。 第 6 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 7 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 8 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 9 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 10 条…
+- docs/设计.md | 存储设计, line 57: …，这里再多写几个字。 第 54 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 55 条：金额一律存整数分。 第 56 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 57 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 58 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 59 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第…
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：找“整数分 没写过”
-Nothing contains all 2 words in one place. These contain 1 of them.
-Found in 6 places, 6 records. Give the id to read the original:
+Found in 7 places, 6 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
 - agreement 1 | Text: 金额一律存整数分
-- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错
-- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。
-- chat 1 | chat 1, human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
-- docs/设计.md | Document, lines 7, 32, 57: 第 5 条：金额一律存整数分。 第 30 条：金额一律存整数分。 第 55 条：金额一律存整数分。
-- session 1 | 03-05 09:22 said: 金额按整数分存， 四舍五入到分。
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错 — What to do: 实现 add 命令。
+- chat 1 | human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
+- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。 — What to do: 写清楚导出文件的格式。
+- session 1 | 03-05 09:22 said: 金额按整数分存， 四舍五入到分。 — Last words: add 命令写好了。
+- docs/设计.md | 存储设计, line 7: …再多写几个字。 第 4 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 5 条：金额一律存整数分。 第 6 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 7 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 8 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 9 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 10 条：说明文字…
+- docs/设计.md | 存储设计, line 57: …写几个字。 第 54 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 55 条：金额一律存整数分。 第 56 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 57 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 58 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 59 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 60 条：…
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：找“没写过”
 Nothing found for “没写过”. Try other words, or the same in another language. Leave everything empty to see which records there are.
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：找“青岚”
-Found in 11 places, 8 records. Give the id to read the original:
-- agreement 9 | Title: Agreement 9 (fact, proposed by 青岚, never came into force)
-- agreement 8 | Title: Agreement 8 (fact, proposed by 青岚, not reviewed yet and not in force)
-- agreement 7 | Title: Agreement 7 (design, proposed by 青岚, not reviewed yet and not in force)
-- agreement 4 | Title: Agreement 4 (fact, proposed by 青岚, in force)
-- #1 | Status: done; sent back by QA once; part of goal G1; engineer: 青岚
-- #1 | Comment, 03-05 09:09, 青岚: 按分存了，自测通过。
-- #1 | Comment, 03-05 09:11, 青岚: 重复的编号会报错了。
+Found in 11 places, 8 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
+- agreement 4 | Title: Agreement 4 (fact, proposed by 青岚, in force) — Text: 编号从 1 开始，删掉的不再用
+- #1 | Comment, 03-05 09:09, 青岚: 按分存了，自测通过。 — What to do: 实现 add 命令。
+- #1 | Comment, 03-05 09:11, 青岚: 重复的编号会报错了。 — What to do: 实现 add 命令。
+- #1 | Status: done; sent back by QA once; part of goal G1; engineer: 青岚 — What to do: 实现 add 命令。
+- agreement 9 | Title: Agreement 9 (fact, proposed by 青岚, never came into force) — Text: 旧文件没有 version
+- agreement 8 | Title: Agreement 8 (fact, proposed by 青岚, not reviewed yet and not in force) — Text: 编号从 1 开始，删掉的可以再用
+- agreement 7 | Title: Agreement 7 (design, proposed by 青岚, not reviewed yet and not in force) — Text: 导出的列名用英文小写
 - #4 | Status: in progress; part of goal G1, depends on T1, T2; engineer: 青岚; best result: 4 failing
-- #4 | Handoff note, 03-05 09:14, 青岚: 已经查清：空账本要导出 []。下一步先改 src/export.js。
+- #4 | Handoff note, 03-05 09:14, 青岚: 已经查清：空账本要导出 []。下一步先改 src/export.js。 — What to do: 实现 export 命令。
+- session 1 | Title: session 1: 青岚 worked on #1, 03-05 09:08, finished — Last words: add 命令写好了。
 - session 5 | Title: session 5: 青岚 worked on #4, 03-05 09:14, reached the limit of the model
-- session 1 | Title: session 1: 青岚 worked on #1, 03-05 09:08, finished
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：找“CSV”
-Found in 3 places, 3 records. Give the id to read the original:
+Found in 3 places, 3 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
 - #4 | Declared exceptions: - a file outside the scope, package.json: 要加一个命令 - tests to be deleted, tests/csv.t.mjs: 不再支持 CSV
+- chat 3 | human, 03-05 09:02: 不要 CSV，用 JSON。样例在附件里。 (file 样例.json at /附件/样例.json) (image 截图.png) (image)
 - proposal 1 | replaced by a newer proposal, Text: 方案一：数据存成 CSV。 好处是能直接用表格软件打开，代价是并发写会互相覆盖。
-- chat 3 | chat 3, human, 03-05 09:02: 不要 CSV，用 JSON。样例在附件里。 (file 样例.json at /附件/样例.json) (image 截图.png) (image)
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：找“旧文件”
-Found in 2 places, 2 records. Give the id to read the original:
+Found in 4 places, 4 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
 - agreement 9 | never came into force, Text: 旧文件没有 version
-- agreement 2 | Reason: 以后加字段时旧文件还能读
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+- agreement 2 | Reason: 以后加字段时旧文件还能读 — Text: 数据存在 ledger.json，内容是 version 和 items 两个字段
+- #2 | What to do: 写清楚导出文件的格式。
+- proposal 2 | Text: 方案二：数据存成一个 JSON 文件。
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：找“整数分”，自己这次会话不算
-Found in 5 places, 5 records. Give the id to read the original:
+Found in 6 places, 5 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
 - agreement 1 | Text: 金额一律存整数分
-- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错
-- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。
-- chat 1 | chat 1, human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
-- docs/设计.md | Document, lines 7, 32, 57: 第 5 条：金额一律存整数分。 第 30 条：金额一律存整数分。 第 55 条：金额一律存整数分。
-(6 sessions left no record of what happened; only their titles and last words were searched.)
+- #1 | Acceptance criteria: 金额存整数分；重复的编号要报错 — What to do: 实现 add 命令。
+- chat 1 | human, 03-05 09:00: 做一个记账工具：add、list、export。金额一律存整数分。
+- #2 | Answer, 03-05 09:12, 玄策: 导出为 JSON 数组，每项有 date、amount、note 三列。 amount 是整数分。 — What to do: 写清楚导出文件的格式。
+- docs/设计.md | 存储设计, line 7: …再多写几个字。 第 4 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 5 条：金额一律存整数分。 第 6 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 7 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 8 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 9 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 10 条：说明文字…
+- docs/设计.md | 存储设计, line 57: …写几个字。 第 54 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 55 条：金额一律存整数分。 第 56 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 57 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 58 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 59 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。 第 60 条：…
+(Cannot be read right now, so this may be incomplete: session 3.)
 
 ═══ read_memory：在 docs/设计.md 里找“整数分”
 Found in 2 places in docs/设计.md:
 
-## part 1 of 2
+## 存储设计, lines 1–38
 # 存储设计
 
 第 1 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。
@@ -837,7 +844,7 @@ Found in 2 places in docs/设计.md:
 第 35 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。
 第 36 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。
 
-## part 2 of 2
+## 存储设计, lines 39–62
 第 37 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。
 第 38 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。
 第 39 条：说明文字，凑够长度，好让整份超过一段能放下的字数，这里再多写几个字。
@@ -1855,7 +1862,7 @@ None yet
 None
 
 ═══ 最简项目：找“示例”
-Found in 1 place, 1 record. Give the id to read the original:
+Found in 1 place, 1 record, the best match first. Give the id to read the original, or both id and find to see every place in one record:
 - G1 | Text: 示例目标
 
 ═══ 一件的项目：目录
@@ -1990,8 +1997,11 @@ only G1
 (file a.csv)
 
 ═══ 一件的项目：找“唯一的一行”
-Found in 1 place, 1 record. Give the id to read the original:
-- docs/a.md | Document, line 2: 唯一的一行
+Found in 4 places, 4 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
+- project | Commands that pass alone but fail when several run at the same time: - 唯一的一项 — Status: The project is running. Project commands: working
+- docs/a.md | 一, line 2: # 一 唯一的一行
+- agreement 2 | not reviewed yet and not in force, Text: 唯一的草稿
+- agreement 1 | Text: 唯一的共识
 
 ═══ 很多的项目：目录
 The records the whole team shares. Give an id to read one, find to search all of them by keywords, or both to search in that one only.
@@ -2070,131 +2080,122 @@ None yet
 For older ones use the id “sessions”, or read a task: it lists the sessions that worked on it.
 
 ═══ 很多的项目：找“到处都有的词”
-Found in 35 places, 35 records. Give the id to read the original:
-- docs/01.md | Document, line 2: 到处都有的词，第 1 份
-- docs/02.md | Document, line 2: 到处都有的词，第 2 份
-- docs/03.md | Document, line 2: 到处都有的词，第 3 份
-- docs/04.md | Document, line 2: 到处都有的词，第 4 份
-- docs/05.md | Document, line 2: 到处都有的词，第 5 份
-- docs/06.md | Document, line 2: 到处都有的词，第 6 份
-- docs/07.md | Document, line 2: 到处都有的词，第 7 份
-- docs/08.md | Document, line 2: 到处都有的词，第 8 份
-- docs/09.md | Document, line 2: 到处都有的词，第 9 份
-- docs/10.md | Document, line 2: 到处都有的词，第 10 份
-- docs/11.md | Document, line 2: 到处都有的词，第 11 份
-- docs/12.md | Document, line 2: 到处都有的词，第 12 份
-- docs/13.md | Document, line 2: 到处都有的词，第 13 份
-- docs/14.md | Document, line 2: 到处都有的词，第 14 份
-- docs/15.md | Document, line 2: 到处都有的词，第 15 份
-- docs/16.md | Document, line 2: 到处都有的词，第 16 份
-- docs/17.md | Document, line 2: 到处都有的词，第 17 份
-- docs/18.md | Document, line 2: 到处都有的词，第 18 份
-- docs/19.md | Document, line 2: 到处都有的词，第 19 份
-- docs/20.md | Document, line 2: 到处都有的词，第 20 份
-- docs/21.md | Document, line 2: 到处都有的词，第 21 份
-- docs/22.md | Document, line 2: 到处都有的词，第 22 份
-- docs/23.md | Document, line 2: 到处都有的词，第 23 份
-- docs/24.md | Document, line 2: 到处都有的词，第 24 份
-- docs/25.md | Document, line 2: 到处都有的词，第 25 份
-- docs/26.md | Document, line 2: 到处都有的词，第 26 份
-- docs/27.md | Document, line 2: 到处都有的词，第 27 份
-- docs/28.md | Document, line 2: 到处都有的词，第 28 份
-- docs/29.md | Document, line 2: 到处都有的词，第 29 份
-- docs/30.md | Document, line 2: 到处都有的词，第 30 份
-- docs/31.md | Document, line 2: 到处都有的词，第 31 份
-- docs/32.md | Document, line 2: 到处都有的词，第 32 份
-- docs/33.md | Document, line 2: 到处都有的词，第 33 份
-- docs/34.md | Document, line 2: 到处都有的词，第 34 份
-- docs/35.md | Document, line 2: 到处都有的词，第 35 份
+Found in 35 places, 35 records, the best match first. Give the id to read the original, or both id and find to see every place in one record:
+- docs/01.md | 第 1 份, line 2: # 第 1 份 到处都有的词，第 1 份
+- docs/02.md | 第 2 份, line 2: # 第 2 份 到处都有的词，第 2 份
+- docs/03.md | 第 3 份, line 2: # 第 3 份 到处都有的词，第 3 份
+- docs/04.md | 第 4 份, line 2: # 第 4 份 到处都有的词，第 4 份
+- docs/05.md | 第 5 份, line 2: # 第 5 份 到处都有的词，第 5 份
+- docs/06.md | 第 6 份, line 2: # 第 6 份 到处都有的词，第 6 份
+- docs/07.md | 第 7 份, line 2: # 第 7 份 到处都有的词，第 7 份
+- docs/08.md | 第 8 份, line 2: # 第 8 份 到处都有的词，第 8 份
+- docs/09.md | 第 9 份, line 2: # 第 9 份 到处都有的词，第 9 份
+- docs/10.md | 第 10 份, line 2: # 第 10 份 到处都有的词，第 10 份
+- docs/11.md | 第 11 份, line 2: # 第 11 份 到处都有的词，第 11 份
+- docs/12.md | 第 12 份, line 2: # 第 12 份 到处都有的词，第 12 份
+- docs/13.md | 第 13 份, line 2: # 第 13 份 到处都有的词，第 13 份
+- docs/14.md | 第 14 份, line 2: # 第 14 份 到处都有的词，第 14 份
+- docs/15.md | 第 15 份, line 2: # 第 15 份 到处都有的词，第 15 份
+- docs/16.md | 第 16 份, line 2: # 第 16 份 到处都有的词，第 16 份
+- docs/17.md | 第 17 份, line 2: # 第 17 份 到处都有的词，第 17 份
+- docs/18.md | 第 18 份, line 2: # 第 18 份 到处都有的词，第 18 份
+- docs/19.md | 第 19 份, line 2: # 第 19 份 到处都有的词，第 19 份
+- docs/20.md | 第 20 份, line 2: # 第 20 份 到处都有的词，第 20 份
+- docs/21.md | 第 21 份, line 2: # 第 21 份 到处都有的词，第 21 份
+- docs/22.md | 第 22 份, line 2: # 第 22 份 到处都有的词，第 22 份
+- docs/23.md | 第 23 份, line 2: # 第 23 份 到处都有的词，第 23 份
+- docs/24.md | 第 24 份, line 2: # 第 24 份 到处都有的词，第 24 份
+- docs/25.md | 第 25 份, line 2: # 第 25 份 到处都有的词，第 25 份
+- docs/26.md | 第 26 份, line 2: # 第 26 份 到处都有的词，第 26 份
+- docs/27.md | 第 27 份, line 2: # 第 27 份 到处都有的词，第 27 份
+- docs/28.md | 第 28 份, line 2: # 第 28 份 到处都有的词，第 28 份
+- docs/29.md | 第 29 份, line 2: # 第 29 份 到处都有的词，第 29 份
+- docs/30.md | 第 30 份, line 2: # 第 30 份 到处都有的词，第 30 份
+5 more records not listed. Add a word to narrow it down.
 
 ═══ 很多的项目：找“每次都说的”
-Found in 125 places, 25 records. Give the id to read the original:
-- session 25 | 03-05 09:01 said: 每次都说的第 1 句
-- session 25 | 03-05 09:01 said: 每次都说的第 2 句
-- session 25 | 03-05 09:01 said: 每次都说的第 3 句
-- session 25 | 2 more in this record; give both id and find to see them all
-- session 24 | 03-05 09:01 said: 每次都说的第 4 句
-- session 24 | 03-05 09:01 said: 每次都说的第 5 句
-The same content is also in: session 24, session 23, session 22, session 21, session 20, session 19, session 18, session 17, session 16, session 15, session 14, session 13, session 12, session 11, session 10, session 9, session 8, session 7, session 6, session 5, and 4 more
+Found in 5 places, 1 record, the best match first. Give the id to read the original, or both id and find to see every place in one record:
+- session 25 | 03-05 09:01 said: 每次都说的第 1 句 (the same is in session 24, session 23, session 22, session 21, session 20 and 19 more)
+- session 25 | 03-05 09:01 said: 每次都说的第 2 句 (the same is in session 24, session 23, session 22, session 21, session 20 and 19 more)
+- session 25 | 03-05 09:01 said: 每次都说的第 3 句 (the same is in session 24, session 23, session 22, session 21, session 20 and 19 more)
+- session 25 | 03-05 09:01 said: 每次都说的第 4 句 (the same is in session 24, session 23, session 22, session 21, session 20 and 19 more)
+- session 25 | 03-05 09:01 said: 每次都说的第 5 句 (the same is in session 24, session 23, session 22, session 21, session 20 and 19 more)
 
 ═══ 很多的项目：在 docs/长.md 里找“命中”
 Found in 30 places in docs/长.md:
 
-## part 1 of 31
+## 长, lines 1–2
 # 长
 第 1 段：命中 〔字×1480〕
 
-## part 2 of 31
+## 长, line 3
 第 2 段：命中 〔字×1480〕
 
-## part 3 of 31
+## 长, line 4
 第 3 段：命中 〔字×1480〕
 
-## part 4 of 31
+## 长, line 5
 第 4 段：命中 〔字×1480〕
 
-## part 5 of 31
+## 长, line 6
 第 5 段：命中 〔字×1480〕
 
-## part 6 of 31
+## 长, line 7
 第 6 段：命中 〔字×1480〕
 
-## part 7 of 31
-第 7 段：命中 〔字×895〕
-… (256 characters left out) …
-〔字×329〕
+## 长, line 8
+第 7 段：命中 〔字×1480〕
 
-## part 8 of 31
+## 长, line 9
 第 8 段：命中 〔字×1480〕
 
-## part 9 of 31
+## 长, line 10
 第 9 段：命中 〔字×1480〕
 
-## part 10 of 31
+## 长, line 11
 第 10 段：命中 〔字×1480〕
 
-## part 11 of 31
+## 长, line 12
 第 11 段：命中 〔字×1480〕
 
-## part 12 of 31
+## 长, line 13
 第 12 段：命中 〔字×1480〕
 
-## part 13 of 31
+## 长, line 14
 第 13 段：命中 〔字×1480〕
 
-## part 14 of 31
+## 长, line 15
 第 14 段：命中 〔字×1480〕
 
-## part 15 of 31
+## 长, line 16
 第 15 段：命中 〔字×1480〕
 
-## part 16 of 31
+## 长, line 17
 第 16 段：命中 〔字×1480〕
 
-## part 17 of 31
+## 长, line 18
 第 17 段：命中 〔字×1480〕
 
-## part 18 of 31
+## 长, line 19
 第 18 段：命中 〔字×1480〕
 
-## part 19 of 31
+## 长, line 20
 第 19 段：命中 〔字×1480〕
 
-## part 20 of 31
-第 20 段：命中 〔字×1480〕
-
-10 more places not listed. Add a word to narrow it down.
-(The full text, 30256 characters, is in /项目/.ai-team/tmp/memory-docs-长-md-命中.md — use read to see the part left out in the middle.)
+## 长, line 21
+第 20 段：命中 〔字×1338〕
+…
+(200 more characters. The full text is in /项目/.ai-team/tmp/memory-docs-长-md-命中.md)
 
 ═══ 很多的项目：在 docs/长.md 里找“藏在中间”
 Found in 1 place in docs/长.md:
 
-## part 31 of 31
-…〔前×375〕藏在中间〔后×1121〕…
+## 长, line 32
+〔前×1000〕藏在中间〔后×496〕
 
 ═══ 很多的项目：找“藏在中间”
-Found in 1 place, 1 record. Give the id to read the original:
-- docs/长.md | Document, line 32: …〔前×200〕藏在中间〔后×596〕…
+Found in 1 place, 1 record, the best match first. Give the id to read the original, or both id and find to see every place in one record:
+- docs/长.md | 长, line 32: …〔前×300〕藏在中间〔后×496〕
 
 ═══ 很久的任务：工程师
 # Task #3 (T3): T3

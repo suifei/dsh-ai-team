@@ -95,8 +95,8 @@ test('别处已经写明的不再记成共识：先退回来，写明在哪份�
 		got.copy = await add(copy); got.doc = await add('数据存在 ledger.json，内容是 version 和 items 两个字段，以后加字段时 version 加 1。'); got.goal = await add('支持 add、list、sum、export 四个命令，每个命令都要有自动化测试'); got.count = p.hub.agreements.active().length;
 		got.fresh = await add(fresh); got.near = await add('四个命令统一实现为 src/commands 下的 run(args, io, now)，入口只负责分派。'); got.replace = await add('四个命令统一实现为 src/commands 下的 run(args, io, now)，入口只负责分派。', { replaces: 1 }); got.again = await add(copy); got.said = await add('金额一律用整数分计算和保存，只在显示时换算成元，保留两位小数。', { said: 1 }); got.team = await add('Several copies of the tests run on this machine at the same time, so never hard-code ports, temporary directories or databases; use AI_TEAM_SLOT.'); return '好的'; };
 	p.engine.start(); await p.until(() => got.team !== undefined);
-	assert.match(got.copy, /^Not recorded yet[\s\S]*AGENTS\.md, line 3: [\s\S]*退出码一律是 2/); assert.match(got.doc, /docs\/格式\.md, line 3: /); assert.match(got.goal, /- goal G1: /); assert.equal(got.count, 0);
-	assert.match(got.fresh, /^Recorded as agreement 1,/); assert.match(got.near, /^Not recorded yet[\s\S]*- agreement 1: /); assert.match(got.replace, /^Recorded as agreement 2,/); assert.match(got.again, /^Recorded as agreement 3,/, '看过还坚持，就是有理由'); assert.match(got.said, /^Recorded as agreement 4,/, '人类亲口说的，不用跟谁核对'); assert.match(got.team, /^Not recorded yet[\s\S]*- \.ai-team\/TEAM\.md: /);
+	assert.match(got.copy, /^Not recorded yet[\s\S]*AGENTS\.md, 项目规则, line 3: [\s\S]*退出码一律是 2/); assert.match(got.doc, /docs\/格式\.md, [^\n]*line 3: /); assert.match(got.goal, /- G1: /); assert.equal(got.count, 0);
+	assert.match(got.fresh, /^Recorded as agreement 1,/); assert.match(got.near, /^Not recorded yet[\s\S]*- agreement 1: /); assert.match(got.replace, /^Recorded as agreement 2,/); assert.match(got.again, /^Recorded as agreement 3,/, '看过还坚持，就是有理由'); assert.match(got.said, /^Recorded as agreement 4,/, '人类亲口说的，不用跟谁核对'); assert.match(got.team, /^Not recorded yet[\s\S]*- \.ai-team\/TEAM\.md, [^\n]*line \d+: /);
 });
 
 test('规则互相矛盾，QA 没法判断：交给 PMO 定，不打回工程师；定了以后 QA 按新的再审，工程师不用重做', async (t) => {
@@ -122,7 +122,7 @@ for (const { project: name, files, goal, rows } of JSON.parse(readFileSync(new U
 	const got = [];
 	const p = await still(t, { files: { ...BASE, ...files }, goals: [{ id: 'G1', text: goal }], leaves: [leaf('a')],
 		pmo: async (s) => { if (s.kind === 'talk') for (const row of rows) got.push([row, await s.call('record_agreement', { kind: 'convention', text: row.text, why: '统一口径' })]); return '好的'; },
-		agent: async (s) => { await idle(s, () => got.length === rows.length); if (got[0][0].copied) assert.match(await s.call('record_agreement', { kind: 'convention', text: rows[0].text, why: '统一口径' }), /^Not recorded yet[\s\S]*AGENTS\.md, line 3: [\s\S]*that is not for you to decide: use give_up/); await coder(() => p.hub)(s); } });
+		agent: async (s) => { await idle(s, () => got.length === rows.length); if (got[0][0].copied) assert.match(await s.call('record_agreement', { kind: 'convention', text: rows[0].text, why: '统一口径' }), /^Not recorded yet[\s\S]*AGENTS\.md, 项目规则, line 3: [\s\S]*that is not for you to decide: use give_up/); await coder(() => p.hub)(s); } });
 	p.engine.say('开始吧'); p.engine.start(); await p.until(() => p.notices('delivered').length === 1);
 	for (const [row, answer] of got) assert.match(answer, row.copied ? /^Not recorded yet/ : /^Recorded as agreement/, row.text); assert.equal(p.hub.agreements.active().length, rows.filter((row) => !row.copied).length);
 });

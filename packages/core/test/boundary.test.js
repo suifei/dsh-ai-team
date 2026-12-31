@@ -5,7 +5,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CORE = fileURLToPath(new URL('..', import.meta.url)), LIBRARIES = { '#intent': 'intent', '#git': 'git', '#hub': 'hub' }, home = (name) => resolve(CORE, '..', name), read = (home, file) => readFileSync(resolve(home, file), 'utf8');
+const CORE = fileURLToPath(new URL('..', import.meta.url)), LIBRARIES = { '#intent': 'intent', '#git': 'git', '#hub': 'hub', '#memory': 'memory' }, home = (name) => resolve(CORE, '..', name), read = (home, file) => readFileSync(resolve(home, file), 'utf8');
 const files = (home) => globSync(['index.{js,d.ts}', 'lib/**/*.js', 'deps/*.js', 'contract/*', 'examples/**/*.js', 'exam/**/*.js'], { cwd: home });
 const imports = (source) => [...source.matchAll(/(?:^|\s)(?:import|export)[^'"`;]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|^import\s+['"]([^'"]+)['"]/gm)].map((row) => row[1] ?? row[2] ?? row[3]);
 /** 引用了自己的文件、Node 自带的模块、写明的依赖以外的东西。 */

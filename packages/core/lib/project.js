@@ -36,9 +36,9 @@ export class Project {
 	#halted = false;
 	#closing = null;
 
-	constructor({ root, home, language = 'en', session, roster, library, offLimits, held, now = Date.now, log = () => {}, tell, changed = () => {}, history = () => ({}) }) {
+	constructor({ root, home, language = 'en', session, roster, library, vectors, offLimits, held, now = Date.now, log = () => {}, tell, changed = () => {}, history = () => ({}) }) {
 		const safe = (work, ev) => { try { return work(); } catch (error) { log({ ev, message: error?.message ?? String(error) }); return undefined; } };
-		this.#host = { root, home, language, session, roster, library, offLimits, held, now, log, tell, changed: () => safe(changed, 'core.changed.fail'), history: () => safe(history, 'core.history.fail') ?? {} };
+		this.#host = { root, home, language, session, roster, library, vectors, offLimits, held, now, log, tell, changed: () => safe(changed, 'core.changed.fail'), history: () => safe(history, 'core.history.fail') ?? {} };
 	}
 
 	// ---------------------------------------------------------------- 开工和关闭
@@ -55,7 +55,7 @@ export class Project {
 		return this.#closing ??= (async () => {
 			await this.#line;
 			await this.#engine?.rest();
-			await Promise.race([this.#telling ?? this.#out, new Promise((done) => { setTimeout(done, GRACE).unref(); })]);      // 正在说的说完，记下已经说过，下次打开才不会再说一遍
+			let timer; await Promise.race([this.#telling ?? this.#out, new Promise((done) => { timer = setTimeout(done, GRACE); })]); clearTimeout(timer);      // 正在说的说完，记下已经说过，下次打开才不会再说一遍。定时器要占住进程：宿主只等着关，别的都没有了，进程会在关完之前退出
 			await this.#engine?.stop();
 		})();
 	}
@@ -73,13 +73,13 @@ export class Project {
 
 	async #open() {
 		if (this.#engine) return;
-		const { root, home, session, roster, library, offLimits, held, now, log, changed } = this.#host, { language } = this, config = loadConfig(root, home), probe = await inspect(root, config.main);
+		const { root, home, session, roster, library, vectors, offLimits, held, now, log, changed } = this.#host, { language } = this, config = loadConfig(root, home), probe = await inspect(root, config.main);
 		if (!probe.ready) {
 			if (this.#asked !== probe.code) { this.#asked = probe.code; this.#answer(await this.#offer(probe)); }
 			return;
 		}
 		this.#asked = null;
-		const engine = await Engine.open({ root, main: probe.main, home, config, language, session, roster, library, offLimits, held, now, log, changed: () => { changed(); queueMicrotask(() => this.#deliver()); } });
+		const engine = await Engine.open({ root, main: probe.main, home, config, language, session, roster, library, vectors, offLimits, held, now, log, changed: () => { changed(); queueMicrotask(() => this.#deliver()); } });
 		if (this.#closing) { await engine.stop(); return; }
 		this.#engine = engine;
 		this.#adopt(probe.main);

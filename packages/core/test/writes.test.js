@@ -50,8 +50,10 @@ test('不知道在哪个目录里跑，只认绝对路径；Windows 的写法', 
 	for (const [text, ...want] of [['echo x > C:\\a\\b', 'C:\\a\\b'], ['rm "C:\\a b\\c"', 'C:\\a b\\c'], ['Remove-Item C:\\a', 'C:\\a'], ['cd C:\\a; rm b', 'C:\\a\\b'], ['rm ..\\x', 'D:\\work\\x'], ['node -e "fs.rmSync(\'C:/a/b\')"', 'C:\\a\\b'], ['Set-Content $env:USERPROFILE\\x 1', `${HOME.replaceAll('/', '\\')}\\x`, 'D:\\work\\p\\1']]) assert.deepEqual(win(text).map((one) => one.replace(/^D:(?=\\Users\\)/, '')), want, text);
 });
 
+/** 自己用掉了多少 CPU 时间，毫秒。不看钟：机器忙的时候，钟走得再久也不是它慢。 */
+const spent = (work) => { const from = process.cpuUsage(); work(); const { user, system } = process.cpuUsage(from); return (user + system) / 1000; };
 test('再长再怪的命令也很快', () => {
 	for (const text of ['"'.repeat(20_000), "'\\".repeat(20_000), `rm ${'a '.repeat(50_000)}`, `${'('.repeat(20_000)}rm /a`, `node -e "${'writeFileSync('.repeat(5000)}"`, `node -e "${"x = '".repeat(8000)}"`, `cat ${'<<A '.repeat(3000)}\n${'x\n'.repeat(3000)}`, `node -e "${'join('.repeat(8000)}"`, `x > ${'$'.repeat(30_000)}`, '\\\n'.repeat(20_000)]) {
-		const start = performance.now(); written(text, '/work/p'); const took = performance.now() - start; assert.ok(took < 1500, `${text.slice(0, 20)}… 用了 ${Math.round(took)} 毫秒`);
+		const took = spent(() => written(text, '/work/p')); assert.ok(took < 1500, `${text.slice(0, 20)}… 用了 ${Math.round(took)} 毫秒`);
 	}
 });

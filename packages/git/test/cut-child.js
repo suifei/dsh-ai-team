@@ -1,21 +1,22 @@
 /**
  * cut.test.js 里被“断电”的那个程序：把一整套活从头做到尾，做到哪一步自己不记，全看仓库里现在是什么样。
  * 数到第 N 条 git 命令就断：before 是命令还没跑，during 是跑到一半连它一起杀，after 是跑完了程序还没来得及知道。
- * how 是 file 时，数的是库自己动文件的每一步，和它正在跑的命令动的：写、换、删。写的先写一半再断。干活的人自己写到一半，不归它管，不数。
+ * how 是 file 时，数的是库自己动文件的每一步，和它正在跑的命令动的：写、换、删。写的先写一半再断；整个目录一起删的，一个文件算一步。干活的人自己写到一半，不归它管，不数。
  */
 import childProcess from 'node:child_process';
 import fs, { writeSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 
 const [root, at, how, wait] = process.argv.slice(2), real = childProcess.execFile; let count = 0, steps = 0;
-const LIB = new URL('../lib/', import.meta.url).href, die = () => { process.kill(process.pid, 'SIGKILL'); };
-for (const name of ['writeFileSync', 'renameSync', 'rmSync', 'unlinkSync', 'mkdtempSync']) {
-	const act = fs[name]; fs[name] = (...args) => {
-		if (!new Error().stack.includes(LIB)) return act(...args);
-		steps += 1; if (how !== 'file' || steps !== Number(at)) return act(...args);
-		writeSync(1, `断在第 ${steps} 步：${name} ${args[0]}\n`); if (name === 'writeFileSync') act(args[0], String(args[1]).slice(0, String(args[1]).length / 2)); die(); return undefined;
-	};
+const LIB = new URL('../lib/', import.meta.url).href, die = () => { process.kill(process.pid, 'SIGKILL'); }, ours = () => new Error().stack.includes(LIB), { readdirSync, rmSync, rmdirSync, promises: { rm } } = fs;
+const step = (name, path, half = () => {}) => { steps += 1; if (how !== 'file' || steps !== Number(at)) return; writeSync(1, `断在第 ${steps} 步：${name} ${path}\n`); half(); die(); };
+for (const name of ['writeFileSync', 'renameSync', 'unlinkSync', 'mkdtempSync']) {
+	const act = fs[name]; fs[name] = (...args) => { if (ours()) step(name, args[0], name === 'writeFileSync' ? () => act(args[0], String(args[1]).slice(0, String(args[1]).length / 2)) : undefined); return act(...args); };
 }
+/** 新的 Node 删目录是一口气删完的，中间插不进来；真断电可以停在任何一个文件上。所以自己一个一个删。 */
+const isDir = (path) => { try { return fs.lstatSync(path).isDirectory(); } catch { return false; } }, sweep = (dir) => { for (const name of readdirSync(dir)) { const path = `${dir}/${name}`; if (isDir(path)) sweep(path); else { step('rm', path); rmSync(path); } } step('rm', dir); rmdirSync(dir); };
+fs.rmSync = (path, options) => { if (!ours()) return rmSync(path, options); if (options?.recursive && isDir(path)) return sweep(path); step('rm', path); return rmSync(path, options); };
+fs.promises.rm = async (path, options) => { if (!ours()) return rm(path, options); if (options?.recursive && isDir(path)) return sweep(path); step('rm', path); return rm(path, options); };
 childProcess.execFile = (file, args, options, done) => {
 	if (file !== 'git') return real(file, args, options, done);
 	count += 1; if (how === 'file' || count !== Number(at)) return real(file, args, options, done);

@@ -45,7 +45,7 @@ test('核心和宿主自己的代码、凭据：换个写法、隔着符号链�
 	// 任务库只有程序能动，成员要看的都有工具；别的文件照常
 	mkdirSync(join(dir, '.ai-team/wt/issue-1'), { recursive: true }); const task = leaveAlone(dir, join(dir, '.ai-team/wt/issue-1'), { self: SELF });
 	for (const [guard, command] of [[ask, 'sqlite3 .ai-team/hub.db .dump'], [ask, `sqlite3 ${dir}/.ai-team/hub.db-wal`], [task, 'cp ../../hub.db /tmp/x']]) assert.match(guard('bash', { command }) ?? '', DATA, command);
-	assert.match(task('read', { file_path: '../../hub.db' }), DATA); assert.match(ask('grep', { path: '.ai-team/hub.db' }), DATA);
+	assert.match(task('read', { file_path: '../../hub.db' }), DATA); assert.match(ask('grep', { path: '.ai-team/hub.db' }), DATA); assert.match(task('read', { file_path: '../../memory.db' }), DATA, '里面有对话和会话的副本'); assert.match(ask('bash', { command: 'sqlite3 .ai-team/memory.db .dump' }), DATA);
 	for (const [guard, command] of [[ask, 'cat .ai-team/TEAM.md'], [ask, 'grep -rn hub.db src/'], [ask, 'sqlite3 data/hub.db'], [task, 'cat test/.ai-team/hub.db']]) assert.equal(guard('bash', { command }), undefined, command);
 	// 正在开发的项目就是它自己，或者项目就放在它的目录里：不拦，照项目里的规矩来
 	for (const root of [join(LIBRARY, '../..'), join(LIBRARY, 'examples')]) assert.equal(leaveAlone(root, root, { self: SELF })('read', { file_path: join(LIBRARY, 'lib/ci.js') }), undefined, root);

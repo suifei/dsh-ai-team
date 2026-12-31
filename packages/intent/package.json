@@ -28,7 +28,7 @@
     "exam/**/*.js"
   ],
   "scripts": {
-    "test": "node --test",
+    "test": "node --test \"test/*.test.js\"",
     "exam": "node exam/run.js"
   },
   "engines": {

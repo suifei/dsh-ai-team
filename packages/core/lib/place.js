@@ -28,6 +28,18 @@ export async function rulesSince(repo, names, from, to = undefined) {
 	return files.map((file, n) => ({ file, text: texts[n] }));
 }
 
+/** 文档按标题切成一节一节，写明标题和从第几行起。代码块里的 # 不是标题。 */
+export function sections(text) {
+	const rows = []; let code = false;
+	for (const [n, line] of text.split(/\r?\n/).entries()) {
+		if (/^\s*(?:```|~~~)/.test(line)) code = !code;
+		const title = code ? null : /^#{1,6}[ \t]+(.*?)[ \t#]*$/.exec(line);
+		if (title || rows.length === 0) rows.push({ at: title?.[1] ?? '', line: n + 1, lines: [] });
+		rows.at(-1).lines.push(line);
+	}
+	return rows.map(({ at, line, lines }) => ({ at, line, text: lines.join('\n').trimEnd() })).filter((row) => row.text.trim());
+}
+
 /** 当成文档的文件。 */
 const DOC = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 /** 主分支上的文档。只看主分支：没合并的内容还没有审查过。 */

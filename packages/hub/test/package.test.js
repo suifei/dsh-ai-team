@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as library from '../index.js';
-import { folder, HEAD, LEAF, opened } from './kit.js';
+import { after, folder, HEAD, LEAF, opened } from './kit.js';
 
 const { Hub, Refused } = library, read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), DTS = read('index.d.ts'), README = read('README.md'), PACKAGE = JSON.parse(read('package.json')), LIB = readdirSync(new URL('../lib/', import.meta.url)).map((name) => `lib/${name}`);
 
@@ -34,7 +34,7 @@ test('类型说明里的方法和字段，和真的一样多；README 里提到�
 
 test('README 里的例子，照抄就能跑', (t) => {
 	const blocks = [...README.matchAll(/```js\n([\s\S]*?)```/g)].map((row) => row[1]), said = [], file = join(folder(t), 'team.db'); assert.equal(blocks.length, 5, '多写的例子也要跑');
-	const { hub, id } = new Function('Hub', 'file', 'commit', `${blocks[0].replace(/^import .*\n/, '')}; return { hub, id };`)(Hub, file, HEAD); t.after(() => hub.close()); assert.deepEqual(hub.list('issues').map((row) => [row.leaf, row.status]), [['T1', 'closed']]);
+	const { hub, id } = new Function('Hub', 'file', 'commit', `${blocks[0].replace(/^import .*\n/, '')}; return { hub, id };`)(Hub, file, HEAD); after(t, () => hub.close()); assert.deepEqual(hub.list('issues').map((row) => [row.leaf, row.status]), [['T1', 'closed']]);
 	new Function('hub', 'Refused', 'id', 'commit', 'console', blocks[1])({ submit: () => { hub.need(9); } }, Refused, id, HEAD, { log: (text) => said.push(text) }); assert.deepEqual(said, ['There is no task #9']); hub.myWork('青岚'); hub.claim('青岚'); said.length = 0;
 	new Function('hub', 'Refused', 'id', 'commit', 'console', blocks[1])(hub, Refused, 2, HEAD, { log: (text) => said.push(text) }); assert.deepEqual(said, [/console\.log\(error\.message\);\s*\/\/ (.*)$/m.exec(blocks[1])[1]]);
 	new Function('hub', blocks[2])(hub); assert.deepEqual(hub.agreements.active(hub.issue(2)).map((row) => [row.author, row.text]), [['human', '日期写成 2026-12-31']]);

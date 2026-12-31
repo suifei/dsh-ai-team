@@ -22,6 +22,9 @@ async function room(t, { offer = false, work = false, pmo = async (s) => { s.ste
 	return Object.assign(p, { clock, say: (text, files = [], more = {}) => p.engine.say(text, files, '', more), calm: () => p.until(() => !p.engine.running.some((name) => name === 'decide' || name === 'pmo') && p.hub.chat.unheard().length === 0) });
 }
 
+/** 过一会儿就叫停。AbortSignal.timeout 不占住进程，Node 22 会以为测试已经没事可做，把后面的全部取消。 */
+const soon = (ms) => { const stop = new AbortController(); setTimeout(() => stop.abort(new Error('等太久了')), ms); return stop.signal; };
+
 test('走宿主的 session 问：没有工具，一问一答；用 PMO 的模型，没有就用别人的；谁都没有、宿主出错、答非所问，都是没答上来，不抛错', async () => {
 	const seen = [], roster = { pmo: { name: 'P', models: M('big', 'bigger') }, qas: [{ name: 'Q', models: M('q') }], agents: [{ name: 'A', models: M('a') }] }, logs = [], stop = { instructions: 'Stop?', criteria: { stop: 'Stop now.', other: 'Anything else.' } };
 	const ask = (result, text = 'x', questions = { stop }, more = {}) => decide({ session: async (spec) => { seen.push(spec); if (result instanceof Error) throw result; return typeof result === 'function' ? result(spec) : result; }, roster: () => roster, cwd: '/x', log: (row) => logs.push(row), ...more }, text, questions);
@@ -32,7 +35,7 @@ test('走宿主的 session 问：没有工具，一问一答；用 PMO 的模型
 	for (const [result, ended, error] of [[new Error('坏了'), 'error', '坏了'], [{ ended: 'down', text: '', error: '503' }, 'down', '503'], [{ ended: 'aborted', text: 'stop' }, 'aborted', 'aborted'], [{ ended: 'done', text: '我觉得应该停' }, 'done'], [{ ended: 'done' }, 'done']]) { const { stop: got } = await ask(result); assert.deepEqual([got.pick, got.ended, got.error], [null, ended, error], JSON.stringify(result)); }
 	assert.deepEqual([logs.at(-2).said, logs.at(-3).message, logs.at(-4).message], ['我觉得应该停', 'aborted', '503'], '没答上来的，原话和原因留在日志里');
 	const both = await ask(({ brief }) => ({ ended: 'done', text: /Urgent\?/.test(brief) ? 'yes' : 'stop' }), 'x', { stop, urgent: { instructions: 'Urgent?', criteria: { yes: 'Now.', no: 'Later.' } }, known: { ...stop, words: { stop: 'x' } } }); assert.deepEqual([both.stop.pick, both.urgent.pick, both.known], ['stop', 'yes', { pick: 'stop', asked: false }], '几道题各问各的，词表认得的不问');
-	const slow = await ask(() => new Promise(() => {}), 'x', { stop }, { signal: AbortSignal.timeout(50) }); assert.deepEqual([slow.stop.pick, slow.stop.ended], [null, 'error'], '宿主不理 signal，也不跟着等');
+	const slow = await ask(() => new Promise(() => {}), 'x', { stop }, { signal: soon(50) }); assert.deepEqual([slow.stop.pick, slow.stop.ended], [null, 'error'], '宿主不理 signal，也不跟着等');
 	const n = seen.length; roster.agents = []; assert.deepEqual(await ask({ ended: 'done', text: 'stop' }), { stop: { pick: null, asked: false } }); assert.deepEqual(await decide({ roster: () => ({ pmo: { name: 'P', models: M('m') }, qas: [], agents: [] }), cwd: '/x' }, 'x', { stop }), { stop: { pick: null, asked: false } }, '不给 session，就只查词表'); assert.equal(seen.length, n);
 });
 

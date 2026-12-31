@@ -126,8 +126,8 @@ export class Repo {
 	async #booksDir() { return this.#books ??= join(resolve(this.root, await this.#git.out(this.root, 'rev-parse', '--git-common-dir')), 'worktrees'); }
 	/** 一本账记的是哪个目录。建到一半断电的，可能还没写下来。 */
 	#dirOf(at) { try { const dir = dirname(resolve(at, readFileSync(join(at, 'gitdir'), 'utf8').trim())); return real(dir) ?? dir; } catch { return null; } }
-	/** 让 git 忘掉自己建的某些工作目录。不用 git worktree prune：建到一半断电的它不清，人类放在移动硬盘上、暂时没接上的它反而会清掉。 */
-	async #forget(gone) { for (const at of await this.#allBooks()) if (gone(at, this.#dirOf(at))) rmSync(at, { recursive: true, force: true }); }
+	/** 让 git 忘掉自己建的某些工作目录。不用 git worktree prune：建到一半断电的它不清，人类放在移动硬盘上、暂时没接上的它反而会清掉。先删 gitdir：没有它就不算数了，剩下的删到一半断电，也不会被当成还能用的，下次开工再清。 */
+	async #forget(gone) { for (const at of await this.#allBooks()) if (gone(at, this.#dirOf(at))) { rmSync(join(at, 'gitdir'), { force: true }); rmSync(at, { recursive: true, force: true }); } }
 	async #allBooks() { const books = await this.#booksDir(); return existsSync(books) ? readdirSync(books).map((name) => join(books, name)) : []; }
 	async #drop(dir, before = async () => {}) {
 		const own = join(real(dirname(dir)) ?? dirname(dir), basename(dir));               // git 记的是真实路径

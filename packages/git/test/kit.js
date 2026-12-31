@@ -1,13 +1,15 @@
 /** 测试用的小工具：建仓库、放文件，和一整套活。 */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Repo } from '../index.js';
 
 process.env.GIT_TEST_FSYNC ??= '0';                                     // git 自己的测试也这样关：每次都等落盘，慢好几倍。落没落盘另有测试看
 for (const who of ['AUTHOR', 'COMMITTER']) process.env[`GIT_${who}_DATE`] ??= '2026-01-02T03:04:05Z';      // 时间固定，同样的内容就是同一个提交编号
-const roots = []; process.on('exit', () => { for (const root of roots) { try { rmSync(root, { recursive: true, force: true }); } catch { execFileSync('chmod', ['-R', 'u+rwx', root]); rmSync(root, { recursive: true, force: true }); } } });
+/** 测试里改过权限的，先改回来才删得掉。 */
+const unlock = (dir) => { chmodSync(dir, 0o700); for (const entry of readdirSync(dir, { withFileTypes: true })) if (entry.isDirectory()) unlock(join(dir, entry.name)); else if (entry.isFile()) chmodSync(join(dir, entry.name), 0o600); };
+const roots = []; process.on('exit', () => { for (const root of roots) for (const before of [() => {}, unlock]) try { before(root); rmSync(root, { recursive: true, force: true }); break; } catch { /* 还是删不掉，就留在系统的临时目录里 */ } });
 
 export const folder = (name = 'git-') => { const dir = mkdtempSync(join(tmpdir(), name)); roots.push(dir); return dir; };
 process.env.GIT_CONFIG_NOSYSTEM ??= '1';                                // 这台机器上的 git 设置不算数：换行符怎么转、谁提交，各台机器都不一样

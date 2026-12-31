@@ -22,7 +22,7 @@ export async function modelServer(plays) {
 			for await (const part of req) parts.push(part);
 			if (!req.url.endsWith('/chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: Object.keys(plays).map((id) => ({ id, object: 'model' })) })); return; }
 			const body = JSON.parse(Buffer.concat(parts).toString('utf8')), play = plays[body.model], log = asked[body.model] ??= [];
-			log.push(body);
+			log.push(Object.defineProperty(body, 'authorization', { value: req.headers.authorization ?? null }));
 			const step = !play ? { status: 404, message: `There is no model ${body.model}` } : log.length > MOST ? { status: 400, message: 'The host keeps asking although the session is over' } : await play(body, log.length);
 			if (step.hold) await Promise.race([step.hold, new Promise((resolve) => { res.once('close', resolve); })]);
 			if (res.destroyed) return;

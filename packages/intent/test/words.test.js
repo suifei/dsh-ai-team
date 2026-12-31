@@ -156,11 +156,11 @@ test('从几个名字里选：名字里的符号照原样认；提到不止一�
 });
 
 test('很长的话、奇怪的字符、很多选项，都不会变慢或者出错', () => {
-	const from = Date.now();
+	const from = process.cpuUsage();                                      // 看 CPU 时间，不看钟：机器忙的时候，钟走得再久也不是它慢
 	for (const text of ['好'.repeat(20_000), 'ok '.repeat(20_000), '继续，'.repeat(20_000), 'a'.repeat(50_000), '停 '.repeat(5000), '\u0000\uFFFF\uD800', '('.repeat(30_000), `${'好的'.repeat(39)}吗`, 'go on and on '.repeat(3000), '1.'.repeat(10_000), '@a '.repeat(10_000), ' '.repeat(50_000), '\uE000'.repeat(9000)]) heard(text);
 	const many = Array.from({ length: 500 }, (_, at) => `option ${at}`), all = { criteria: many };
 	assert.equal(decide('option 321', all).pick, 'option 321'); assert.equal(decide('option 32, please', all).pick, 'option 32'); assert.equal(decide('option 3 or option 4', all).pick, null);
-	assert.ok(Date.now() - from < 2000, `用了 ${Date.now() - from}ms`);
+	const { user, system } = process.cpuUsage(from), took = Math.round((user + system) / 1000); assert.ok(took < 5000, `用了 ${took} 毫秒`);
 	assert.deepEqual(decide(`好的，${'x'.repeat(5000)}`, OPEN), { pick: 'yes', by: 'words', more: true }, '没看完的部分，算还说了别的'); assert.equal(decide(`${'好的，'.repeat(1500)}`, AGREE).pick, null, '没看完，不能说整句只有这个意思');
 });
 

@@ -1,10 +1,10 @@
 /** 共享记忆：全队的目标、提案、任务、留言、对话和每次会话的经过，谁都能用同一个工具查。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { approve, BASE, coder, leaf, project, put } from './kit.js';
-import { readMemory, sentences } from '../lib/memory.js';
+import { openMemory, readMemory } from '../lib/memory.js';
 
 const GOAL = '交付时长工具。第一节 单位：支持 ms、s、m。第二节 错误信息：空串报“时长不能为空”。';
 
@@ -40,7 +40,7 @@ test('按关键词找遍所有记录，结果写明在哪一份里；也能只�
 	await p.until(() => p.notices('delivered').length === 1);
 	assert.match(seen.word, /G1/); assert.match(seen.word, /proposal 1/); assert.match(seen.word, /时长不能为空/);
 	assert.match(seen.two, /#1/, '留言和尝试记录也找得到');
-	assert.match(seen.both, /^Nothing contains all 2 words in one place\. These contain 1 of them\./, '几个词要同时出现，凑不齐时说清楚'); assert.match(seen.both, /G1/, '并给出最接近的，不用再猜一次');
+	assert.match(seen.both, /^Found in \d places, 2 records, the best match first\.[^\n]*\n- G1 \| Text: /, '有一个词哪里都没有，照样给出含有另一个的，不用再猜一次');
 	assert.match(seen.inside, /第二节/); assert.match(seen.none, /^Nothing found for “没写过” in G1\./);
 });
 
@@ -56,15 +56,15 @@ test('仓库文档、技能、MCP、人类发的附件、人类放在主目录�
 	p.hub.tx(() => p.hub.set('human_files', { '价目表.txt': { mark: 'x', use: 'use', note: '价格以它为准' } })); p.engine.start(); await p.until(() => p.notices('delivered').length === 1);
 	assert.match(got.list, /docs\/设计\.md: 存储设计/); assert.match(got.list, /- skill: 1; the id “skill” lists them\n- MCP: 1; the id “MCP” lists them/); assert.match(got.docs, /README\.md: 示例/);
 	assert.match(got.doc, /第 200 条/); assert.equal(got.short, got.doc, '只写文件名、大小写不同也认得'); assert.match(got.inside, /^Found in 3 places in docs\/设计\.md:/); for (const n of [11, 101, 191]) assert.match(got.inside, new RegExp(`第 ${n} 条：金额`));
-	assert.match(got.find, /- docs\/设计\.md \| Document, lines 13, 103, 193: /); assert.match(got.skills, /skill 发版: 怎么发版/); assert.match(got.skill, /先跑测试，再改版本号/); assert.equal(got.same, got.skill); assert.match(got.mcp, /MCP jira: connected/); assert.match(got.server, /查工单/);
+	for (const line of [13, 103, 193]) assert.match(got.find, new RegExp(`\n- docs/设计\\.md \\| 存储设计, line ${line}: `)); assert.match(got.skills, /skill 发版: 怎么发版/); assert.match(got.skill, /先跑测试，再改版本号/); assert.equal(got.same, got.skill); assert.match(got.mcp, /MCP jira: connected/); assert.match(got.server, /查工单/);
 	assert.match(got.chat, /\(file 样例\.csv at \/附件\/样例\.csv\)/); assert.match(got.name, /- chat 1 \| /); assert.ok(got.project.includes(`${join(p.root, '价目表.txt')}: 价格以它为准`), got.project); assert.match(got.miss, /^Nothing found for “绝对没有的词”\. Try other words, or the same in another language\./);
 });
 
 test('同一段内容在很多次会话里出现过，只列一次，其余写编号', async (t) => {
 	const p = await project({ autostart: false }); t.after(p.close); const { hub } = p, steps = [{ at: 1, kind: 'result', text: '税率按 2026 年的新表' }];
 	const runs = [1, 2, 3].map(() => { const id = hub.runs.start({ role: 'qa', member: 'Q', kind: 'review' }); hub.runs.ref(id, `s${id}`); hub.runs.end(id, { ms: 1, outcome: 'done' }); return id; });
-	const kit = { ...p.engine.kit, library: { ...p.engine.kit.library, transcript: async () => steps } }, text = await readMemory(kit, { find: '税率' });
-	assert.equal(text.match(/税率按 2026/g).length, 1); assert.match(text, new RegExp(`- session ${runs[2]} \\| [\\s\\S]*The same content is also in: session ${runs[1]}, session ${runs[0]}`));
+	const kit = { ...p.engine.kit, library: { ...p.engine.kit.library, transcript: async () => steps } }; kit.memory = openMemory(kit, mkdtempSync(join(p.engine.repo.dir, 'm-')), () => {}); t.after(() => kit.memory.close()); const text = await readMemory(kit, { find: '税率' });
+	assert.equal(text.match(/税率按 2026/g).length, 1); assert.match(text, new RegExp(`- session ${runs[2]} \\| [\\s\\S]*\\(the same is in session ${runs[1]}, session ${runs[0]}\\)`));
 	assert.doesNotMatch(await readMemory(kit, { find: '税率' }, runs[2]), new RegExp(`session ${runs[2]}`), '正在查的这次会话自己说过的不算');
 });
 
@@ -102,6 +102,16 @@ test('会话做到一半断电：记录还在，接着做的工程师开场就�
 	assert.equal(p.hub.count('runs', { outcome: 'running' }), 0, '没有一直显示进行中的会话');
 });
 
-test('分句：句号后面没有空格的英文点号不断开，文件名、版本号才不会被切碎', () => {
-	assert.deepEqual(sentences('放在 src/date.mjs。版本 1.2.3；Use a.mjs. Then stop! 完'), ['放在 src/date.mjs', '版本 1.2.3', 'Use a.mjs', 'Then stop', '完']); assert.deepEqual(sentences('Done.'), ['Done']); assert.deepEqual(sentences(' 。\n'), []);
+test('宿主给了向量服务：意思相近、字面不同的也查得到；服务坏了照常能查，只记一笔；没给就只按字面找', async (t) => {
+	const near = (text) => [Number(/金额|价钱/.test(text)), Number(/日期/.test(text)), 0.1]; let broken = false; const embed = async (texts) => { if (broken) throw new Error('向量服务连不上'); return texts.map(near); };
+	const p = await project({ autostart: false, vectors: { model: 'v1', embed } }); t.after(p.close); p.hub.agreements.record({ kind: 'convention', text: '金额一律存成整数分', why: '算得准' }); const { kit } = p.engine; await kit.memory.sync();
+	assert.match(await readMemory(kit, { find: '价钱' }), /^Nothing contains these words\. This is the closest in meaning\.[^\n]*\n- agreement 1 \| Text: 金额一律存成整数分/); assert.match(await readMemory(kit, { find: '整数分' }), /^Found in 1 place, 1 record,[^\n]*\n- agreement 1 \| /);
+	broken = true; assert.match(await readMemory(kit, { find: '价钱' }), /^Nothing found for “价钱”\./); assert.match(await readMemory(kit, { find: '整数分' }), /- agreement 1 \| /); assert.deepEqual(p.logs.filter((row) => row.ev === 'core.memory.fail'), [{ ev: 'core.memory.fail', what: 'embed', message: '向量服务连不上' }]);
+	const plain = await project({ autostart: false }); t.after(plain.close); plain.hub.agreements.record({ kind: 'convention', text: '金额一律存成整数分', why: '算得准' }); assert.match(await readMemory(plain.engine.kit, { find: '价钱' }), /^Nothing found for “价钱”\./);
+});
+
+test('索引文件坏了、被删了：重新打开自己重建，查到的一样，任务库不受影响', async (t) => {
+	const p = await project({ autostart: false }); t.after(() => p.close()); p.hub.agreements.record({ kind: 'convention', text: '金额一律存成整数分', why: '算得准' }); const file = join(p.root, '.ai-team/memory.db'), ask = () => readMemory(p.engine.kit, { find: '整数分' }), before = await ask(); assert.match(before, /- agreement 1 \| /); assert.ok(existsSync(file));
+	await p.engine.stop(); const page = readFileSync(file); page.fill(0x5a, 200); writeFileSync(file, page); await p.reopen(); assert.equal(await ask(), before); assert.ok(p.logs.some((row) => row.ev === 'core.memory.fail' && row.what === 'index'), '留下记录');
+	await p.engine.stop(); for (const tail of ['', '-wal', '-shm']) rmSync(`${file}${tail}`, { force: true }); await p.reopen(); assert.equal(await ask(), before); assert.equal(p.hub.agreements.active().length, 1);
 });

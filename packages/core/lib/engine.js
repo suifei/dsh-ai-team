@@ -12,7 +12,7 @@ import { fileIn, loadConfig } from './config.js';
 import { decide, HOLD } from './decide.js';
 import { leaveAlone, stay } from './guard.js';
 import { solve } from './loop.js';
-import { memoryTools } from './memory.js';
+import { memoryTools, openMemory } from './memory.js';
 import { languageFor, msg, Problem, render } from './messages.js';
 import { Docs, inspect, logText, open, rulesSince } from './place.js';
 import { Gate, limiter } from './proc.js';
@@ -58,7 +58,7 @@ export class Engine {
 	 * language：人类还没说过话时，用哪种语言和他说话。说过话以后，看他用的是哪种。
 	 * changed()：任务库有变化，界面该重新读了。
 	 */
-	static async open({ root, main, home, session, library = {}, offLimits = [], roster, config, language, now = Date.now, log = () => {}, held = () => false, changed = () => {} }) {
+	static async open({ root, main, home, session, library = {}, vectors = null, offLimits = [], roster, config, language, now = Date.now, log = () => {}, held = () => false, changed = () => {} }) {
 		const probe = await inspect(root, main || undefined);
 		if (!probe.ready) throw Object.assign(new Problem(probe.what), { code: probe.code });
 		const rules = config ?? loadConfig(root, home), repo = open(root, main ?? probe.main, { cleared: (row) => log({ ev: 'core.git.lock', ...row }) });
@@ -68,17 +68,17 @@ export class Engine {
 				quota: rules.quota, lease: rules.lease_minutes * 60_000, exclusive: true, now, changed: () => engine?.#changed(),
 				render, language: (said) => languageFor(said, hub.get('language')), quiet: ['delivered', 'team'],      // 这两类不是说给人类听的话：一个是信号，一个只说一次守则在哪
 			});
-			engine = new Engine({ hub, repo, config: rules, session, library, offLimits: [dirname(fileIn(home)), ...offLimits], roster, now, log, held, changed });
+			engine = new Engine({ hub, repo, config: rules, session, library, vectors, offLimits: [dirname(fileIn(home)), ...offLimits], roster, now, log, held, changed });
 			await repo.cleanup();
 			hub.recover();
 			if (language && hub.get('language') !== language) hub.tx(() => hub.set('language', language));
 			if (!hub.get('known')) { const head = await repo.head(); hub.tx(() => hub.set('known', head)); }
 			engine.kit.team.ensure();
 			return engine;
-		} catch (error) { hub?.close(); throw error; }                 // 没开成就全部放开，改好以后才能再开
+		} catch (error) { await engine?.kit.memory.close(); hub?.close(); throw error; }                 // 没开成就全部放开，改好以后才能再开
 	}
 
-	constructor({ hub, repo, config, session, library, offLimits, roster, now, log, held, changed }) {
+	constructor({ hub, repo, config, session, library, vectors, offLimits, roster, now, log, held, changed }) {
 		Object.assign(this, { hub, repo, config, now, log, held });
 		this.#tell = changed;
 		const using = (role) => (member) => ({ ...member, models: config.roles[role].models?.map((row) => ({ provider: member.models[0]?.provider, ...row })) ?? member.models });
@@ -88,7 +88,7 @@ export class Engine {
 		this.runSession = session;
 		this.slots = limiter(config.max_sessions);
 		this.kit = {
-			hub, repo, config, ci: this.ci, docs: new Docs(repo), team: new Team({ dir: repo.dir, hub, log }), ruleFiles: () => hub.get('rule_files') ?? ['AGENTS.md'], library: { transcript: async () => [], pages: async () => [], path: () => undefined, standing: () => [], ...library },
+			hub, repo, config, vectors, ci: this.ci, docs: new Docs(repo), team: new Team({ dir: repo.dir, hub, log }), ruleFiles: () => hub.get('rule_files') ?? ['AGENTS.md'], library: { transcript: async () => [], pages: async () => [], path: () => undefined, standing: () => [], ...library },
 			check: (copy, issue, options) => this.ci.check(copy, issue, options),
 			save: (name, text) => { const file = join(repo.dir, 'tmp', `${name}.md`); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); return file; },      // 开场消息放不下的文字存成文件。每次会话都会重写，下次启动时一起清掉
 			guard: (dir, options) => { const alone = leaveAlone(repo.root, dir, { offLimits }), inside = stay(repo.root, dir, options); return (name, args) => alone(name, args) ?? inside(name, args); },
@@ -98,6 +98,7 @@ export class Engine {
 			steady: (name) => this.#errors.delete(name),                       // 这一次没出错，之前出错的次数不再算连续
 			accept: (said, signal) => this.#accept(said, signal),
 		};
+		this.kit.memory = openMemory(this.kit, repo.dir, log);
 	}
 	#changed() { if (!this.#ticking) this.kick(); this.#tell(); }
 
@@ -127,6 +128,7 @@ export class Engine {
 		if (this.#closed) return;
 		await this.rest();
 		this.#closed = true;
+		await this.kit.memory.close();
 		this.hub.close();
 	}
 	kick() {

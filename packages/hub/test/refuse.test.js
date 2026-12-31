@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { center, everything, folder, GOAL, HEAD, LEAF, refused } from './kit.js';
+import { after, center, everything, folder, GOAL, HEAD, LEAF, refused } from './kit.js';
 
 /** 常用的几种起点。 */
 const doing = (c) => { c.hub.myWork('A'); c.hub.claim('A'); return c; }, stuck = (c) => { doing(c).hub.block('A', 1, '缺接口'); return c; };
@@ -153,7 +153,7 @@ test('补充任务的轮次按目标记，一次补几条只算一轮；依赖�
 });
 
 test('发布以后又添了依赖没做完的情形：领取时再看一次依赖，不会领到还不能做的', (t) => {
-	const file = join(folder(t), 'hub.db'), { hub } = center({ file, leaves: [LEAF('T1'), LEAF('T2')] }); t.after(() => hub.close()); hub.myWork('A'); assert.equal(hub.issue(2).status, 'open');
+	const file = join(folder(t), 'hub.db'), { hub } = center({ file, leaves: [LEAF('T1'), LEAF('T2')] }); after(t, () => hub.close()); hub.myWork('A'); assert.equal(hub.issue(2).status, 'open');
 	const db = new DatabaseSync(file); db.exec("update wbs set deps='[\"T1\"]' where id='T2'"); db.close();
 	assert.deepEqual(hub.claim('A'), [1]); hub.submit('A', 1, { mode: 'code', head: HEAD, note: '好了' }); hub.dispatch('Q'); hub.verdict('Q', 1, { head: HEAD, pass: true, agreed: 0 }); hub.merged(1, HEAD);
 	assert.deepEqual(hub.claim('A'), [2]);

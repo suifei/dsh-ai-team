@@ -24,5 +24,5 @@ test('入口引用到的每个文件都在打包清单里，用到的别名都�
 		}
 	};
 	walk(join(ROOT, 'index.js')); assert.deepEqual([...new Set(missing)], []); assert.ok(seen.size > 60, `只走到 ${seen.size} 个文件`);
-	for (const library of ['core', 'git', 'hub', 'intent']) assert.ok([...seen].some((file) => name(file).startsWith(`packages/${library}/lib/`)), `没有走到 ${library}`);
+	for (const library of ['core', 'git', 'hub', 'intent', 'memory']) assert.ok([...seen].some((file) => name(file).startsWith(`packages/${library}/lib/`)), `没有走到 ${library}`);
 });

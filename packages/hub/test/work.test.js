@@ -80,6 +80,10 @@ test('每次尝试记一条，要求改过以后重新数；一个模型做成�
 	const { epoch } = hub.issue(4), id = hub.propose('改', [GOAL]); hub.confirm(id); hub.pause({ confirm: id }); hub.resume({ changes: [{ issue: 4, action: 'rewrite', note: '变了', set: { title: '新的' } }] }); assert.equal(hub.issue(4).epoch, epoch + 1); assert.match(refused(() => hub.submit('A', 4, { mode: 'code', head: HEAD, note: '好了', epoch })), /^The requirements have been rewritten/); assert.deepEqual([hub.issue(4).status, hub.issue(4).owner, hub.issue(4).title], ['claimed', 'A', '新的'], '正在做的人接着做，照新的要求');
 });
 
+test('文字里夹着 \\0 的（命令的原始输出里会有），存进去再读出来，后半截不会丢', () => {
+	const { hub } = center(); hub.myWork('A'); hub.say(1, 'agent', '前半截\0后半截', 'A'); hub.chat.hear('前\0后'); assert.equal(hub.talk(1).at(-1).body, '前半截␀后半截'); assert.equal(hub.list('chat')[0].text, '前␀后');
+});
+
 test('会话：一开始就登记，断在半路看得出来；谁在忙、最近一次、总共用了多少；问模型的选择题只记用量', () => {
 	const { hub } = center(), { runs } = hub; hub.myWork('A'); hub.claim('A'); const one = runs.start({ role: 'agent', member: 'A', kind: 'code', issue: 1, model: 'm1' }); runs.ref(one, 's1'); assert.equal(runs.busy, 1); assert.deepEqual(runs.latest().map((row) => ({ ...row })), [{ member: 'A', ref: 's1', running: 1 }]);
 	runs.end(one, { outcome: 'done', steps: 3, input: 100, output: 20, cached: 60, ms: 5, text: ' 做完了 ' }); const two = runs.start({ role: 'pmo', member: 'PMO', kind: 'talk' }); runs.choice({ member: 'PMO', model: 'm1', input: 30, output: 5, outcome: 'done', text: '选了甲' }); assert.deepEqual(runs.all().map((row) => [row.id, row.kind, row.outcome, row.text]), [[2, 'talk', 'running', null], [1, 'code', 'done', '做完了']]); assert.deepEqual(runs.all(two).map((row) => row.id), [1], '自己这一次不算');

@@ -93,7 +93,9 @@ test('数得对的细节：重试、预计会失败、只差一个字的写法',
 	]) assert.equal(count(text), want, why);
 });
 
+/** 自己用掉了多少 CPU 时间，毫秒。不看钟：机器忙的时候，钟走得再久也不是它慢。 */
+const spent = (work) => { const from = process.cpuUsage(); work(); const { user, system } = process.cpuUsage(from); return (user + system) / 1000; };
 test('输出再长、再怪也不会卡住', () => {
 	const big = { 空行: '\n'.repeat(400_000), 空格加换行: ' \n'.repeat(200_000), 一行很长: 'a - '.repeat(200_000), 压缩过的代码: 'function(1,2,3,4)-x.dll ('.repeat(40_000), 很多短行: '    at run (a.js:1:2)\nnot a summary: 12 tests, but close\n'.repeat(12_000), 很多结果: 'ok 1 - a\n'.repeat(80_000), 只有数字: '  12\n'.repeat(120_000), 半截汇总: '1 test, '.repeat(60).concat('\n').repeat(1500), 冒号: '  a: 1\n'.repeat(90_000), 括号: '[a] [b] ('.repeat(50).concat('\n').repeat(2000) };
-	for (const [name, text] of Object.entries(big)) { const from = performance.now(); parseTests(text); const ms = performance.now() - from; assert.ok(ms < 1500, `${name}：${Math.round(ms)} 毫秒`); }
+	for (const [name, text] of Object.entries(big)) { const ms = spent(() => parseTests(text)); assert.ok(ms < 1500, `${name}：${Math.round(ms)} 毫秒`); }
 });

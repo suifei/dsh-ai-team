@@ -16,7 +16,8 @@
   "imports": {
     "#intent": "./deps/intent.js",
     "#git": "./deps/git.js",
-    "#hub": "./deps/hub.js"
+    "#hub": "./deps/hub.js",
+    "#memory": "./deps/memory.js"
   },
   "exports": {
     ".": {
@@ -38,7 +39,7 @@
     "examples/**/*.js"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
     "yaml": "~2.9.1"

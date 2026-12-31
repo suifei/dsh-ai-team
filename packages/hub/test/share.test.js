@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { Hub, Refused } from '../index.js';
-import { center, elsewhere, everything, folder, LEAF, opened, refused } from './kit.js';
+import { after, center, elsewhere, everything, folder, LEAF, opened, refused } from './kit.js';
 
 test('八个程序抢 120 条任务，没有一条被领两次', async (t) => {
-	const file = join(folder(t), 'hub.db'), { hub } = center({ file, now: Date.now, quota: 40, leaves: Array.from({ length: 120 }, (_, k) => LEAF(`L${k}`)) }); t.after(() => hub.close()); const names = Array.from({ length: 8 }, (_, k) => `A${k}`);
+	const file = join(folder(t), 'hub.db'), { hub } = center({ file, now: Date.now, quota: 40, leaves: Array.from({ length: 120 }, (_, k) => LEAF(`L${k}`)) }); after(t, () => hub.close()); const names = Array.from({ length: 8 }, (_, k) => `A${k}`);
 	const got = await Promise.all(names.map((name) => elsewhere(`const hub = new Hub(args[0], { quota: 40 }), got = []; hub.myWork(args[1]); await new Promise((next) => setTimeout(next, 200));
 		for (let k = 0; k < 60; k += 1) { got.push(...hub.claim(args[1], 1)); hub.myWork(args[1]); } hub.close(); console.log(JSON.stringify(got));`, [file, name])));
 	assert.deepEqual(got.map((row) => row.err), names.map(() => '')); const all = got.flatMap((row) => JSON.parse(row.out)); assert.equal(all.length, 120); assert.equal(new Set(all).size, 120); assert.equal(hub.count('issues', { status: 'claimed' }), 120); assert.ok(got.filter((row) => row.out.length > 5).length > 1, '真的是几个程序一起在领');
@@ -21,7 +21,7 @@ test('只许一个程序用：第二个进不来，说得出原因；关掉、�
 });
 
 test('别的程序写的，这边马上看得到；几件事放在一次里做，中途出错就全部退回，只通知一次', (t) => {
-	const file = join(folder(t), 'hub.db'); let told = 0; const { hub } = center({ file, now: Date.now, changed: () => { told += 1; } }); t.after(() => hub.close()); const other = opened(t, file); other.myWork('A'); assert.deepEqual(other.claim('A'), [1]); assert.equal(hub.issue(1).status, 'claimed');
+	const file = join(folder(t), 'hub.db'); let told = 0; const { hub } = center({ file, now: Date.now, changed: () => { told += 1; } }); after(t, () => hub.close()); const other = opened(t, file); other.myWork('A'); assert.deepEqual(other.claim('A'), [1]); assert.equal(hub.issue(1).status, 'claimed');
 	const before = everything(hub); told = 0; assert.match(refused(() => hub.tx(() => { hub.say(1, 'pmo', '先写一句'); hub.chat.hear('再说一句'); hub.confirm(99); })), /There is no proposal #99/); assert.equal(everything(hub), before); assert.equal(told, 0, '没做成的不通知');
 	assert.equal(hub.tx(() => { hub.say(1, 'pmo', '一'); hub.tx(() => hub.say(1, 'pmo', '二')); return '好'; }), '好'); assert.equal(told, 1); assert.deepEqual(other.talk(1).map((row) => row.body), ['一', '二']);
 });

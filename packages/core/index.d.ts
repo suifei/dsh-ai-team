@@ -164,6 +164,8 @@ export interface ProjectOptions {
 	 */
 	tell(text: string, about: About): void | Promise<void>;
 	library?: Library;
+	/** 把文字换成向量的服务，由你来实现，地址和钥匙都在你那里。给了它，共享记忆里意思相近、字面不同的也找得到；不给就只按字面找。用法见记忆库的说明。 */
+	vectors?: { model?: string; embed(texts: string[], options: { query: boolean; signal: AbortSignal }): Promise<ArrayLike<number>[]> };
 	/** 你自己的文件和目录：程序的代码、登录凭据。成员的工具碰到就会被拦下，核心自己的不用写。只防走错，不防绕过。 */
 	offLimits?: string[];
 	/** 返回 true 表示现在不要开新会话（比如内存紧张、宿主正在更新）。正在做的照常做完。恢复时调一次 look。 */

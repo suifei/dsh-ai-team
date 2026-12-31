@@ -88,7 +88,7 @@ const HERE = { ports: listening, pids: [process.pid, process.ppid].filter((pid) 
  */
 export function leaveAlone(root, dir, { offLimits = [], self = HERE } = {}) {
 	const top = real(root), loose = [top, ...[tmpdir(), '/tmp', '/var/tmp'].map(real)], places = [LIBRARY, ...offLimits].map(real).filter((at) => !within(at, top) && !within(top, at));       // 正在开发的就是它自己时，照项目里的规矩来
-	const check = (path) => { const at = real(resolve(dir, path)); return at.startsWith(`${top}/.ai-team/hub.db`) ? DATA : places.some((place) => within(at, place)) ? OURS : undefined; };
+	const check = (path) => { const at = real(resolve(dir, path)); return [`${top}/.ai-team/hub.db`, `${top}/.ai-team/memory.db`].some((file) => at.startsWith(file)) ? DATA : places.some((place) => within(at, place)) ? OURS : undefined; };
 	return (_name, args) => {
 		const command = commandOf(args), path = args?.file_path ?? args?.path;
 		if (typeof command === 'string') {

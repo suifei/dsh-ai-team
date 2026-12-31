@@ -36,7 +36,8 @@ export class Store {
 	#statement(sql) { let row = this.#cache.get(sql); if (!row) this.#cache.set(sql, row = this.#db.prepare(sql)); return row; }
 	all(sql, ...args) { return this.#statement(sql).all(...args).map(unpack); }
 	one(sql, ...args) { return unpack(this.#statement(sql).get(...args)); }
-	run(sql, ...args) { return this.#statement(sql).run(...args); }
+	/** 文字里的 \0 换成看得见的记号：Node 22 读出来的时候，会从那里断掉。 */
+	run(sql, ...args) { return this.#statement(sql).run(...args.map((one) => typeof one === 'string' ? one.replaceAll('\0', '␀') : one)); }
 	count(sql, ...args) { return this.#statement(sql).get(...args).n; }
 
 	/** 要么全有，要么全无。里面还可以再套，最外面那层做完才算数，也只通知一次。 */

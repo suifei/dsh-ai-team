@@ -347,9 +347,9 @@ export class Hub {
 	}
 	/** 这个模型行不行：最近 20 条已有结果的任务里，它独立做成的比例。样本不到 3 条不下结论，返回 null。 */
 	ability(model) {
-		const rows = this.#store.all(`select i.id, max(a.verdict='solved' and a.model=?1) won from attempts a join issues i on i.id=a.issue
-			where a.issue in (select issue from attempts where model=?1) and (i.status in ('closed','blocked','in_review','merging')) and i.kind='code'
-			group by i.id order by i.id desc limit 20`, model);
+		const rows = this.#store.all(`select i.id, max(a.verdict='solved' and a.model=?) won from attempts a join issues i on i.id=a.issue
+			where a.issue in (select issue from attempts where model=?) and (i.status in ('closed','blocked','in_review','merging')) and i.kind='code'
+			group by i.id order by i.id desc limit 20`, model, model);
 		return rows.length < 3 ? null : rows.filter((row) => row.won).length / rows.length;
 	}
 
