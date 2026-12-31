@@ -1,39 +1,12 @@
-/** 本地 git。全部由程序执行，模型不写 git 命令。提交用用户自己的身份，不写入 Agent 标识。 */
-import { execFile } from 'node:child_process';
+/** 本地仓库。全部由程序执行，模型不写 git 命令。提交用用户自己的身份，不写入 Agent 标识。 */
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { basename, dirname, join, resolve, sep } from 'node:path';
+import { git, list, out, PATIENCE, split } from './git.js';
 import { msg } from './messages.js';
-import { cleanEnv, serial } from './proc.js';
-
-// quotepath 关掉，中文文件名才不会被转义；自动提交不弹签名密码框，也不触发用户的提交钩子。
-const BASE = ['-c', 'core.quotepath=false', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0'];
-
-/** 索引锁被占着时最多等多久。人类的编辑器、终端也在用同一个仓库，占一下就放。 */
-const PATIENCE = 10_000;
-
-/** 看状态时不顺手刷新索引（GIT_OPTIONAL_LOCKS=0），否则会占住锁，和正在进行的合并、和人类自己的 git 互相顶掉。 */
-function run(cwd, args, { input, env: more }) {
-	return new Promise((resolve) => {
-		const env = cleanEnv({ GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', ...more });
-		const child = execFile('git', [...BASE, ...args], { cwd, env, maxBuffer: 256 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : -1) : 0, stdout, stderr: stderr || (error?.message ?? '') }));
-		if (input !== undefined) { child.stdin.on('error', () => {}); child.stdin.end(input); }
-	});
-}
-export async function git(cwd, args, { ok = true, patience = PATIENCE, ...more } = {}) {
-	for (const end = Date.now() + patience; ;) {
-		const row = await run(cwd, args, more);
-		if (row.code !== 0 && /index\.lock': File exists/.test(row.stderr) && Date.now() < end) { await sleep(100); continue; }            // 没拿到锁就什么都没做，重来是安全的
-		if (ok && row.code !== 0) throw new Error(`git ${args.join(' ')}: ${row.stderr.trim()}`);
-		return row;
-	}
-}
-export const out = async (cwd, ...args) => (await git(cwd, args)).stdout.trim();
-const split = (text) => text.split('\0').filter(Boolean);
-const list = async (cwd, ...args) => split((await git(cwd, args)).stdout);
+import { serial } from './proc.js';
 
 /** 启动检查：目录、git、仓库、提交、身份、主分支，缺哪样就给出哪样的原因。code 是原因的代号，what 是说给人类听的话。known：配置里写明的主分支。 */
 export async function inspect(root, known) {
@@ -91,7 +64,7 @@ const parents = (file) => { const dirs = []; for (let dir = dirname(file); dir !
 
 export class Repo {
 	#lock = serial();       // 建删 worktree、更新主分支会争用同一把 git 锁
-	patience = PATIENCE;
+	patience = PATIENCE;    // 和人类共用的锁，最多等多久
 
 	constructor(root, main) {
 		this.root = root;
@@ -105,13 +78,24 @@ export class Repo {
 	head(ref = this.main) { return out(this.root, 'rev-parse', '--verify', `${ref}^{commit}`); }
 	async contains(sha) { return (await git(this.root, ['merge-base', '--is-ancestor', sha, this.main], { ok: false })).code === 0; }
 
-	/** 上次异常退出留下的临时目录。 */
+	/** 上次异常退出留下的临时目录，和 git 替它们记的账。 */
 	async cleanup() {
 		await this.#lock(async () => {
-			rmSync(join(this.dir, 'tmp'), { recursive: true, force: true });
-			mkdirSync(join(this.dir, 'tmp'), { recursive: true });
-			await git(this.root, ['worktree', 'prune']);
+			const tmp = join(this.dir, 'tmp');
+			rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+			mkdirSync(tmp, { recursive: true });
+			await this.#forget(({ name, dir }) => dir ? dir.startsWith(join(realpathSync(this.dir), 'tmp') + sep) : /^(?:issue-\d+|r)\d*$/.test(name));
 		});
+	}
+
+	/** 让 git 忘掉自己建的某些工作目录。不用 git worktree prune：建到一半断电的它不清，人类放在移动硬盘上、暂时没接上的它反而会清掉。 */
+	async #forget(gone) {
+		const books = join(resolve(this.root, await out(this.root, 'rev-parse', '--git-common-dir')), 'worktrees');
+		for (const name of existsSync(books) ? readdirSync(books) : []) {
+			const at = join(books, name); let dir = null;                                      // 建到一半断电的，可能还没写下它是哪个目录
+			try { dir = dirname(resolve(at, readFileSync(join(at, 'gitdir'), 'utf8').trim())); } catch { /* 见上 */ }
+			if (gone({ name, dir })) rmSync(at, { recursive: true, force: true });
+		}
 	}
 
 	/** 开场消息放不下的文字存成文件，返回路径。每次会话都会重写，跟着 tmp 一起清掉。 */
@@ -120,30 +104,36 @@ export class Repo {
 	/** 在一个全新目录里做事，做完删掉。目录里只有 git 管理的文件。 */
 	async temp(ref, work) {
 		const dir = join(mkdtempSync(join(this.dir, 'tmp', 'w-')), 'r');
-		await this.#lock(() => git(this.root, ['worktree', 'add', '-q', '--detach', dir, ref]));
-		try { return await work(dir); }
-		finally { await this.#drop(dir); rmSync(join(dir, '..'), { recursive: true, force: true }); }
+		try { await this.#lock(() => git(this.root, ['worktree', 'add', '-q', '--detach', dir, ref])); return await work(dir); }
+		finally { await this.#lock(() => this.#drop(dir)); rmSync(join(dir, '..'), { recursive: true, force: true }); }
 	}
 
-	#drop(dir) {
-		return this.#lock(async () => {
-			await git(this.root, ['worktree', 'remove', '--force', dir], { ok: false });
-			await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-			await git(this.root, ['worktree', 'prune'], { ok: false });
-		});
+	async #drop(dir, before = async () => {}) {
+		const real = join(realpathSync(dirname(dir)), basename(dir));                      // git 记的是真实路径
+		await this.#forget((book) => book.dir === real);
+		await before();
+		await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
 
 	/** 每条任务一个目录、一个分支。换人接手沿用，包括没提交的改动。 */
 	async open(id) {
 		const dir = this.path(id), branch = `issue/${id}`;
-		if (existsSync(join(dir, '.git')) && (await git(dir, ['rev-parse', '--git-dir'], { ok: false })).code === 0) return dir;
+		if (await this.#sound(dir)) return dir;
 		await this.#lock(async () => {
-			await rm(dir, { recursive: true, force: true });
-			await git(this.root, ['worktree', 'prune']);
+			await this.#drop(dir);
 			const exists = (await git(this.root, ['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { ok: false })).code === 0;
 			await git(this.root, ['worktree', 'add', '-q', ...(exists ? [dir, branch] : ['-b', branch, dir, this.main])]);
 		});
 		return dir;
+	}
+
+	/** 目录建好了没有。建到一半断电的，文件不全，也还没有索引：接着用的话，没写出来的文件会被当成工程师删掉的。 */
+	async #sound(dir) {
+		const { code, stdout } = existsSync(join(dir, '.git')) ? await git(dir, ['rev-parse', '--git-dir'], { ok: false }) : { code: 1 }; if (code !== 0) return false;
+		const at = resolve(dir, stdout.trim()), index = join(at, 'index'), made = existsSync(index);
+		if (!made && existsSync(join(at, 'locked'))) return false;                          // git 建的时候锁着，文件和索引都写完了才解开
+		if (!made || (await git(dir, ['ls-files', '-u'], { ok: false })).code !== 0) { rmSync(index, { force: true }); await git(dir, ['reset', '-q']); }      // 索引断电时写坏了：照上一次提交重建，文件不动
+		return true;
 	}
 
 	async commit(dir, message) {
@@ -251,20 +241,17 @@ export class Repo {
 		return Promise.all(files.map(async (file) => { const { code, stdout } = await git(this.root, ['show', `${this.main}:${file}`], { ok: false }); return { file, text: code === 0 ? stdout : null }; }));
 	}
 
-	/** 关闭任务：先删 worktree 再删分支。终止的任务保留分支，内容还找得回来。 */
+	/** 关闭任务，收拾干净。终止的任务保留分支，内容还找得回来。目录最后删：它还在，就知道上次没收拾完，会再来一遍。 */
 	async close(id, { keepBranch = false } = {}) {
 		const dir = this.path(id);
-		if (existsSync(dir)) {
-			if (keepBranch) await this.commit(dir, `issue ${id}: task cancelled, save work in progress`).catch(() => {});
-			await this.#drop(dir);
-		}
-		if (keepBranch) return;
-		await this.#lock(async () => {
+		if (keepBranch && await this.#sound(dir)) await this.commit(dir, `issue ${id}: task cancelled, save work in progress`);
+		await this.#lock(() => this.#drop(dir, async () => {
+			if (keepBranch) return;
 			await git(this.root, ['branch', '-q', '-D', `issue/${id}`], { ok: false });
 			for (const ref of (await out(this.root, 'for-each-ref', '--format=%(refname)', `refs/ai-team/issue-${id}/`)).split('\n').filter(Boolean)) {
 				await git(this.root, ['update-ref', '-d', ref], { ok: false });
 			}
-		});
+		}));
 	}
 
 	// ---------------------------------------------------------------- 人类的主目录
@@ -287,7 +274,7 @@ export class Repo {
 	advance(from, to) {
 		return this.#lock(async () => {
 			const shown = await this.#here() ? await this.#shown() ?? from : null;
-			const { code, stderr } = await git(this.root, ['update-ref', '--stdin'], { ok: false, input: `${shown ? `update ${SHOWN} ${shown}\n` : ''}update refs/heads/${this.main} ${to} ${from}\n` });
+			const { code, stderr } = await git(this.root, ['update-ref', '--stdin'], { ok: false, patience: this.patience, input: `${shown ? `update ${SHOWN} ${shown}\n` : ''}update refs/heads/${this.main} ${to} ${from}\n` });
 			if (code !== 0 && await this.head() === from) throw new Error(`Could not update ${this.main}: ${stderr.trim()}`);
 			return code === 0;
 		});

@@ -5,8 +5,11 @@ import { inScope } from '../lib/repo.js';
 import { approve, BASE, coder, COMMANDS, git, leaf, project, put } from './kit.js';
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-/** 把仓库的一个动作放慢，让两处同时去看的机会一定出现。 */
-const slow = (target, name, ms) => { const run = target[name].bind(target); target[name] = async (...args) => { await wait(ms); return run(...args); }; };
+/** 仓库的一个动作，凑齐 n 处才一起放行，保证两处真的同时在看。一直凑不齐也会放行，count 里看得出来。 */
+function together(target, name, n, count, when) {
+	const run = target[name].bind(target); let open; const all = new Promise((resolve) => { open = resolve; });
+	target[name] = async (...args) => { if (when(...args)) { count[name] = (count[name] ?? 0) + 1; if (count[name] >= n) open(); await Promise.race([all, wait(8_000)]); } return run(...args); };
+}
 const commit = (root, files, text = '人类提交') => { put(root, files); git(root, 'add', '-A'); git(root, 'commit', '-qm', text); };
 
 test('试跑命令的时候 PMO 又换了一套：旧的结果不作数，新的自己再试；同一时间只试一次', async (t) => {
@@ -17,16 +20,24 @@ test('试跑命令的时候 PMO 又换了一套：旧的结果不作数，新的
 	assert.equal((await p.engine.verifyCommands()).ok, true); assert.equal(p.hub.get('commands_ok'), true);
 });
 
-test('主分支上出现人类自己的提交：几处同时看到，只记一次；正在做的人只被告知一次', async (t) => {
-	const heard = [];
-	const p = await project({ files: { ...BASE, 'AGENTS.md': '缩进用两个空格\n' }, config: { poll_seconds: 0.02 }, leaves: [leaf('a', { 'src/a.mjs': 'export {};\n' })], agent: async (s) => {
-		for (const name of ['log', 'rules']) slow(p.engine.repo, name, 60);
-		commit(p.root, { 'AGENTS.md': '缩进用制表符\n' }); await wait(700);
-		s.step(); await s.call('main_log'); heard.push(...s.notes); await coder(() => p.hub)(s);
-	} });
-	t.after(p.close); await p.until(() => p.st('a') === 'closed' && p.engine.idle);
+test('主分支上出现人类自己的提交：轮询和合并同时看到，只记一次；正在做的人只被告知一次', async (t) => {
+	const heard = [], count = {}, main = (s) => s.issue === p.id('a');
+	const p = await project({ files: { ...BASE, 'AGENTS.md': '缩进用两个空格\n' }, config: { poll_seconds: 0.05 }, agents: ['A', 'B'], leaves: [leaf('a', { 'src/a.mjs': 'export {};\n' }), leaf('b', { 'src/b.mjs': 'export {};\n' })], autostart: false,
+		agent: async (s) => {
+			if (!main(s)) { await p.until(() => p.st('a') === 'closed'); await wait(200); for (let n = 0; n < 2; n += 1) { s.step(); await s.call('main_log'); } heard.push(...s.notes); }
+			await coder(() => p.hub)(s);
+		}, qa: async (s) => { if (main(s)) commit(p.root, { 'AGENTS.md': '缩进用制表符\n' }); await approve(s); } });
+	together(p.engine.repo, 'log', 2, count, (from) => from); together(p.engine.repo, 'rules', 2, count, (_names, range) => range.length === 2 && count.log >= 2);      // 只算“从上次看到的地方起”的那种；先凑齐前一样，不然两处各等各的
+	t.after(p.close); p.engine.start(); await p.until(() => p.st('a') === 'closed' && p.st('b') === 'closed' && p.engine.idle);
+	assert.ok(count.log >= 2 && count.rules >= 2, `没有凑到一起：${JSON.stringify(count)}`);
 	assert.equal(p.logs.filter((row) => row.ev === 'core.main.outside').length, 1);
 	assert.equal(heard.join('\n').split('缩进用制表符').length - 1, 1, heard.join('\n'));
+});
+
+test('git 卡住的时候，看主分支不会一次一次叠上去；通了以后接着看', async (t) => {
+	const p = await project({ autostart: false, config: { poll_seconds: 0.02 }, leaves: [] }), { repo } = p.engine, head = repo.head.bind(repo); let calls = 0, open; const stuck = new Promise((resolve) => { open = resolve; });
+	repo.head = async (...args) => { calls += 1; await stuck; return head(...args); }; t.after(p.close); p.engine.start(); await wait(400); assert.equal(calls, 1);
+	open(); await p.until(() => calls > 4);
 });
 
 test('写答复写到一半，任务取消或者改写了：这次会话马上放下，不算出错；改写过的从头写', async (t) => {

@@ -1,0 +1,37 @@
+{
+  "name": "@suifei/human-intent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "人类随口说的一句话，选的是哪一项：先照二十种语言的词表认，认不得的交给你接的模型。只有一个函数，没有依赖",
+  "license": "MIT",
+  "author": "suifei",
+  "homepage": "https://github.com/suifei/dsh-ai-team/tree/main/packages/intent",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suifei/dsh-ai-team.git",
+    "directory": "packages/intent"
+  },
+  "sideEffects": false,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib/**/*.js",
+    "exam/**/*.js"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "exam": "node exam/run.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

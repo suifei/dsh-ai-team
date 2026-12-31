@@ -2,7 +2,7 @@
 import { msg } from './messages.js';
 import { sh } from './proc.js';
 import { clip, describe, firstOf, lostTests, summarize } from './score.js';
-import { nothing } from './words.js';
+import { nothing } from './questions.js';
 
 /** 没有这一步的，登记时写“none”“无”。 */
 const real = (command) => typeof command === 'string' && !nothing(command);

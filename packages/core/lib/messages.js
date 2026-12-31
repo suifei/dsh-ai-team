@@ -6,7 +6,7 @@
  *
  * 加一种语言：照着 en 再写一份，测试会检查有没有漏。
  */
-import { languageOf } from './words.js';
+import { languageOf } from './text.js';
 
 /** 英文里带数字的说法：1 file、2 files。 */
 export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

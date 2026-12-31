@@ -5,13 +5,14 @@
  * 宿主要给什么、能调什么，见 README.md 和 index.d.ts。
  */
 import { join } from 'node:path';
+import { decide as pick } from '#intent';
 import { chooseMain, loadConfig } from './config.js';
-import { branchQuestion, decide, HOLD, NO_BRANCH, QUESTIONS } from './decide.js';
+import { decide, HOLD } from './decide.js';
 import { Engine } from './engine.js';
 import { languageFor, msg, reasonOf, render } from './messages.js';
+import { CREATING, mainBranch } from './questions.js';
 import { initRepo, inspect, previewInit } from './repo.js';
 import { describe } from './score.js';
-import { choosing, creating } from './words.js';
 
 const NEEDS_REPO = new Set(['no_repo', 'no_commit']);
 /** 开工前说过、一直没人回应的话，隔了多久就不再当成新的要求。 */
@@ -29,6 +30,7 @@ export class Project {
 	#coming = [];                    // 人类刚说的、还在排队的话
 	#early = [];                     // 开工前说的、要等开工以后处理的话
 	#heard = [];                     // 开工前说过的每句话，新的在前。只用来看人类用哪种语言
+	#settled = new Set();            // 开工前说的、已经当成回答办完的话
 	#goal = null;
 	#awake = true;
 	#halted = false;
@@ -103,7 +105,7 @@ export class Project {
 		const talk = rows.filter((row) => {
 			if (row.setup) { asked = true; return false; }
 			if (row.who !== 'human') { asked = false; return true; }
-			return !(asked && (creating(row.text) || choosing(row.text, [main])));
+			return !(asked && (this.#settled.has(row.text) || pick(row.text, CREATING).pick === 'create' || pick(row.text, mainBranch([main])).pick === main));
 		});
 		// 开工前重启过，内存里的话会丢：最后几句还没人回应的补回来。宿主已经直接送来的不算，免得说两遍
 		const waiting = talk.slice(talk.findLastIndex((row) => row.who !== 'human') + 1).filter((row) => !own(row) && this.#host.now() - row.at < RECENT);
@@ -139,22 +141,22 @@ export class Project {
 	sendNow(id) { return this.#next(() => this.#engine?.sendNow(id) ?? false); }
 	/** 撤回还没轮到的一句。 */
 	withdraw(id) { return this.#next(() => this.#engine?.hub.withdraw(id) ?? false); }
-	/** 回答程序的问题，词表没认出来的，问一次模型。没有成员能问、没答上来，都是 null：照没认出来办。 */
-	async #ask(question, text) {
+	/** 人类怎么回答程序的问题。词表认不得的问一次模型；不能问、没答上来，都是 null，照没认出来办。 */
+	async #ask(name, question, text) {
 		const { session, roster, root, held, log } = this.#host;
-		return held?.() ? null : (await decide({ session, roster, cwd: root, log, signal: AbortSignal.timeout(HOLD) }, text, question)).pick;
+		return (await decide({ session: held?.() ? undefined : session, roster, cwd: root, log, signal: AbortSignal.timeout(HOLD) }, text, { [name]: question }))[name].pick;
 	}
 	async #branch(text) {
-		const names = (await inspect(this.#host.root)).branches ?? [], pick = choosing(text, names) ?? await this.#ask(branchQuestion(names), text);
-		return pick === NO_BRANCH ? null : pick;
+		const names = (await inspect(this.#host.root)).branches ?? [], one = await this.#ask('main', mainBranch(names), text);
+		return names.includes(one) ? one : null;
 	}
 	/** 还没开工时，先看这句话是不是在回答程序的问题。不是的先记下，开工后交给 PMO。 */
 	async #settle(row) {
 		const { root } = this.#host, before = this.#asked;
 		this.#heard.unshift(row.text);
 		const main = before === 'no_main' ? await this.#branch(row.text) : null;
-		if (main) { chooseMain(root, main); this.#asked = null; this.#answer(msg('main_is', { name: main, file: join(root, '.ai-team', 'config.yaml') })); }
-		else if (NEEDS_REPO.has(before) && (creating(row.text) || await this.#ask(QUESTIONS.repository, row.text) === 'create')) { await initRepo(root); this.#asked = null; }
+		if (main) { this.#settled.add(row.text); chooseMain(root, main); this.#asked = null; this.#answer(msg('main_is', { name: main, file: join(root, '.ai-team', 'config.yaml') })); }
+		else if (NEEDS_REPO.has(before) && await this.#ask('creating', CREATING, row.text) === 'create') { this.#settled.add(row.text); await initRepo(root); this.#asked = null; }
 		else this.#early.push(row);
 		await this.#open();
 		if (!this.#engine && before && this.#asked === before) this.#answer(msg('noted', { next: msg(NEEDS_REPO.has(before) ? 'next_create' : before === 'no_main' ? 'next_main' : 'next_fix') }));

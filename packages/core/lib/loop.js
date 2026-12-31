@@ -10,7 +10,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { choice, params, text } from './args.js';
 import { count, msg, Problem, render } from './messages.js';
 import { agentBrief, attemptsOf, HANDOFF, replyBrief } from './prompts.js';
-import { out } from './repo.js';
+import { out } from './git.js';
 import { clip, compare, describe, firstOf, lostTests } from './score.js';
 
 /** 技能和 MCP 的资料，三个角色都能读。MCP 的工具不给：有没有副作用认不出来，会话又没有人在旁边批准。 */

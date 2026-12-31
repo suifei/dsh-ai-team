@@ -85,13 +85,13 @@ test('认不出主分支：问人类，怎么回答都认得；写进设置，�
 });
 
 test('开工前的问答，词表没认出来的问一次模型：建不建仓库、哪个是主分支；没答上来、没有成员、宿主不让开会话，都照没认出来办，话留给 PMO', { timeout: 60_000 }, async (t) => {
-	const { home } = folder(t), book = { 芝麻开门: 'create', 木头人: 'no', 月亮真圆: 'other', 有年头的那条: 'trunk', 新的那条: 'none of these' }, decide = async ({ content }) => book[content] ?? '说不好', asked = (d) => (d.trace.choices ?? []).map((row) => row.content);
+	const { home } = folder(t), book = { 芝麻开门: 'create', 木头人: 'no', 月亮真圆: 'other', 有年头的那条: 'trunk', 新的那条: 'none of these' }, decide = async ({ message }) => book[message] ?? '说不好', asked = (d) => (d.trace.choices ?? []).map((row) => row.message);
 	const make = async (name, more = {}, branches = []) => { const root = join(home, name); mkdirSync(root); put(root, BASE); if (branches.length > 0) { git(root, 'init', '-q', '-b', branches[0]); git(root, 'add', '-A'); git(root, 'commit', '-qm', '起点'); for (const branch of branches.slice(1)) git(root, 'branch', branch); } const d = desk(t, { root, home, decide, ...more }); await d.project.open(); return d; };
 	const d = await make('a'); for (const text of ['木头人', '月亮真圆', '不好说']) { assert.equal(await d.project.say(text), 'setup'); assert.equal(d.project.ready, false, text); assert.match(d.said.at(-1).text, /^已记下[\s\S]*创建仓库/); }
 	await d.project.say('芝麻开门'); assert.equal(d.project.ready, true); assert.deepEqual(asked(d), ['木头人', '月亮真圆', '不好说', '芝麻开门']); assert.match(git(join(home, 'a'), 'log', '--format=%s'), /Initial commit/); await d.answered(); assert.deepEqual(d.chat(), ['chat 1, human: 木头人', 'chat 2, human: 月亮真圆', 'chat 3, human: 不好说'], '回答程序的那句不交给 PMO');
 	const plain = await make('b'); await plain.project.say('好'); assert.equal(plain.project.ready, true); assert.deepEqual(asked(plain), [], '词表认得的不问');
 	const m = await make('c', {}, ['trunk', 'develop']); assert.match(m.said[0].text, /trunk[\s\S]*develop|develop[\s\S]*trunk/); await m.project.say('新的那条'); assert.equal(m.project.ready, false); await m.project.say('有年头的那条'); assert.equal(m.project.ready, true); assert.match(readFileSync(join(home, 'c', '.ai-team', 'config.yaml'), 'utf8'), /main: trunk/);
-	const [row] = m.trace.choices; assert.deepEqual(Object.keys(row.options), ['develop', 'trunk', 'none of these']); assert.match(row.question, /main branch/);
+	const [row] = m.trace.choices; assert.deepEqual(Object.keys(row.criteria), ['develop', 'trunk', 'none of these']); assert.match(row.instructions, /main branch/);
 	for (const [name, more, n] of [['d', { roster: () => ({ pmo: null, agents: [], qas: [] }) }, 0], ['e', { held: () => true }, 0], ['f', { decide: async () => { throw new Down('503'); } }, 1]]) { const off = await make(name, more); await off.project.say('芝麻开门'); assert.equal(off.project.ready, false, name); assert.equal(asked(off).length, n, name); assert.match(off.said.at(-1).text, /^已记下/); }
 });
 

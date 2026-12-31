@@ -7,7 +7,7 @@ import { LIBRARY, READ_TOOLS } from './loop.js';
 import { msg, Problem } from './messages.js';
 import { SHELL } from './proc.js';
 import { boardText, pmoBrief, qaBrief, resultOf } from './prompts.js';
-import { out } from './repo.js';
+import { out } from './git.js';
 import { clip, describe, firstOf, short } from './score.js';
 
 /** 验收命令怎么跑。PMO 和 QA 都能写，工程师改不了，写错了任务就卡住，所以写之前要知道。 */

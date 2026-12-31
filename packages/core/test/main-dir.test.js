@@ -1,7 +1,8 @@
 /** 人类的主目录：合进主分支的内容要更新过来，人类自己的改动一个字都不能丢。git 被别的程序占着、中途断电，之后都要接着做完。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, openSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE, git, leaf, project, put, read, repo } from './kit.js';
 import { Repo } from '../lib/repo.js';
@@ -62,9 +63,10 @@ test('只改了文件名的大小写：分不清大小写的磁盘上也不会�
 	assert.equal(read(root, 'foo.txt'), '一样\n'); assert.deepEqual(status(root), []);
 });
 
-test('主分支没有被别人动过，却更新不了：说出原因，不能当成“别人动过”一直悄悄重来', async () => {
+test('主分支没有被别人动过，却更新不了：说出原因，不能当成“别人动过”一直悄悄重来', async (t) => {
 	const root = repo(), tree = new Repo(root, 'main'), from = await tree.head(), to = await tree.temp(from, async (dir) => { put(dir, { 'a.txt': '新\n' }); return tree.commit(dir, '改动'); });
-	writeFileSync(join(root, '.git/refs/heads/main.lock'), ''); await assert.rejects(tree.advance(from, to), /main\.lock/); unlinkSync(join(root, '.git/refs/heads/main.lock'));
+	const lock = join(root, '.git/refs/heads/main.lock'), holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: [openSync(lock, 'w'), 'ignore', 'ignore'] }); t.after(() => holder.kill()); tree.patience = 300;
+	await assert.rejects(tree.advance(from, to), /main\.lock/, '另一个进程正开着它'); unlinkSync(lock);
 	assert.equal(await tree.advance(from, to), true); assert.deepEqual(await tree.catchUp(), []); assert.equal(read(root, 'a.txt'), '新\n'); assert.equal(await tree.advance(from, to), false);
 });
 

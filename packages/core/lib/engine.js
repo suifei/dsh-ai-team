@@ -4,10 +4,11 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { decide as pick } from '#intent';
 import { params, refusal, take } from './args.js';
 import { Ci } from './ci.js';
 import { fileIn, loadConfig } from './config.js';
-import { decide, HOLD, QUESTIONS } from './decide.js';
+import { decide, HOLD } from './decide.js';
 import { leaveAlone, stay } from './guard.js';
 import { Hub, own, Refused } from './hub.js';
 import { solve } from './loop.js';
@@ -15,16 +16,19 @@ import { memoryTools } from './memory.js';
 import { msg, Problem, render } from './messages.js';
 import { Gate, limiter } from './proc.js';
 import { changesText, projectRulesText, rulesText, standingText, steerText, systemPrompt } from './prompts.js';
+import { agreement, APPROVAL, RESUMING, STOPPING, waiting } from './questions.js';
 import { inspect, Repo } from './repo.js';
 import { Team } from './team.js';
 import { consult, review } from './roles.js';
 import { clip, short } from './score.js';
-import { approval, resuming, stopping } from './words.js';
+import { tokens } from './text.js';
 
 /** 提案刚弹出来，几秒钟之内的一句“好”，多半是在回答上一句话，人类还没看到提案。 */
 const GLANCE = 3_000;
 /** 问一句话是什么意思，最多等这么久。HOLD 以后先交给 PMO，不让人类干等；答案晚到了，“停”和“继续”照样算数。 */
 const LATE = 120_000;
+/** 比这还长的话（按词数），不问模型是不是单单一句“停”或者“好”，直接给 PMO 读：里面一定还有别的内容。 */
+const SHORT = 40;
 const why = (error) => error?.what ?? error?.message ?? String(error);
 
 export class Engine {
@@ -94,7 +98,11 @@ export class Engine {
 		if (!this.#stopped) return;
 		this.#stopped = false;
 		const every = Math.min(this.config.poll_seconds * 1000, this.config.lease_minutes * 20_000);
-		const look = () => this.#seeMain().then(() => this.#watchRules()).then(() => this.#catchUp()).catch((error) => { if (!this.#stopped) this.#fail('main', error); });
+		let looking = false;                                                  // 上一次还没看完就不再看：git 卡住的时候，一次一次叠上去会越来越慢
+		const look = async () => {
+			if (looking) return; looking = true;
+			try { await this.#seeMain(); await this.#watchRules(); await this.#catchUp(); } catch (error) { if (!this.#stopped) this.#fail('main', error); } finally { looking = false; }
+		};
 		this.#timer = setInterval(() => { void look(); this.kick(); }, every);
 		this.#timer.unref?.();
 		void look();                                                          // 上次断电时主目录可能只更新了一半
@@ -386,22 +394,26 @@ export class Engine {
 	 * note 是宿主附带的说明，比如点了谁的名，只给 PMO 看，不参与判断。now 是不排队，马上送进正在跑的会话。
 	 */
 	say(text, files = [], note = '', { now = false, ref = null } = {}) {
-		const { hub } = this, pending = hub.pendingProposal(), answering = pending !== undefined && this.#answering(pending), stop = stopping(text), yes = approval(text), go = resuming(text), only = files.length === 0, ahead = hub.unheard().length;
+		const { hub } = this, pending = hub.pendingProposal(), answering = pending !== undefined && this.#answering(pending), only = files.length === 0, ahead = hub.unheard().length;
+		const stop = pick(text, STOPPING), go = pick(text, RESUMING), { id: named, yes, sure } = agreement(text), other = named !== null && named !== pending?.id;       // other：点名的是别的提案
 		const hear = (done, offer = null) => { const id = hub.hear([text, note].filter(Boolean).join('\n'), done ? 'done' : 'new', files, { now, offer, ref }); if (!done) this.#attend(); return id; };
-		if (stop && !(stop.wait && this.#idling())) { hear(stop.whole && only); this.halt(); return 'paused'; }
-		if (pending && yes?.whole && only && (yes.id ?? pending.id) === pending.id && (yes.sure || answering)) {
+		if (stop.pick === 'stop' && !(waiting(text) && this.#idling())) { hear(!stop.more && only); this.halt(); return 'paused'; }
+		if (pending && yes && only && !other && (sure || answering)) {
 			hub.tx(() => { hub.confirm(pending.id); hear(false, pending.id); });
-			if (hub.paused === 'human') { if (go) this.proceed(); else hub.reply(msg('still_halted')); }
+			if (hub.paused === 'human') { if (go.pick === 'resume') this.proceed(); else hub.reply(msg('still_halted')); }
 			return 'confirmed';
 		}
-		if (go && hub.paused === 'human') { hear(go.whole && only); this.proceed(); return 'resumed'; }
+		if (go.pick === 'resume' && hub.paused === 'human') { hear(!go.more && only); this.proceed(); return 'resumed'; }
 		const id = hear(false);
-		if (!stop && !yes?.whole && !go?.whole) this.#wonder({ id, text, at: this.now(), offer: answering && only ? pending.id : null });
+		if (stop.pick !== 'stop' && !yes && !(go.pick === 'resume' && !go.more)) this.#wonder({ id, text, at: this.now(), offer: answering && only && !other ? pending.id : null });
 		return ahead > 0 && !now ? 'queued' : 'heard';
 	}
-	/** 这句话有哪几种意思是程序当场就要办的：对着提案说的，可能是同意；停着的时候，可能是继续；有活在做，可能是叫停。 */
-	#senses({ offer }) { const { hub } = this; return [offer !== null && hub.pendingProposal()?.id === offer && 'proposal', hub.paused === 'human' ? 'resume' : hub.openGoals().length > 0 && 'stop'].filter(Boolean); }
-	#wonder(row) { if (this.#senses(row).length === 0) return; this.#unsure.push(row); this.#wake(HOLD); this.kick(); }
+	/** 这句话有哪几种意思是程序当场就要办的：对着提案说的，可能是同意；停着的时候，可能是继续；有活在做，可能是叫停。长的不问，直接给 PMO 读：里面一定还有别的内容。 */
+	#senses({ text, offer }) {
+		const { hub } = this;
+		return tokens(text).length > SHORT ? {} : { ...(offer !== null && hub.pendingProposal()?.id === offer ? { approval: APPROVAL } : {}), ...(hub.paused === 'human' ? { resuming: RESUMING } : hub.openGoals().length > 0 ? { stopping: STOPPING } : {}) };
+	}
+	#wonder(row) { if (Object.keys(this.#senses(row)).length === 0) return; this.#unsure.push(row); this.#wake(HOLD); this.kick(); }
 	/**
 	 * 问模型这句话是什么意思，是就照办，并告诉人类是怎么理解的。不管是不是，这句话都还要交给 PMO。
 	 * 一句一句地问：后一句是什么意思，要看前一句做了什么。问的时候人类又叫停、叫继续了，以后说的为准。
@@ -409,24 +421,24 @@ export class Engine {
 	 */
 	async #ponder(row, signal) {
 		const { hub } = this, { id, text, offer } = row, state = () => hub.one('select state from chat where id=?', id).state, live = () => ['new', 'taken'].includes(state());
-		const senses = live() ? this.#senses(row) : [], answers = await Promise.all(senses.map((sense) => this.#decide(QUESTIONS[sense], text, signal)));
+		const answers = await this.#decide(live() ? this.#senses(row) : {}, row, signal);
 		if (signal.aborted) return;
-		if (answers.some((one) => one.ended === 'down')) { this.#cool.set('decide', this.now() + HOLD); this.#wake(HOLD); return; }
+		if (Object.values(answers).some((one) => one.ended === 'down')) { this.#cool.set('decide', this.now() + HOLD); this.#wake(HOLD); return; }
 		this.#unsure.shift();
-		const picked = (sense) => answers[senses.indexOf(sense)]?.pick, took = (as, then = null) => msg('took_as', { text: short(text), as, then }), obey = live() && id > this.#obeyed;
-		if (picked('proposal')) this.#meant.set(id, picked('proposal'));
-		if (obey && picked('stop') === 'stop' && hub.paused !== 'human') this.halt(id, took('stop', msg('halted')));
-		if (obey && picked('resume') === 'resume' && hub.paused === 'human') this.proceed(id, took('resume', msg('resumed')));
-		if (picked('proposal') === 'accept' && hub.pendingProposal()?.id === offer && state() === 'new') {
+		const picked = (sense) => answers[sense]?.pick, took = (as, then = null) => msg('took_as', { text: short(text), as, then }), obey = live() && id > this.#obeyed;
+		if (picked('approval')) this.#meant.set(id, picked('approval'));
+		if (obey && picked('stopping') === 'stop' && hub.paused !== 'human') this.halt(id, took('stop', msg('halted')));
+		if (obey && picked('resuming') === 'resume' && hub.paused === 'human') this.proceed(id, took('resume', msg('resumed')));
+		if (picked('approval') === 'accept' && hub.pendingProposal()?.id === offer && state() === 'new') {
 			hub.tx(() => { hub.confirm(offer); hub.proceed(id, offer); });
 			hub.reply(took('accept', hub.paused === 'human' ? msg('still_halted') : null));
 		}
 	}
-	/** 问一道选择题，用量照记。 */
-	async #decide(question, content, signal) {
-		const result = await decide({ session: this.runSession, roster: this.roster, cwd: this.repo.root, log: this.log, signal: AbortSignal.any([signal, AbortSignal.timeout(LATE)]) }, content, question);
-		if (!this.#closed) this.hub.recordChoice(result);
-		return result;
+	/** 对着人类的一句话问几道选择题，用量照记。 */
+	async #decide(questions, { id, text }, signal) {
+		const answers = await decide({ session: this.runSession, roster: this.roster, cwd: this.repo.root, log: this.log, about: id, signal: AbortSignal.any([signal, AbortSignal.timeout(LATE)]) }, text, questions);
+		if (!this.#closed) for (const [name, row] of Object.entries(answers)) if (row.asked) this.hub.recordChoice({ ...row, text: `chat ${id}, ${name}: ${row.pick ?? 'not known'}` });
+		return answers;
 	}
 	/** 排着队的一句，马上送进正在跑的那次会话。@returns {boolean} 已经轮到了、撤回了，就是 false */
 	sendNow(id) { const sent = this.hub.sendNow(id); if (sent) this.#attend(); return sent; }
@@ -459,10 +471,17 @@ export class Engine {
 		if (!pending) no('No proposal is waiting for an answer');
 		if (row?.who !== 'human') no(row ? `chat ${said} was not said by the human` : `There is no chat ${said}`);
 		if (row.at < pending.at) no(`The human said that before they saw proposal #${pending.id}`);
-		if (!approval(row.text) && !['accept', 'partly'].includes(this.#meant.get(said) ?? (await this.#decide(QUESTIONS.proposal, row.text, signal)).pick)) no(`chat ${said} does not contain a yes. Ask the human to reply “confirm” if they agree`);
+		if (!await this.#agreed(row, pending.id, signal)) no(`chat ${said} does not contain a yes. Ask the human to reply “confirm” if they agree`);
 		if (hub.pendingProposal()?.id !== pending.id) no(`Proposal #${pending.id} is no longer waiting for an answer`);
 		hub.tx(() => { hub.confirm(pending.id); hub.proceed(said, pending.id); });
 		return pending.id;
+	}
+	/** 这句话里有没有答应这份提案。先照词认，再问模型，多长都问；问不到模型，开头说了“好、行”就算。点名的是别的提案，不算。 */
+	async #agreed(row, id, signal) {
+		const said = agreement(row.text);
+		if (said.id !== null && said.id !== id) return false;
+		const meant = said.yes ? 'accept' : this.#meant.get(row.id) ?? (await this.#decide({ approval: APPROVAL }, row, signal)).approval.pick;
+		return meant === null ? said.leading : ['accept', 'partly'].includes(meant);
 	}
 	/** said：听了哪句话（chat 的编号）。界面上的按钮没有这句话，算在到现在为止的最后一句上。 */
 	halt(said = this.hub.last, tell = msg('halted')) { this.#obeyed = said; this.hub.pause({ byHuman: true }); this.hub.reply(tell); }

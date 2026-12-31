@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { approve, BASE, coder, leaf, project, put } from './kit.js';
-import { readMemory } from '../lib/memory.js';
+import { readMemory, sentences } from '../lib/memory.js';
 
 const GOAL = '交付时长工具。第一节 单位：支持 ms、s、m。第二节 错误信息：空串报“时长不能为空”。';
 
@@ -100,4 +100,8 @@ test('会话做到一半断电：记录还在，接着做的工程师开场就�
 	await p.reopen(); await p.until(() => p.notices('delivered').length === 1);
 	assert.match(before, /called check/); assert.match(before, /interrupted/);
 	assert.equal(p.hub.count("select count(*) n from runs where outcome='running'"), 0, '没有一直显示进行中的会话');
+});
+
+test('分句：句号后面没有空格的英文点号不断开，文件名、版本号才不会被切碎', () => {
+	assert.deepEqual(sentences('放在 src/date.mjs。版本 1.2.3；Use a.mjs. Then stop! 完'), ['放在 src/date.mjs', '版本 1.2.3', 'Use a.mjs', 'Then stop', '完']); assert.deepEqual(sentences('Done.'), ['Done']); assert.deepEqual(sentences(' 。\n'), []);
 });

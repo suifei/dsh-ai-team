@@ -13,6 +13,9 @@
     "directory": "packages/core"
   },
   "types": "./index.d.ts",
+  "imports": {
+    "#intent": "./lib/intent.js"
+  },
   "exports": {
     ".": {
       "types": "./index.d.ts",

@@ -2,17 +2,18 @@
  * 共享记忆。读：全队用同一个工具，目标、共识、任务、提案、对话、会话、仓库文档、技能、MCP，需要什么取什么。写：只有共识，改动由任务库把关。
  *
  * 每样东西是一“页”：编号、标题、一段一段的内容。按编号看是整页，按关键词找是逐段找，用的是同一份，所以找得到就一定打得开。
- * 编号写成英文（agreement 2），别的语言的叫法（共识 2）也认，见 words.js。
+ * 编号写成英文（agreement 2），别的语言的叫法（共识 2）也认，见 names.js。
  * 这里不另存内容：会话原文在宿主里，文档在主分支上，任务库只登记编号，要看时再去取。
  * 边界是这个项目：会话只认任务库登记过的。宿主自带的会话搜索会搜到人类的全部项目，不能交给成员。
  */
 import { join } from 'node:path';
+import { plain, tokens } from './text.js';
 import { choice, integer, list, params, text } from './args.js';
 import { CANCEL, KINDS, ruleOf } from './hub.js';
 import { count } from './messages.js';
+import { reference } from './names.js';
 import { agreedLine, authorText, boardRows, listing, PLAN, planOf, runLine, speaker, taskParts, when, whole } from './prompts.js';
 import { clip, firstOf, short, tidy } from './score.js';
-import { plain, reference, sentences, tokens } from './words.js';
 
 const ROOM = 30_000;                                                    // 一次给这么多字，更长的存成文件，写明路径
 const saved = (kit, id, text) => whole(kit.repo.save, `memory-${id.replace(/[^\p{L}\p{N}]+/gu, '-')}`, text, ROOM);
@@ -219,6 +220,8 @@ export async function readMemory(kit, { id, find } = {}, self = null) {
 const names = (rows) => firstOf(rows, 12, { show: (row) => `#${row.id} “${row.title}”` }).join(', ');
 
 // ---------------------------------------------------------------- 记共识之前：别处是不是已经写明了
+/** 分句。英文的句号后面要有空格才算，文件名、版本号里的不算。 */
+export const sentences = (text) => String(text).split(/[\n。；！？।]|[.;!?؟]+(?=\s|$)/).map((one) => one.trim()).filter(Boolean);
 /** 相邻两个词算一对。不用空格分词的文字，一个字算一个词。 */
 const pairsOf = (text) => { const parts = tokens(text); return new Set(parts.slice(1).map((part, at) => `${parts[at]} ${part}`)); };
 /** 较短的一段有多大比例出现在另一段里。 */

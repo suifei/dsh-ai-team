@@ -7,7 +7,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { languageFor, msg, Problem, render } from './messages.js';
 import { inScope } from './repo.js';
-import { reference } from './words.js';
+import { reference } from './names.js';
 
 /** 接口拒绝。调用方必须处理，不能忽略。 */
 export class Refused extends Error {}
@@ -119,7 +119,7 @@ export class Hub {
 		this.config = config;
 		this.now = now;
 		this.#db = new DatabaseSync(file, { timeout: 30_000 });
-		this.#db.exec('pragma journal_mode=wal; pragma synchronous=full;');
+		this.#db.exec('pragma journal_mode=wal; pragma synchronous=full; pragma fullfsync=1; pragma checkpoint_fullfsync=1;');      // 后两条只在 macOS 上起作用：那里普通的 fsync 只交到硬盘的缓存里，断电照样丢
 		this.#upgrade(file);
 		this.onChange = () => {};
 	}
@@ -589,7 +589,7 @@ export class Hub {
 			row.issue ?? null, row.issue ? this.issue(row.issue)?.epoch ?? 0 : 0, row.role, row.member, row.model ?? null, row.kind, this.now()).lastInsertRowid));
 	}
 	/** 问过的一道选择题：不算会话，只记用量。 */
-	recordChoice({ member, model, ended, text, ...row }) { if (member) this.tx(() => this.recordEnd(this.recordStart({ role: 'pmo', member, model, kind: 'decide' }), { ...row, text, outcome: ended })); }
+	recordChoice({ member, model, ended, text, ...row }) { this.tx(() => this.recordEnd(this.recordStart({ role: 'pmo', member, model, kind: 'decide' }), { ...row, text, outcome: ended })); }
 	/** 开过的会话，新的在前。except 是自己这一次。 */
 	runs(except = null) { return this.all("select * from runs where kind is not 'decide' and id is not ? order by id desc", except); }
 	/** 每个成员正在跑的会话和最近的一次，都是新的在前。宿主拿它显示谁在忙，点开看做了什么。 */

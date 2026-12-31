@@ -6,6 +6,7 @@
  *   AI_TEAM_URL=http://127.0.0.1:8000/v1 AI_TEAM_MODEL=模型名 node main.js <项目目录>
  *
  * 需要密钥时放在环境变量 AI_TEAM_KEY 里。各个角色用不同的模型，写在项目的 .ai-team/config.yaml 里。
+ * 问模型的地址和密钥只有宿主知道：核心拿不到，成员跑的命令也看不到。
  */
 import { existsSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
@@ -14,6 +15,7 @@ import { Project } from '../../index.js';
 import { createHost } from './session.js';
 
 const { AI_TEAM_URL: url, AI_TEAM_KEY: key, AI_TEAM_MODEL: model, AI_TEAM_LANGUAGE: language = Intl.DateTimeFormat().resolvedOptions().locale } = process.env, [root = '.'] = process.argv.slice(2);
+delete process.env.AI_TEAM_KEY;                                                                    // 成员跑的命令会继承环境变量
 if (!url || !model) { console.error('Set AI_TEAM_URL (up to /v1) and AI_TEAM_MODEL.'); process.exit(2); }
 
 const at = resolve(root), { session, library } = createHost({ url, key, dir: join(at, '.ai-team', 'sessions') }), member = (name) => ({ name, models: [{ model }] });

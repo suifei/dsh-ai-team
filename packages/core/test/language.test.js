@@ -9,7 +9,7 @@ const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 test('源码里除了词表和说给人类听的话，没有写死的中文；老任务库里原来存的那几个词除外', () => {
 	const root = join(import.meta.dirname, '..'), left = [];
 	for (const file of globSync('lib/*.js', { cwd: root })) {
-		if (/(messages|words|languages)\.js$/.test(file)) continue;
+		if (/(messages|names|questions)\.js$/.test(file)) continue;
 		const code = readFileSync(join(root, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (all) => all.replace(/[^\n]/g, '')).replace(/(^|\s)\/\/.*$/gm, '$1'), old = file.endsWith('hub.js') ? code.slice(code.indexOf('const STEPS'), code.indexOf('const JSON_COLUMNS')) : '';
 		for (const [at, line] of code.replace(old, () => old.replace(/[^\n]/g, '')).split('\n').entries()) if (HAN.test(line)) left.push(`${file}:${at + 1} ${line.trim().slice(0, 120)}`);
 	}

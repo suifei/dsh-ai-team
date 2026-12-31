@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Engine } from '../lib/engine.js';
 import { DEFAULTS } from '../lib/config.js';
+import { agreement } from '../lib/questions.js';
 
 // 在 git 钩子里跑测试时，这些变量会让下面的 git init 写到外层仓库上
 for (const name of Object.keys(process.env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|OBJECT_DIRECTORY)$/.test(name)) delete process.env[name];
@@ -43,11 +44,11 @@ export class Down extends Error {}
 
 /** 把脚本变成会话。window 是模型自己的上下文窗口，s.full() 是单次回复到了模型的上限。脚本拿到 s：s.call(工具, 参数)、s.put(文件)、s.read(文件)、s.issue、s.brief。用量按上下文长度估算。 */
 export function actor(scripts, trace = []) {
-	/** 选择题不算会话，另外记在 trace.choices 里。scripts.decide(题, spec) 返回选哪一项；没写的都选最后一项，也就是“都不是”。 */
+	/** 选择题不算会话，另外记在 trace.choices 里：{ question: 题目的名字, message: 人类的话, instructions, criteria, spec }。scripts.decide(这一条, spec) 返回选哪一项。没写的选最后一项，也就是“都不是”；对着提案说的话，开头说了“好、行”的，像真的模型那样，算答应了一部分。 */
 	const choose = async (spec) => {
-		(trace.choices ??= []).push({ ...spec.choice, spec });
-		const last = Object.keys(spec.choice.options).at(-1), cut = new Promise((resolve) => { spec.signal?.addEventListener('abort', () => resolve({ ended: 'aborted', text: '' }), { once: true }); });
-		const answer = async () => { try { return { ended: 'done', text: await scripts.decide?.(spec.choice, spec) ?? last, steps: 1, input: 300, output: 5 }; } catch (error) { if (error instanceof Down) return { ended: 'down', text: '', error: error.message }; throw error; } };
+		const [[question, about]] = Object.entries(spec.choice.questions), row = { question, message: spec.choice.state.message, ...about, spec }; (trace.choices ??= []).push(row);
+		const last = question === 'approval' && agreement(row.message).leading ? 'partly' : Object.keys(about.criteria).at(-1), cut = new Promise((resolve) => { spec.signal?.addEventListener('abort', () => resolve({ ended: 'aborted', text: '' }), { once: true }); });
+		const answer = async () => { try { return { ended: 'done', text: await scripts.decide?.(row, spec) ?? last, steps: 1, input: 300, output: 5 }; } catch (error) { if (error instanceof Down) return { ended: 'down', text: '', error: error.message }; throw error; } };
 		return spec.signal?.aborted ? { ended: 'aborted', text: '' } : Promise.race([answer(), cut]);
 	};
 	return async (spec) => {
