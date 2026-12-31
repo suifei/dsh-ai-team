@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { modelServer } from './server.js';
 
 export { modelServer };
@@ -59,11 +59,11 @@ export const CHECKS = [
 		const result = await open({ brief: `DIR=${dir}\nTOOL=${shell}`, baseTools: [shell, 'read', 'write'] }); assert.equal(result.ended, 'done', result.error); assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), '你好\n第二行\n'); assert.match(results(asked[2])[1], /你好[\s\S]*第二行/); assert.ok(results(asked[3])[2].includes(dir), `命令跑在别的目录：${results(asked[3])[2]}`);
 	} },
 	{ id: 'guard', name: '自带的工具每次都先问 guard：不许的不执行，理由告诉模型，会话接着走', play: (request, n) => n === 1 ? { calls: [using(request, 'write', { path: `${given(request, 'DIR')}/no.txt`, content: 'x' })] } : { text: 'end' }, check: async ({ open, asked, dir }) => {
-		const seen = [], result = await open({ brief: `DIR=${dir}`, baseTools: ['read', 'write'], guard: (name, args) => { seen.push([name, args.file_path ?? args.path]); return name === 'write' ? '这个文件不归你改' : undefined; } });
+		const seen = [], result = await open({ brief: `DIR=${dir}`, baseTools: ['read', 'write'], guard: (name, args) => { seen.push([name, resolve(args.file_path ?? args.path)]); return name === 'write' ? '这个文件不归你改' : undefined; } });
 		assert.equal(result.ended, 'done'); assert.deepEqual(seen, [['write', join(dir, 'no.txt')]]); assert.equal(existsSync(join(dir, 'no.txt')), false); assert.match(results(asked[1])[0], /这个文件不归你改/);
 	} },
-	{ id: 'strange', name: '模型乱来也接得住：没给过的工具不执行，参数不是正确的 JSON 不执行，都告诉它，会话接着走', play: (_, n) => [null, call('bash', { command: 'echo hi > strange.txt' }), call('note', '{"text": "half'), call('no_such_tool'), { text: 'end' }][n], check: async ({ open, asked, dir }) => {
-		let ran = 0; const result = await open({ baseTools: ['read'], tools: [note(() => { ran += 1; return 'x'; })] }); assert.equal(result.ended, 'done', result.error); assert.equal(result.text, 'end'); assert.equal(ran, 0); assert.equal(existsSync(join(dir, 'strange.txt')), false); assert.equal(asked.length, 4); assert.ok(results(asked[3]).every((text) => text.trim() !== ''), '每一次都要告诉模型出了什么错');
+	{ id: 'strange', name: '模型乱来也接得住：没给过的工具不执行，参数不是正确的 JSON 不执行，都告诉它，会话接着走', play: (request, n) => [null, call(given(request, 'TOOL'), { command: 'echo hi > strange.txt' }), call('note', '{"text": "half'), call('no_such_tool'), { text: 'end' }][n], check: async ({ open, asked, dir, shell }) => {
+		let ran = 0; const result = await open({ brief: `TOOL=${shell}`, baseTools: ['read'], tools: [note(() => { ran += 1; return 'x'; })] }); assert.equal(result.ended, 'done', result.error); assert.equal(result.text, 'end'); assert.equal(ran, 0); assert.equal(existsSync(join(dir, 'strange.txt')), false); assert.equal(asked.length, 4); assert.ok(results(asked[3]).every((text) => text.trim() !== ''), '每一次都要告诉模型出了什么错');
 	} },
 	{ id: 'final', name: '交付的工具说结束就结束：不再问模型，带回它给的结果', play: () => call('finish', { text: '做完了' }), check: async ({ open, asked }) => {
 		for (const [end, more] of [['done', {}], ['done', { calls: 2 }]]) { asked.length = 0; const result = await open({ tools: [finish(), note(() => 'x')], ...more }); assert.equal(result.ended, end); await sleep(300); assert.equal(asked.length, 1, '已经结束了，不该再问模型'); }
@@ -115,7 +115,7 @@ export function contract(test, make, { except = {} } = {}) {
 }
 /** 单独验一条。通过就正常返回，不通过就抛错。 */
 export async function verify({ id, play, check, models = [] }, make) {
-	const names = [`contract-${id}`, ...models.map((name) => `contract-${id}-${name}`)], server = await modelServer(Object.fromEntries(names.map((name) => [name, play]))), dir = realpathSync(mkdtempSync(join(tmpdir(), 'ai-team-contract-'))), shell = process.platform === 'win32' ? 'pwsh' : 'bash'; let host;
+	const names = [`contract-${id}`, ...models.map((name) => `contract-${id}-${name}`)], server = await modelServer(Object.fromEntries(names.map((name) => [name, play]))), dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'ai-team-contract-'))), shell = process.platform === 'win32' ? 'pwsh' : 'bash'; let host;
 	writeFileSync(join(dir, 'README.md'), 'contract\n');
 	try {
 		host = await make({ url: server.url, models: names });

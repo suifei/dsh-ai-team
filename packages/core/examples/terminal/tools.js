@@ -16,9 +16,11 @@ const fit = (text, most = 30_000) => text.length <= most ? text : `${text.slice(
 function stop(child) {
 	try { if (WINDOWS) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F']); else process.kill(-child.pid, 'SIGKILL'); } catch { /* 已经结束了 */ }
 }
+/** pwsh 自己只说成没成；是几，要问它一句，写在命令后面的下一行。 */
+const CODE = '\nif (!$?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }';
 function run(command, { cwd, seconds, signal }) {
 	return new Promise((done) => {
-		const child = WINDOWS ? spawn('pwsh', ['-NoProfile', '-Command', command], { cwd }) : spawn('bash', ['-c', command], { cwd, detached: true });
+		const child = WINDOWS ? spawn('pwsh', ['-NoProfile', '-Command', command + CODE], { cwd }) : spawn('bash', ['-c', command], { cwd, detached: true });
 		const quit = () => stop(child), chunks = [];
 		let late = false;
 		const timer = setTimeout(() => { late = true; quit(); }, seconds * 1000);
