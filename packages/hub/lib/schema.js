@@ -4,12 +4,12 @@
 const SCHEMA = `
 create table if not exists goals(id text primary key, text text not null, state text not null default 'open', extra integer not null default 0, at integer);
 create table if not exists wbs(id text primary key, goal text not null, title text not null, detail text not null, accept text not null, checks text not null,
-	kind text not null, deps text not null, prio integer not null, setup integer not null, scope text not null, state text not null default 'planned', seq integer not null, at integer);
+	kind text not null, deps text not null, prio integer not null, setup integer not null, scope text not null, state text not null default 'planned', seq integer not null, at integer, who text);
 create table if not exists issues(id integer primary key autoincrement, leaf text not null, title text not null, detail text not null, accept text not null, checks text not null,
 	kind text not null, scope text not null, status text not null default 'open', result text, owner text, lease integer, round integer not null default 0,
 	mode text, head text, reviewer text, review_at integer, fresh integer not null default 0, reopened integer not null default 0,
 	declared text not null default '[]', epoch integer not null default 0, tier integer not null default 0,
-	best text, best_score text, base_score text, created_at integer not null, updated_at integer not null, closed_at integer, agreed integer, unjudged integer not null default 0, written_at integer, merged text);
+	best text, best_score text, base_score text, created_at integer not null, updated_at integer not null, closed_at integer, agreed integer, unjudged integer not null default 0, written_at integer, merged text, who text);
 create index if not exists issues_status on issues(status);
 create table if not exists comments(id integer primary key, issue integer not null, step text, role text not null, member text, body text not null, say text, round integer not null, at integer not null);
 create index if not exists comments_issue on comments(issue);
@@ -31,6 +31,7 @@ create table if not exists kv(k text primary key, v text not null, at integer);`
  * 第 0 步之前的库没有编号，列也可能不全，先补齐。第 1 步：谁说的、共识的种类、暂停的原因，原来存的是中文，改成固定的代号；给次数限制计数的两列早就不用了，去掉；
  * 人类点了头、还没照着做的提案，原来单独记着，现在和别的话一起排队；目标、要求是什么时候写的，以前没有记，从提案、发布的时间和 PMO 改写时的留言推出来。
  * 第 2 步：任务走过的每一步都记下来。以前只有留言，照留言的内容认；发布和领取没有留言，从任务和会话的时间推出来，插到当时的位置。认不出来的空着。
+ * 第 3 步：一条任务可以留给指定的人。
  */
 const OLD_COLUMNS = [['runs', 'cached', 'integer not null default 0'], ['chat', 'files', 'text'], ['runs', 'ref', 'text'], ['runs', 'text', 'text'], ['issues', 'agreed', 'integer'], ['issues', 'unjudged', 'integer not null default 0'],
 	['chat', 'taken', 'integer'], ['chat', 'now', 'integer not null default 0'], ['chat', 'offer', 'integer'], ['chat', 'ref', 'text'], ['notices', 'answers', 'text'],
@@ -80,7 +81,7 @@ const STEPS = [(db) => {
 			union all select issue, 'claimed', 'agent', member, '', null, 0, min(at), 1, min(id) from runs where role = 'agent' and issue is not null group by issue, epoch
 		) order by at, place, id;
 		drop table comments_old;`);
-}];
+}, (db) => add(db, [['wbs', 'who', 'text'], ['issues', 'who', 'text']])];
 
 /** 打开时把库整理成现在的样子：新库直接建，旧库一步一步改。先占住再看，两个程序同时打开同一个旧库也不会改两遍。@returns {boolean} 比这个版本还新的不碰，返回 false */
 export function prepare(db) {

@@ -9,7 +9,7 @@ function taskOf(hub, leaf, language) {
 	const issue = hub.issueOf(leaf.id), from = issue ?? leaf, steps = issue ? hub.history(issue.id, language) : [], last = (step) => steps.findLast((row) => row.step === step);
 	const view = {
 		id: leaf.id, number: issue?.id ?? null, goal: leaf.goal, deps: leaf.deps, kind: leaf.kind, setup: leaf.setup === 1, title: from.title, detail: from.detail, accept: from.accept, checks: from.checks, scope: from.scope,
-		status: leaf.state === 'done' || leaf.state === 'void' ? leaf.state : issue?.status ?? 'planned', owner: issue?.owner ?? null, reviewer: issue?.reviewer ?? null, approved: last('approved')?.member ?? null, round: issue?.round ?? 0,
+		status: leaf.state === 'done' || leaf.state === 'void' ? leaf.state : issue?.status ?? 'planned', owner: issue?.owner ?? null, who: from.who, reviewer: issue?.reviewer ?? null, approved: last('approved')?.member ?? null, round: issue?.round ?? 0,
 		tries: issue ? hub.count('attempts', { issue: issue.id, epoch: issue.epoch }) : 0, best: issue?.best_score ? render(describe(issue.best_score), language) : null, stuck: issue?.status === 'blocked' ? last('blocked')?.body ?? null : null,
 		commit: issue?.merged ?? (issue?.mode === 'solved' && issue.result === 'done' ? issue.head : null),
 		created: issue?.created_at ?? null, claimed: steps.find((row) => row.step === 'claimed')?.at ?? null, updated: issue?.updated_at ?? null, closed: issue?.closed_at ?? null,

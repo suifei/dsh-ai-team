@@ -15,7 +15,7 @@ const m = (name) => `〔${name}〕`;
 const ROWS = {
 	goals: { id: m('目标编号'), text: m('目标原文'), state: 'closed' },
 	wbs: { id: m('任务编号'), goal: m('目标编号'), title: 'x', detail: 'x', accept: 'x', checks: [], kind: 'code', deps: [m('依赖')], prio: 0, setup: 0, scope: [], state: 'done', seq: 900 },
-	issues: { id: 900, leaf: m('任务编号'), title: m('任务标题'), detail: m('任务说明'), accept: m('验收标准'), checks: [m('验收命令')], scope: [m('改动范围')], kind: 'code', status: 'closed', result: 'done', owner: m('工程师'), declared: [{ what: 'path', target: m('例外文件'), reason: m('例外理由') }], created_at: 1, updated_at: 1 },
+	issues: { id: 900, leaf: m('任务编号'), title: m('任务标题'), detail: m('任务说明'), accept: m('验收标准'), checks: [m('验收命令')], scope: [m('改动范围')], kind: 'code', status: 'closed', result: 'done', owner: m('工程师'), who: m('留给谁'), declared: [{ what: 'path', target: m('例外文件'), reason: m('例外理由') }], created_at: 1, updated_at: 1 },
 	comments: [{ issue: 900, role: 'agent', member: m('留言成员'), body: m('留言'), round: 0, at: 1 }, { issue: 900, role: 'system', body: 'x', say: { say: 'approved', note: m('程序写的留言') }, round: 0, at: 1 }],
 	proposals: { id: 900, text: m('提案'), goals: [{ id: 'G9', text: m('提案里的目标') }], state: 'superseded', at: 1 },
 	attempts: { issue: 900, epoch: 0, n: 1, tier: 0, model: m('用的模型'), approach: m('做法'), verdict: 'same', before: { passed: 1, failed: 1, names: [] }, after: { passed: 1, failed: 1, names: [] }, note: [m('尝试的说明')], at: 1 },
@@ -30,7 +30,7 @@ const INTERNAL = {
 	状态: ['agreements.state', 'comments.role', 'comments.step', 'goals.state', 'wbs.state', 'wbs.kind', 'issues.status', 'issues.result', 'issues.kind', 'issues.mode', 'proposals.state', 'attempts.verdict', 'runs.role', 'runs.kind', 'runs.outcome', 'notices.kind', 'chat.state'],
 	'关联，展开后看得到对方的原文': ['wbs.goal', 'issues.leaf', 'runs.ref'],
 	'成绩和提交号，展示时换成文字': ['issues.best', 'issues.best_score', 'issues.base_score', 'issues.head', 'issues.merged', 'attempts.before', 'attempts.after', 'attempts.sha'],
-	'发布前的原稿，发布后以 issues 为准': ['wbs.title', 'wbs.detail', 'wbs.accept', 'wbs.checks', 'wbs.scope'],
+	'发布前的原稿，发布后以 issues 为准': ['wbs.title', 'wbs.detail', 'wbs.accept', 'wbs.checks', 'wbs.scope', 'wbs.who'],
 	'谁在审、谁在线、用哪个模型': ['issues.reviewer', 'agents.name', 'runs.model'],
 	调度队列: ['events.type', 'events.state', 'kv.k', 'kv.v'],
 	宿主自己的编号: ['chat.ref', 'notices.answers'],

@@ -64,6 +64,7 @@ export async function review(kit, qa, issue, signal) {
 const TASK = {
 	title: text('Title'), detail: text('What to do, clear enough that the engineer has no questions'), accept: text('Acceptance criteria'), checks: list(`Commands that verify the task. ${EACH}`),
 	scope: list('Files that may be changed, for example src/api/**. Leave it out if there is no limit'),
+	who: text('Name of the engineer who should do it: the one whose post suits it best, or the one the human asked for. The task waits for that person. Leave it out if it makes no difference; then whoever is free takes it'),
 }, PLAN = {
 	goal: text('Id of the goal it belongs to'), kind: choice(['code', 'reply'], 'code: change the code; reply: deliver an answer, for example the result of some research'), deps: list('Ids of the tasks it depends on'),
 	prio: integer('Priority. Higher numbers go first. Default 0'), setup: boolean('Whether this task is there to make the project commands pass'),
@@ -71,6 +72,19 @@ const TASK = {
 const NEW_TASK = params({ id: text('Task id, unique in the project, for example T1'), ...TASK, ...PLAN }, ['id', 'goal', 'title', 'detail', 'accept']);
 const GOAL = params({ id: text('Goal id, for example G1'), text: text('The goal, word for word. Say clearly at which point it counts as done') });
 const set = (fields) => params(fields, [], 'Only the fields to change');
+
+/** 留给谁做的，只能是现在有的工程师。写错了名字，任务会落到随便哪个人手上，谁也不知道。 */
+function meantFor(kit, rows) {
+	const names = kit.roster().agents.map((one) => one.name);
+	return rows.map((row) => {
+		if (typeof row?.who !== 'string') return row;
+		const who = row.who.trim().replace(/^@/, '');
+		if (who !== '' && !names.includes(who)) throw new Refused(`There is no engineer called “${who}”. The engineers are: ${names.join(', ') || 'nobody at the moment'}`);
+		return { ...row, who };
+	});
+}
+/** 几条改动，每条的 set 里可能写了 who。 */
+const changes = (kit, rows = []) => { const sets = meantFor(kit, rows.map((row) => row.set)); return rows.map((row, n) => ({ ...row, set: sets[n] })); };
 
 /** tell：会话中途当场回人类一句。只有正在回应人类的会话才有。标了 final 的做了就收不回来，之前要先看完人类刚送进来的话。 */
 export function pmoTools(kit, { dir, signal, tell }) {
@@ -100,12 +114,12 @@ export function pmoTools(kit, { dir, signal, tell }) {
 			change: list('Changes to tasks that have not been published', params({ id: text('Task id'), set: set({ ...TASK, ...PLAN }) })),
 			drop: list('Ids of unpublished tasks to delete'), confirm: integer('Number of the proposal the human confirmed') }, []), run: (args) => {
 			if (!hub.commands) throw new Refused('Register the project commands first');
-			const ids = hub.saveWbs({ ...args, change: Object.fromEntries((args.change ?? []).map((row) => [row.id, row.set])) });
+			const ids = hub.saveWbs({ ...args, leaves: meantFor(kit, args.leaves ?? []), change: Object.fromEntries(changes(kit, args.change).map((row) => [row.id, row.set])) });
 			return `Saved.${ids.length > 0 ? ` Published: ${ids.map((id) => `#${id}`).join(', ')}.` : ''}\n${boardText(hub)}`;
 		} },
 		{ name: 'pause', final: true, description: 'Pause the work so that you can revise the plan, once the human has confirmed a change of goals.', parameters: params({ confirm: integer('Number of the proposal the human confirmed') }), run: (args) => { hub.pause(args); return `Paused. Tasks that are not closed:\n${unclosed(hub).map((row) => `#${row.id} ${row.title} (${row.status})`).join('\n') || 'None'}\nWhen the WBS is ready, call resume and say what happens to each of them.`; } },
-		{ name: 'resume', final: true, description: 'The revision is finished: resume the work. Say for every task that is not closed what happens to it. keep: it stays as it is; rewrite: adjust it to the new goals; void: cancel it.', parameters: params({ changes: list('One entry for every task that is not closed', params({ issue: integer('Task number'), action: choice(['keep', 'rewrite', 'void']), note: text('Explanation. Not needed for keep'), set: set(TASK) }, ['issue', 'action'])) }), run: (args) => { hub.resume({ changes: args.changes }); return hub.paused ? 'The plan is saved. The human has stopped the work, so it goes on when they say so.' : 'Work continues.'; } },
-		{ name: 'resolve', final: true, description: 'Deal with a stuck task. reopen: open it again after changing the requirements or the approach; recheck: it got stuck in review and the rules are settled now, so QA reviews the same result again; void: cancel it.', parameters: params({ issue: integer('Task number'), action: choice(['reopen', 'recheck', 'void']), note: text('What you decided and why. The engineer and QA will see it'), set: set(TASK), restart: boolean('Only for reopen. true: drop the old code and start again from the main branch (default); false: go on from the best result') }, ['issue', 'action', 'note']), run: ({ issue, ...rest }) => { hub.resolve(issue, rest); return 'Done.'; } },
+		{ name: 'resume', final: true, description: 'The revision is finished: resume the work. Say for every task that is not closed what happens to it. keep: it stays as it is; rewrite: adjust it to the new goals; void: cancel it.', parameters: params({ changes: list('One entry for every task that is not closed', params({ issue: integer('Task number'), action: choice(['keep', 'rewrite', 'void']), note: text('Explanation. Not needed for keep'), set: set(TASK) }, ['issue', 'action'])) }), run: (args) => { hub.resume({ changes: changes(kit, args.changes) }); return hub.paused ? 'The plan is saved. The human has stopped the work, so it goes on when they say so.' : 'Work continues.'; } },
+		{ name: 'resolve', final: true, description: 'Deal with a stuck task. reopen: open it again after changing the requirements or the approach; recheck: it got stuck in review and the rules are settled now, so QA reviews the same result again; void: cancel it.', parameters: params({ issue: integer('Task number'), action: choice(['reopen', 'recheck', 'void']), note: text('What you decided and why. The engineer and QA will see it'), set: set(TASK), restart: boolean('Only for reopen. true: drop the old code and start again from the main branch (default); false: go on from the best result') }, ['issue', 'action', 'note']), run: ({ issue, set: fields, ...rest }) => { hub.resolve(issue, { ...rest, set: meantFor(kit, [fields])[0] }); return 'Done.'; } },
 		{ name: 'mark_file', description: 'Record what a file is for that the human put into the main folder.', parameters: params({ path: text('File'), use: choice(['use', 'manage', 'ignore'], 'use: for reference; manage: should become part of the project; ignore: has nothing to do with the project'), note: text('What it is') }), run: (args) => { hub.tx(() => hub.set('human_files', { ...(hub.get('human_files') ?? {}), [args.path]: { mark: kit.humanFiles?.[args.path] ?? null, use: args.use, note: args.note } })); return 'Recorded'; } },
 		{ name: 'ask_human', final: true, description: 'Ask the human a question. It is put into the conversation; do not wait for the answer.', parameters: params({ question: text('The question, with the options and your recommendation') }), run: (args) => { hub.chat.notice('question', args.question); return 'Sent to the human'; } },
 		...(tell ? [{ name: 'tell_human', description: 'Answer the human right away and go on working. Only for a message they sent you while you were at work, when they should not have to wait until you are finished. Otherwise put it into the text you finish with.', parameters: params({ text: text('What to tell them') }), run: (args) => tell(args.text) }] : []),

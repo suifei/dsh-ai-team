@@ -1719,6 +1719,7 @@ Goals and tasks:
 - A goal that is too broad never stops producing tasks. Say in the proposal at which point it counts as done.
 - Make each task small enough for one engineer to finish in one go. Say which goal it belongs to, what to do, the acceptance criteria and what it depends on. Wherever you can, give commands that verify it (checks). If the files it may touch can be pinned down, name them in scope.
 - When several tasks change the same files, use dependencies to put them in order.
+- If the engineers have different posts (see Team members), put the one who suits a task best into who. Do the same when the human asks for someone by name. The task then waits for that person; leave it out when it makes no difference.
 
 Agreements (record_agreement) are things the whole team has to follow that do not change a goal. Once recorded, everyone at work is told at once, everyone who starts later sees them from the start, and QA checks each of them.
 - When the human adds, clarifies or corrects a requirement, record it right away and put the number of that chat line in said. If you only promise it in a reply, the people doing the work never hear of it. If it changes what counts as done, it is a change of goal: use propose, and do not record it as well.
@@ -2737,6 +2738,7 @@ save_wbs: Save the WBS: add goals and tasks, and change or delete tasks that hav
     - accept (string): Acceptance criteria
     - checks (list of string, optional): Commands that verify the task. Each command runs on its own in the project root, with /bin/sh, and exits with 0 once it is met. The engineer cannot change it, so a wrong one blocks the task
     - scope (list of string, optional): Files that may be changed, for example src/api/**. Leave it out if there is no limit
+    - who (string, optional): Name of the engineer who should do it: the one whose post suits it best, or the one the human asked for. The task waits for that person. Leave it out if it makes no difference; then whoever is free takes it
     - goal (string): Id of the goal it belongs to
     - kind (code | reply, optional): code: change the code; reply: deliver an answer, for example the result of some research
     - deps (list of string, optional): Ids of the tasks it depends on
@@ -2750,6 +2752,7 @@ save_wbs: Save the WBS: add goals and tasks, and change or delete tasks that hav
       - accept (string, optional): Acceptance criteria
       - checks (list of string, optional): Commands that verify the task. Each command runs on its own in the project root, with /bin/sh, and exits with 0 once it is met. The engineer cannot change it, so a wrong one blocks the task
       - scope (list of string, optional): Files that may be changed, for example src/api/**. Leave it out if there is no limit
+      - who (string, optional): Name of the engineer who should do it: the one whose post suits it best, or the one the human asked for. The task waits for that person. Leave it out if it makes no difference; then whoever is free takes it
       - goal (string, optional): Id of the goal it belongs to
       - kind (code | reply, optional): code: change the code; reply: deliver an answer, for example the result of some research
       - deps (list of string, optional): Ids of the tasks it depends on
@@ -2772,6 +2775,7 @@ resume: The revision is finished: resume the work. Say for every task that is no
       - accept (string, optional): Acceptance criteria
       - checks (list of string, optional): Commands that verify the task. Each command runs on its own in the project root, with /bin/sh, and exits with 0 once it is met. The engineer cannot change it, so a wrong one blocks the task
       - scope (list of string, optional): Files that may be changed, for example src/api/**. Leave it out if there is no limit
+      - who (string, optional): Name of the engineer who should do it: the one whose post suits it best, or the one the human asked for. The task waits for that person. Leave it out if it makes no difference; then whoever is free takes it
 
 resolve: Deal with a stuck task. reopen: open it again after changing the requirements or the approach; recheck: it got stuck in review and the rules are settled now, so QA reviews the same result again; void: cancel it.
   - issue (integer): Task number
@@ -2783,6 +2787,7 @@ resolve: Deal with a stuck task. reopen: open it again after changing the requir
     - accept (string, optional): Acceptance criteria
     - checks (list of string, optional): Commands that verify the task. Each command runs on its own in the project root, with /bin/sh, and exits with 0 once it is met. The engineer cannot change it, so a wrong one blocks the task
     - scope (list of string, optional): Files that may be changed, for example src/api/**. Leave it out if there is no limit
+    - who (string, optional): Name of the engineer who should do it: the one whose post suits it best, or the one the human asked for. The task waits for that person. Leave it out if it makes no difference; then whoever is free takes it
   - restart (boolean, optional): Only for reopen. true: drop the old code and start again from the main branch (default); false: go on from the best result
 
 mark_file: Record what a file is for that the human put into the main folder.

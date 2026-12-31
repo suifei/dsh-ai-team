@@ -122,7 +122,7 @@ window.__ModuleLoader__.load({
 			turn_working: '正在处理', turn_now: '已插话，下一步就看到',
 			taskForwarded: '已交给负责人，由他写验收标准、发布任务。',
 			work_planned: '计划中', work_blocked: '卡住了', work_changes_requested: '返工中', work_merging: '正在合并',
-			workStuck: '卡在哪', workTries: '已试 {n} 次', workReturns: '退回过 {n} 次', workBest: '最好的一次：{best}',
+			workStuck: '卡在哪', workMeant: '留给 {name}', workTries: '已试 {n} 次', workReturns: '退回过 {n} 次', workBest: '最好的一次：{best}',
 			workDetail: '要做什么', workAccept: '验收标准', workChecks: '验收命令', workMerged: '已合进主分支，提交 {commit}',
 			askProposal: '等你确认', askQuestion: '等你回答', askStalled: '等你拿主意', askConfirm: '确认提案 #{n}', askNumber: '提案 #{n}', askCount: '{n} 件事等你回答',
 			askProposalHint: '要改的地方直接写在下面，负责人改好再发一版。', askQuestionHint: '直接在下面回答就行。',
@@ -971,7 +971,7 @@ window.__ModuleLoader__.load({
 			turn_working: 'Working on it', turn_now: 'Sent to the session at work, seen at its next step',
 			taskForwarded: 'Passed to the project lead, who writes the acceptance criteria and publishes the task.',
 			work_planned: 'Planned', work_blocked: 'Stuck', work_changes_requested: 'Reworking', work_merging: 'Merging',
-			workStuck: 'What is in the way', workTries: 'Attempts: {n}', workReturns: 'Sent back: {n}', workBest: 'Best so far: {best}',
+			workStuck: 'What is in the way', workMeant: 'kept for {name}', workTries: 'Attempts: {n}', workReturns: 'Sent back: {n}', workBest: 'Best so far: {best}',
 			workDetail: 'What to do', workAccept: 'Acceptance criteria', workChecks: 'Acceptance commands', workMerged: 'Merged into the main branch, commit {commit}',
 			askProposal: 'Waiting for your confirmation', askQuestion: 'Waiting for your answer', askStalled: 'Waiting for your decision', askConfirm: 'Confirm proposal #{n}', askNumber: 'proposal #{n}', askCount: 'Waiting for you: {n}',
 			askProposalHint: 'To change something, write it below. The project lead sends a new version.', askQuestionHint: 'Just answer below.',
@@ -3906,7 +3906,7 @@ window.__ModuleLoader__.load({
 		const WORK = { planned: 'idle', blocked: 'danger', changes_requested: 'warn', merging: 'warn' };
 		const workMeta = (status, work) => Object.hasOwn(WORK, work?.state) ? { label: 'work_' + work.state, tone: WORK[work.state] } : statusMeta(status);
 		/** 卡在哪、试过几次、退回几次、最好的一次到了哪。没开始的、做完的没有。 */
-		const workNote = (t, work) => !work || ['done', 'void'].includes(work.state) ? '' : [work.stuck, work.tries > 0 && tf(t, 'workTries', { n: work.tries }),
+		const workNote = (t, work) => !work || ['done', 'void'].includes(work.state) ? '' : [work.stuck, work.meant && tf(t, 'workMeant', { name: work.meant }), work.tries > 0 && tf(t, 'workTries', { n: work.tries }),
 			work.returns > 0 && tf(t, 'workReturns', { n: work.returns }), work.best && tf(t, 'workBest', { best: work.best })].filter(Boolean).join(' · ');
 
 		function StatusPill({ t, status, size, needsHumanQa, gitIntegration, work }) {

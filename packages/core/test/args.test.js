@@ -58,7 +58,7 @@ test('真的工具：PMO 把要改的内容写错了层、漏了、写成别的�
 	p.engine.start(); p.engine.say('改一下计划'); await p.until(() => said.wrong);
 	assert.deepEqual(said.fields.map((row) => row.toSorted()), [[...Hub.LEAF_FIELDS].sort(), [...Hub.ISSUE_FIELDS].sort(), [...Hub.ISSUE_FIELDS].sort()], '工具里列的，就是接口允许改的');
 	assert.match(said.level, /^Not carried out: change\[0\]\.set is missing; there is no field change\[0\]\.title \(put it into change\[0\]\.set\)\./);
-	assert.match(said.unknown, /^Not carried out: there is no field change\[0\]\.set\.name \(the fields are title, detail, accept, checks, scope, goal, kind, deps, prio, setup\)\./);
+	assert.match(said.unknown, /^Not carried out: there is no field change\[0\]\.set\.name \(the fields are title, detail, accept, checks, scope, who, goal, kind, deps, prio, setup\)\./);
 	assert.equal(said.before, 'b'); assert.ok(p.hub.leaf('a'), '有一处不对，删除也不做');
 	assert.match(said.loose, /^Saved\./); const row = p.hub.leaf('b'); assert.deepEqual([row.title, row.prio, row.deps, Boolean(row.setup)], ['改好了', 5, ['a'], false]);
 	assert.match(said.wrong, /^Refused: There is no task #9/);

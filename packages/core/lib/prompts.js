@@ -67,6 +67,7 @@ Goals and tasks:
 - A goal that is too broad never stops producing tasks. Say in the proposal at which point it counts as done.
 - Make each task small enough for one engineer to finish in one go. Say which goal it belongs to, what to do, the acceptance criteria and what it depends on. Wherever you can, give commands that verify it (checks). If the files it may touch can be pinned down, name them in scope.
 - When several tasks change the same files, use dependencies to put them in order.
+- If the engineers have different posts (see Team members), put the one who suits a task best into who. Do the same when the human asks for someone by name. The task then waits for that person; leave it out when it makes no difference.
 
 Agreements (record_agreement) are things the whole team has to follow that do not change a goal. Once recorded, everyone at work is told at once, everyone who starts later sees them from the start, and QA checks each of them.
 - When the human adds, clarifies or corrects a requirement, record it right away and put the number of that chat line in said. If you only promise it in a reply, the people doing the work never hear of it. If it changes what counts as done, it is a change of goal: use propose, and do not record it as well.
@@ -92,9 +93,14 @@ Language: write everything people will read (replies, questions, proposals, goal
 /** 人类在界面上写的常驻指令和偏好。宿主说得出什么时候写的，就带上：和人类后来说的话对不上时，看得出哪一句在后。 */
 export const standingText = (rows) => { const said = rows.filter((row) => row.category === 'instruction' || row.category === 'preference'); return said.length > 0 ? `# Standing instructions and preferences from the human\nThey count as much as agreements set by the human.\n${listing(said.map((row) => `${Number.isFinite(new Date(row.time ?? NaN).getTime()) ? `(${clock(row.time)}) ` : ''}${row.body}`))}` : ''; };
 
+/** 这个成员自己的设定：叫什么、什么岗位、做事的习惯。都没有就不写。 */
+const aboutText = ({ name, post, about } = {}) => post || about ? [`# Who you are`, `You are ${name}${post ? `, ${post}` : ''}.${about ? ' The human set you up like this. It adds to your role and to the rules here; where they differ, those count.' : ''}`, about].filter(Boolean).join('\n') : '';
+/** 队里有谁，给 PMO 看。没有写岗位的，谁做都一样，不用列。 */
+const teamText = ({ agents, qas, quota }) => { const names = (rows) => rows.map((row) => row.post ? `${row.name} (${row.post})` : row.name).join(', ') || 'none'; return [...agents, ...qas].some((row) => row.post) ? `# Team members\nEngineers, each of them on up to ${count(quota, 'task')} at the same time: ${names(agents)}\nQA: ${names(qas)}` : ''; };
+
 /** 全队共用的在前，角色自己的在后。宿主压缩对话时系统提示词原样留着，所以必须遵守的都放在这里。rules：团队守则和人类的常驻指令。 */
-export function systemPrompt(role, { rules, commands, extra }) {
-	return [rules, `# Your role\n\n${{ agent: AGENT, qa: QA, pmo: PMO }[role]}`, commandsText(role, commands), extra].filter(Boolean).join('\n\n');
+export function systemPrompt(role, { rules, who, team, commands, extra }) {
+	return [rules, `# Your role\n\n${{ agent: AGENT, qa: QA, pmo: PMO }[role]}`, aboutText(who), team ? teamText(team) : '', commandsText(role, commands), extra].filter(Boolean).join('\n\n');
 }
 
 /** 会话到了模型自己的上限时，在同一个会话里最后问的一句。对应开场消息里的“上一次会话的交接笔记”。 */
@@ -241,11 +247,13 @@ export function qaBrief({ hub, issue, talk, diff, stat, score, answer, later, sa
 
 const STATUS = { open: 'open', claimed: 'in progress', in_review: 'waiting for review', changes_requested: 'sent back', merging: 'waiting to be merged', blocked: 'stuck', closed: 'closed' };
 const needs = (leaf) => leaf.deps.length > 0 ? `, depends on ${leaf.deps.join(', ')}` : '';
+/** 留给谁的，还没人领的时候才要紧。 */
+const meant = (row) => row.who && !row.owner ? `, meant for ${row.who}` : '';
 
 /** 目标和任务的全貌。对话里的进度、read_memory 的目录都从这里取。 */
 export function boardRows(hub) {
 	const leaves = hub.list('wbs');
-	const state = (leaf, issue) => leaf.state === 'planned' ? 'not published' : `${issue ? `#${issue.id} ` : ''}${leaf.state === 'done' ? 'done' : leaf.state === 'void' ? 'cancelled' : `${STATUS[issue.status]}${issue.owner ? `, ${issue.owner}` : ''}`}`;
+	const state = (leaf, issue) => leaf.state === 'planned' ? `not published${meant(leaf)}` : `${issue ? `#${issue.id} ` : ''}${leaf.state === 'done' ? 'done' : leaf.state === 'void' ? 'cancelled' : `${STATUS[issue.status]}${issue.owner ? `, ${issue.owner}` : meant(issue)}`}`;
 	const paused = { human: 'paused by the human', goal: 'paused while the goals are being revised' }[hub.paused] ?? 'running', works = { true: 'working', false: `not working: ${clip(hub.get('commands_detail'), 300)}`, null: 'being tried' }[String(hub.get('commands_ok'))];
 	return { system: `The project is ${paused}. Project commands: ${hub.commands ? works : 'not registered'}`,
 		goals: hub.list('goals').map((goal) => ({ goal, state: `${goal.state === 'open' ? 'in progress' : 'done'}${goal.extra > 0 ? `, tasks added ${count(goal.extra, 'time')}` : ''}`,
@@ -263,12 +271,12 @@ const historyOf = (issue) => [issue.round > 0 ? `sent back by QA ${times(issue.r
 export function taskParts(hub, leaf, issue) {
 	const part = `part of goal ${leaf.goal}${needs(leaf)}`;
 	const asked = (row, time) => demands(row).map((one) => ({ ...one, time }));
-	if (!issue) return [...asked(leaf, leaf.at), { at: 'Status', text: `not published; ${part}` }];
+	if (!issue) return [...asked(leaf, leaf.at), { at: 'Status', text: `not published${meant(leaf)}; ${part}` }];
 	const runs = hub.list('runs', { issue: issue.id }), agreed = hub.list('agreements', { issue: issue.id, state: ['draft', 'active', 'replaced'] });
 	const story = [...hub.list('attempts', { issue: issue.id }).map((row) => ({ time: row.at, at: `Attempt ${row.n}${row.model ? `, ${row.model}` : ''}`, text: render(attemptLine(row)) })),
 		...hub.talk(issue.id).map((row) => ({ time: row.at, at: `${row.role === 'handoff' ? 'Handoff note' : issue.kind === 'reply' && row.role === 'agent' && !row.auto ? 'Answer' : 'Comment'}, ${row.role === 'handoff' ? row.member : signed(row)}${row.role === 'qa' && row.member ? ` (${row.member})` : ''}`, text: row.body }))];
 	return [...asked(issue, issue.written_at),
-		{ at: 'Status', time: issue.updated_at, text: [issue.result === 'void' ? 'cancelled' : issue.result === 'done' ? 'done' : STATUS[issue.status], ...historyOf(issue), part, issue.owner ? `engineer: ${issue.owner}` : '', issue.best_score ? `best result: ${result(issue.best_score)}` : ''].filter(Boolean).join('; ') },
+		{ at: 'Status', time: issue.updated_at, text: [issue.result === 'void' ? 'cancelled' : issue.result === 'done' ? 'done' : STATUS[issue.status], ...historyOf(issue), part, issue.who ? `meant for ${issue.who}` : '', issue.owner ? `engineer: ${issue.owner}` : '', issue.best_score ? `best result: ${result(issue.best_score)}` : ''].filter(Boolean).join('; ') },
 		{ at: 'Declared exceptions', time: issue.declared.at(-1)?.at, text: declaredText(issue) },
 		{ at: 'Agreements proposed in this task', text: agreed.length > 0 ? listing(agreed.map((row) => `agreement ${row.id} (${{ draft: 'not reviewed yet', active: 'in force' }[row.state] ?? 'no longer applies'}, ${clock(row.at)}): ${ruleOf(row)}`)) : '', quiet: true },
 		...story.sort((a, b) => a.time - b.time),

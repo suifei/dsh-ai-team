@@ -98,7 +98,7 @@ export class Engine {
 			ensureIgnored: () => this.#ensureIgnored(),
 			verifyCommands: () => this.verifyCommands(),
 			steady: (name) => this.#errors.delete(name),                       // 这一次没出错，之前出错的次数不再算连续
-			accept: (said, signal) => this.#accept(said, signal),
+			accept: (said, signal) => this.#accept(said, signal), roster: () => this.roster(),
 		};
 		this.kit.memory = openMemory(this.kit, repo.dir, log);
 	}
@@ -184,6 +184,11 @@ export class Engine {
 		this.#wake(wait);
 	}
 
+	/** 这个成员自己的设定。宿主那边取不出来，不耽误他干活。 */
+	async #profile({ role, member }) {
+		const { pmo, agents, qas } = this.roster(), { post, about } = { pmo: [pmo], agent: agents, qa: qas }[role]?.find((row) => row?.name === member) ?? {};
+		try { return { name: member, post, about: typeof about === 'function' ? await about() : about }; } catch (error) { this.log({ ev: 'core.about.fail', member, message: error?.message ?? String(error) }); return { name: member, post }; }
+	}
 	/** 每个会话都要遵守的：团队守则，加上人类在界面上写的常驻指令。 */
 	#rules() { return [this.kit.team.text, standingText(this.kit.library.standing())].filter(Boolean).join('\n\n'); }
 	/**
@@ -200,6 +205,7 @@ export class Engine {
 			const late = base ? await rulesSince(repo, this.kit.ruleFiles(), base) : [], opened = clock(this.now()), text = late.length > 0 ? `${spec.brief}\n\n## Project rules\n${projectRulesText(late)}` : spec.brief, brief = `It is now ${opened}.\n\n${text}`;
 			const id = hub.runs.start({ issue: spec.issue, role: spec.role, member: spec.member, model: spec.model?.model, kind: spec.kind }), started = Date.now(), told = [];
 			let seen = since ?? hub.agreements.live, result;
+			const who = await this.#profile(spec), team = spec.role === 'pmo' ? { ...this.roster(), quota: this.config.quota } : null;
 			const news = () => {
 				const parts = [], now = this.#rules(), said = words?.();
 				if (now !== rules) { rules = now; parts.push(rulesText(now)); }
@@ -215,7 +221,7 @@ export class Engine {
 			};
 			const again = { name: 'read_task', description: 'Get your opening message again, word for word, together with everything the program has told you since the session started. Only for when the earlier conversation was replaced by a summary and you can no longer see it. As long as you can see it, this returns the same text, so there is no need to call it.', parameters: params({}), run: () => [`This was written ${opened}. It is now ${clock(this.now())}.`, text, ...told.map((row) => `What the program told you at ${clock(row.at)}:\n${row.text}`)].join('\n\n') };
 			const tools = [...spec.tools, again, ...memoryTools(this.kit, { role: spec.role, member: spec.member, issue: spec.issue, run: id })].map((tool) => ({ ...tool, run: (args) => this.#call(tool, args ?? {}, spec, news) }));
-			try { result = await this.runSession({ ...spec, patience: this.config.retry_minutes * 60_000, title: render(spec.title, hub.chat.language), brief, tools, news, begun: (ref) => hub.runs.ref(id, ref), loaded: (names) => this.#learn(names), system: systemPrompt(spec.role, { rules, commands: hub.commands, extra }) }); }
+			try { result = await this.runSession({ ...spec, patience: this.config.retry_minutes * 60_000, title: render(spec.title, hub.chat.language), brief, tools, news, begun: (ref) => hub.runs.ref(id, ref), loaded: (names) => this.#learn(names), system: systemPrompt(spec.role, { rules, who, team, commands: hub.commands, extra }) }); }
 			catch (error) { result = { ended: 'error', text: '', error: error?.message ?? String(error) }; }
 			hub.runs.end(id, { steps: result.steps, input: result.input, output: result.output, cached: result.cached, ms: Date.now() - started, outcome: result.ended, text: result.text });
 			if (result.ended === 'down') this.#outage = result.error;
@@ -248,8 +254,8 @@ export class Engine {
 		const names = new Set(agents.map((agent) => agent.name));
 		for (const row of hub.list('agents')) if (!names.has(row.name)) hub.offline(row.name);
 
-		// 先全部登记在线，再发布和领取，产能才算得对
-		for (const agent of agents) hub.myWork(agent.name);
+		// 先全部登记在线，再发布和领取，产能才算得对。模型连不上、手上又没有活的，先不算在内：留给他的任务别人可以领
+		for (const agent of agents) if (hub.myWork(agent.name).length === 0 && this.#cold(`agent:${agent.name}`)) hub.offline(agent.name);
 		if (this.held()) return;
 		if (this.#unsure.length > 0 && !this.#cold('decide')) this.#start('decide', (signal) => this.#ponder(this.#unsure[0], signal));
 		const ready = hub.paused ? [] : agents.filter((agent) => !this.#cold(`agent:${agent.name}`));

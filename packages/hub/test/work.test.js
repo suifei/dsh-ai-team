@@ -37,6 +37,22 @@ test('按产能发布：在线的人 × 每人几条，待审的不占；优先�
 	const got = hub.claim('A', 99); assert.deepEqual(got, [1, 2, 3]); assert.deepEqual(hub.claim('A'), []); hub.submit('A', 1, { mode: 'code', head: HEAD, note: '好了' }); assert.deepEqual(hub.myWork('A').map((row) => row.id), [2, 3]); assert.equal(total(), 7); assert.deepEqual(hub.claim('A', 5), [4]); hub.offline('B'); hub.offline('B'); hub.publish(); assert.equal(total(), 7, '人走了，不再多发');
 });
 
+test('留给谁的任务：他先领自己的，哪怕优先级低；他在线别人就领不到，不在了谁都能领；没写的谁有空谁领；发布以后、卡住重开的时候都能换人', () => {
+	const { hub, later } = center({ quota: 1, leaves: [LEAF('T1', { prio: 9 }), LEAF('T2', { who: ' B ' }), LEAF('T3', { who: 'C', prio: 9 }), LEAF('T4')] }), leafOf = (ids) => ids.map((id) => hub.issue(id).leaf), who = (id) => [hub.leaf(id).who, hub.issueOf(id)?.who];
+	hub.myWork('A'); hub.myWork('B'); assert.deepEqual([who('T1'), who('T2'), who('T3')], [[null, null], ['B', undefined], ['C', 'C']], '两个人各一条：先发的是优先级高的两条，C 不在，留给他的也算谁都能做的');
+	hub.saveWbs({ change: { T2: { prio: 10 } } }); assert.deepEqual(leafOf(hub.claim('A')), ['T1'], '同样高的，先来先领'); assert.deepEqual(hub.claim('B').length, 1); assert.equal(hub.issueOf('T3').owner, 'B', 'C 不在，B 就能领');
+	const next = center({ quota: 3, leaves: [LEAF('T1', { prio: 9 }), LEAF('T2', { who: 'B' }), LEAF('T3', { who: 'A' })] }); next.hub.myWork('A'); next.hub.myWork('B');
+	assert.deepEqual(next.hub.claim('B', 1).map((id) => next.hub.issue(id).leaf), ['T2'], '自己的在前，哪怕别的优先级高'); assert.deepEqual(next.hub.claim('B').map((id) => next.hub.issue(id).leaf), ['T1'], '留给 A 的不碰'); assert.deepEqual(next.hub.claim('B'), []);
+	next.hub.offline('A'); assert.deepEqual(next.hub.claim('B').map((id) => next.hub.issue(id).leaf), ['T3'], 'A 离开了，谁都能领');
+	const moved = next.hub.issueOf('T3').id, before = next.hub.issue(moved).written_at; next.later(1000); next.hub.block('B', moved, '不会'); next.hub.resolve(moved, { action: 'reopen', note: '换个人', set: { who: 'A' } }); next.hub.myWork('A');
+	assert.deepEqual([next.hub.issue(moved).who, next.hub.claim('B'), next.hub.claim('A'), next.hub.issue(moved).written_at], ['A', [], [moved], before], '换了人，要求没有变');
+	next.hub.block('A', moved, '也不会'); next.hub.resolve(moved, { action: 'reopen', note: '谁都行', set: { who: '' } }); assert.equal(next.hub.issue(moved).who, null); later(0);
+});
+test('留给一个人的任务再多，也不占着别人的名额：他手上够了就先不发', () => {
+	const { hub } = center({ quota: 2, leaves: [...['T1', 'T2', 'T3', 'T4', 'T5'].map((id) => LEAF(id, { who: 'A', prio: 5 })), LEAF('T6'), LEAF('T7')] }), out = () => hub.list('issues', { status: ['open', 'claimed'] }).map((row) => row.leaf);
+	hub.myWork('A'); hub.myWork('B'); assert.deepEqual(out(), ['T1', 'T2', 'T6', 'T7'], '一共四个名额，A 占两个'); assert.equal(hub.claim('A').length, 2); assert.equal(hub.claim('B').length, 2);
+	finish(hub, hub.issueOf('T1').id); hub.publish(); assert.deepEqual(out(), ['T2', 'T6', 'T7', 'T3'], '做完一条，补一条'); hub.offline('A'); hub.publish(); assert.equal(out().length, 4, 'A 走了，名额少了，已经发的不收回');
+});
 test('登记了项目命令，要跑得通才发布编程任务，先发的只有负责修好它的；没登记的不受影响；答复类的也不受影响', () => {
 	const c = center({ leaves: [LEAF('普通'), LEAF('修命令', { setup: true }), LEAF('写方案', { kind: 'reply' })] }), { hub } = c, seen = () => hub.list('issues').map((row) => row.leaf); hub.commandsVerified(false, 'npm test: not found'); hub.myWork('A'); assert.deepEqual(seen(), ['修命令', '写方案']); assert.equal(hub.get('commands_detail'), 'npm test: not found');
 	hub.setCommands(COMMANDS); assert.equal(hub.get('commands_ok'), null, '换了命令，要重新试'); assert.deepEqual(seen(), ['修命令', '写方案']); hub.commandsVerified(true); assert.deepEqual(seen(), ['修命令', '写方案', '普通']);

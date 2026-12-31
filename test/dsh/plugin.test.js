@@ -165,8 +165,9 @@ test('人类在对话里发的图片和文件原样交给 PMO：开工前发的�
 	}
 });
 
+/** leaves：[编号, 依赖, 别的字段]。 */
 const planner = (leaves) => async (s) => {
-	if (/The human has confirmed proposal/.test(s.brief)) { await s.call('set_commands', { build: 'none', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' }); await s.call('save_wbs', { goals: ['G1'], confirm: 1, leaves: leaves.map(([id, deps]) => ({ id, goal: 'G1', title: `常量 ${id}`, detail: `写 src/${id}.mjs`, accept: '文件存在', deps })) }); return '开工了。'; }
+	if (/The human has confirmed proposal/.test(s.brief)) { await s.call('set_commands', { build: 'none', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' }); await s.call('save_wbs', { goals: ['G1'], confirm: 1, leaves: leaves.map(([id, deps, more]) => ({ id, goal: 'G1', title: `常量 ${id}`, detail: `写 src/${id}.mjs`, accept: '文件存在', deps, ...more })) }); return '开工了。'; }
 	if (/Answer the line marked “not answered yet”/.test(s.brief) && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '加常量', goals: [{ id: 'G1', text: '加常量' }] }); return '请确认方案。'; }
 	return '没有缺口';
 };
@@ -203,6 +204,20 @@ test('到点的跟进交给负责人，和人类说的话一样排队；周期�
 	await d.send('project.runState', { runState: 'running' }); await d.until((now) => now.project.runState !== 'stopped', '接着做'); let now = await d.until((view) => { minute(); return heard.length === 2 && !view.talking; }, '两条都交给了负责人');
 	assert.deepEqual(heard, [`（定时跟进 report，请 ${qa.name} 来做）看看测试报告`, `（定时跟进 once，请 ${now.agents.find((row) => row.id === 'mem_lead').name} 来做）问问进度`]); assert.deepEqual([timer(now, 'once').status, timer(now, 'once').nextDueAt, timer(now, 'later').status], ['done', null, 'scheduled']); const { status, nextDueAt } = timer(now, 'report'); assert.equal(status, 'scheduled'); assert.ok(nextDueAt > Date.now() && nextDueAt <= Date.now() + 10 * 60_000, '错过的几次合成一次，沿原来的时间接着排');
 	assert.ok(now.stream.some((row) => row.body === '今晚停机维护')); minute(); await d.reopen(); minute(); now = await d.until((view) => view.stream.length > 0, '重开'); await new Promise((resolve) => setTimeout(resolve, 200)); assert.equal(heard.length, 2, '说过的不再说'); assert.equal(now.stream.filter((row) => row.body?.startsWith('（定时跟进')).length, 2);
+});
+
+test('成员的岗位、个性、备忘和技能写进他自己的会话；负责人看得到每个人的岗位，把任务留给合适的人；技能全队都查得到', { timeout: 60_000 }, async (t) => {
+	let looked = ''; const gate = {}; gate.wait = new Promise((resolve) => { gate.open = resolve; }); t.after(() => gate.open());
+	const d = await desk(t, { pmo: planner([['a', [], { who: '小图' }], ['b', ['a'], { who: '小图' }]]), qa: async (s) => { await s.call('verdict', { pass: true }); }, agent: (s) => maker(s, async (id) => { if (id === 'a') { looked = await s.call('read_memory', { id: 'skill notes-style' }); await gate.wait; } }) },
+		{ prepare: (root, home) => put(home, { 'skills/notes-style/SKILL.md': '---\nname: notes-style\ndescription: 怎么写说明\n---\n\n说明只写三行。\n', 'skills/long-guide/SKILL.md': `---\nname: long-guide\ndescription: 很长的指南\n---\n\n${'一条一条照着做。\n'.repeat(400)}` }) });
+	const team = (await d.state()).agents, ux = team.find((row) => row.role === 'UX 设计'), qa = team.find((row) => row.qa); await d.send('member.profile.update', { memberId: ux.id, name: '小图', personality: '先画草图再动手。' }); await d.send('member.note', { memberId: ux.id, text: '按钮一律用蓝色' });
+	for (const name of ['notes-style', 'long-guide', 'nowhere']) await d.send('member.skill', { memberId: ux.id, name }); await d.send('member.leave', { memberId: team.find((row) => row.role === '业务').id });
+	await d.send('stream.post', { body: '加常量' }); await d.until(d.said('同意就回复“确认”'), '提案'); await d.send('stream.post', { body: '确认' }); const busy = await d.until((now) => looked !== '' && now.tasks.length === 2, '第一条在做'), card = (id) => busy.tasks.find((row) => row.title === `常量 ${id}`).work;
+	assert.deepEqual([card('a').meant, card('b').meant], [null, '小图'], '领走了的看做的人，还没领的写着留给谁'); gate.open(); await d.until(d.said('全部目标已完成，可以验收'), '交付');
+	const [first, second] = d.all.filter((row) => row.role === 'agent'), system = (role) => d.all.findLast((row) => row.role === role).system, home = d.home;
+	assert.equal(first.system, second.system, '两条都是他做的'); assert.match(first.system, /# Who you are\nYou are 小图, UX 设计\.[^\n]+\n## How you work\n先画草图再动手。\n\n## Notes from earlier work, oldest first\n- 按钮一律用蓝色\n\n## Skills given to you\n### ux-research\n/);
+	assert.match(first.system, /### notes-style\n说明只写三行。\n/); assert.ok(first.system.includes(`### long-guide\n很长的指南\nIt is long. Read it before you do work it fits: ${join(home, 'skills', 'long-guide', 'SKILL.md')}\n`)); assert.match(first.system, /### nowhere\nOpen it with the skill tool/); assert.match(looked, /说明只写三行/);
+	assert.match(system('qa'), new RegExp(`You are ${qa.name}, 验收\\.[^\\n]+\\n## How you work\\n以原始要求和独立实测为准`)); assert.doesNotMatch(system('qa'), /小图|三行/); assert.match(system('pmo'), /# Team members\nEngineers, each of them on up to 3 tasks at the same time: [^\n]*小图 \(UX 设计\)[^\n]*\nQA: [^\n]+ \(验收\)/); assert.doesNotMatch(system('pmo'), /业务\)|先画草图/);
 });
 
 test('界面上写的常驻指令和偏好：每个角色的会话都带着；守则写在哪，对话里说一次', { timeout: 60_000 }, async (t) => {

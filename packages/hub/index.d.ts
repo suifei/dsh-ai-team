@@ -47,6 +47,8 @@ export interface NewLeaf {
 	setup?: boolean;
 	/** 只许改哪些文件，可以写目录和通配符。不写就不限 */
 	scope?: string[];
+	/** 留给谁做。他在线，别人就领不到；他不在了，谁都能领。不写就谁有空谁领 */
+	who?: string | null;
 }
 export interface Leaf extends Required<Omit<NewLeaf, 'setup'>> { setup: number; seq: number; state: 'planned' | 'published' | 'done' | 'void'; /** 要求是什么时候写的，改过就是最后一次改的时间；只调先后、依赖的不算。升级来的老库可能没有 */ at: number | null }
 
@@ -61,6 +63,8 @@ export interface Issue {
 	checks: string[];
 	kind: 'code' | 'reply';
 	scope: string[];
+	/** 留给谁做的。真正在做的人看 owner */
+	who: string | null;
 	/** open 待领取；claimed 做着；in_review 等审查；changes_requested 打回了；merging 审查通过，等合并；blocked 卡住，等 PMO；closed 关闭 */
 	status: 'open' | 'claimed' | 'in_review' | 'changes_requested' | 'merging' | 'blocked' | 'closed';
 	/** 关闭以后才有：做成了，或者不做了 */

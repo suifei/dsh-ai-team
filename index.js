@@ -55,6 +55,7 @@ import { memberIdentity, unfinishedTasksFor } from './lib/domain/member-profile.
 import { ownerIdentity } from './lib/domain/owner-voice.js';
 import { sameModelRoute, modelAlert } from './lib/domain/member-config.js';
 import { blocksBlueprintTask, blueprintFingerprint, blueprintUseCases, buildTeamBlueprint, renderTeamBlueprint } from './lib/domain/team-blueprint.js';
+import { skillsOf } from './lib/dsh/member-about.js';
 import { findSkill, findSkillText, loadSkillContext } from './lib/runtime/skill-loader.js';
 import { skillKindForMember } from './lib/runtime/core-skill.js';
 import { formatSkillSummaries, modelInvocableSkills, readSkillCatalog } from './lib/runtime/skill-catalog.js';
@@ -776,7 +777,7 @@ export function apply(ctx, config = {}) {
 		const coreLimit = () => (config.maxConcurrentAgents?.get?.() ?? config.maxConcurrentAgents) || null;
 		const usesCore = runtime => !runtime.collaboration && !runtime.participant && !runtime.id.startsWith('prj_peer_');
 		const coreHost = createCoreHost({
-			service: name => serviceOf(ctx, name), diag, home: config?.coreHome, dshHome: dshHome(), held: () => heap.active || pluginUpdating, limit: coreLimit,
+			service: name => serviceOf(ctx, name), diag, home: config?.coreHome, dshHome: dshHome(), held: () => heap.active || pluginUpdating, limit: coreLimit, skills: (runtime, member) => skillsOf(member, memberSkillRoots(member, runtime, diag)),
 			opened: async (runtime, spec, sessionId) => {
 				await attachMemberWorkspace(runtime, sessionId);
 				titleSession(sessionId, `${spec.member} · ${spec.title}`, runtime.id);

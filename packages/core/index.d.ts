@@ -8,6 +8,10 @@ export interface Model {
 /** 团队里的一个成员。models 从弱到强：弱的做不出来，换强的接着做。 */
 export interface Member {
 	name: string;
+	/** 岗位，几个字，比如“界面设计”。PMO 看着它决定哪条任务留给谁。都不写，任务就谁有空谁领。 */
+	post?: string;
+	/** 他做事的习惯、擅长什么、以往的经验。写进他自己每次会话的开头，别人看不到。可以是函数，开会话的时候才调。 */
+	about?: string | (() => string | Promise<string>);
 	models: Model[];
 }
 
@@ -200,6 +204,8 @@ export interface TaskView {
 	scope: string[] | null;
 	status: 'planned' | 'open' | 'claimed' | 'in_review' | 'changes_requested' | 'merging' | 'blocked' | 'done' | 'void';
 	owner: string | null;
+	/** 留给谁做的。没有指定是 null。 */
+	who: string | null;
 	/** 正在审的人。 */
 	reviewer: string | null;
 	/** 最近一次审查通过，是谁审的。 */

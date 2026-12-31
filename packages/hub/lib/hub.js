@@ -14,12 +14,12 @@ import { listOf, textOf } from './text.js';
 
 export { Refused };
 
-const LEAF_FIELDS = Object.freeze(['title', 'detail', 'accept', 'checks', 'kind', 'deps', 'prio', 'scope', 'goal', 'setup']), ISSUE_FIELDS = Object.freeze(['title', 'detail', 'accept', 'checks', 'scope']);
+const WORDS = ['title', 'detail', 'accept', 'checks', 'scope'], LEAF_FIELDS = Object.freeze([...WORDS, 'who', 'kind', 'deps', 'prio', 'goal', 'setup']), ISSUE_FIELDS = Object.freeze([...WORDS, 'who']);
 /** 干活的人自己要记住的几样：最佳成果、它和起步时的成绩、用到哪一档模型、要不要从头来。 */
 const TRACKED = new Set(['best', 'best_score', 'base_score', 'tier', 'fresh']);
 const BUSY = "('claimed','changes_requested')";
 /** 要求真的变了没有。只调了先后、依赖的不算；照原样又写了一遍的也不算。 */
-const differs = (old, now) => ISSUE_FIELDS.some((key) => pack(key, old[key]) !== pack(key, now[key]));
+const differs = (old, now) => WORDS.some((key) => pack(key, old[key]) !== pack(key, now[key]));
 
 export class Hub {
 	static KINDS = Object.freeze([...KINDS]); static CANCEL = CANCEL; static LEAF_FIELDS = LEAF_FIELDS; static ISSUE_FIELDS = ISSUE_FIELDS; static MESSAGES = MESSAGES;
@@ -123,7 +123,7 @@ export class Hub {
 
 	#addLeaf(input) {
 		const leaf = { id: textOf(input.id), goal: textOf(input.goal), title: textOf(input.title), detail: textOf(input.detail), accept: textOf(input.accept),
-			checks: listOf(input.checks, 'checks'), kind: input.kind ?? 'code', deps: listOf(input.deps, 'deps'), prio: input.prio ?? 0, setup: input.setup === true, scope: listOf(input.scope, 'scope') };
+			checks: listOf(input.checks, 'checks'), kind: input.kind ?? 'code', deps: listOf(input.deps, 'deps'), prio: input.prio ?? 0, setup: input.setup === true, scope: listOf(input.scope, 'scope'), who: textOf(input.who) || null };
 		if (!leaf.id || !leaf.title) refuse('Every task needs an id and a title');
 		if (this.leaf(leaf.id)) refuse(`There is already a task ${leaf.id}`);
 		this.#validLeaf(leaf);
@@ -149,6 +149,7 @@ export class Hub {
 		const next = { ...leaf, ...fields };
 		for (const key of ['checks', 'deps', 'scope']) next[key] = listOf(next[key], key);
 		if ('setup' in fields) next.setup = fields.setup === true;
+		if ('who' in fields) next.who = textOf(fields.who) || null;
 		this.#validLeaf(next);
 		for (const key of Object.keys(fields)) this.#store.run(`update wbs set ${key}=? where id=?`, pack(key, next[key]), id);
 		if (differs(leaf, next)) this.#store.run('update wbs set at=? where id=?', this.#store.now(), id);
@@ -181,18 +182,21 @@ export class Hub {
 	}
 	#ready(leaf) { return leaf.deps.every((id) => this.leaf(id)?.state === 'done'); }
 
-	/** 把计划里能做的发布出来：依赖已完成的，按优先级，补满到“在线的人 × 每人几条”。计划、命令、人有变化时会自己跑，平时不用叫。@returns 编号 */
+	/** 现在在线的人。 */
+	#here() { return this.#store.all('select name from agents where seen>=?', this.#store.now() - this.#lease).map((row) => row.name); }
+	/** 把计划里能做的发布出来：依赖已完成的，按优先级，补满到“在线的人 × 每人几条”。留给谁的，他手上够了就先不发，免得占着名额，别人没活干。计划、命令、人有变化时会自己跑，平时不用叫。@returns 编号 */
 	publish() {
 		const ids = [];
 		this.tx(() => {
 			if (this.paused) return;
-			const cap = this.#quota * this.#store.count('select count(*) n from agents where seen>=?', this.#store.now() - this.#lease), works = !this.commands || this.get('commands_ok') === true;
+			const here = this.#here(), cap = this.#quota * here.length, works = !this.commands || this.get('commands_ok') === true;
+			const load = (name) => this.#store.count(`select count(*) n from issues where owner=? and status in ${BUSY} or who=? and status='open'`, name, name);
 			let busy = this.count('issues', { status: ['open', 'claimed', 'changes_requested'] });
 			for (const leaf of this.#store.all("select * from wbs where state='planned' order by prio desc,seq")) {
 				if (busy >= cap) break;
-				if (!this.#ready(leaf) || (leaf.kind === 'code' && !works && !leaf.setup)) continue;
-				const at = this.#store.now(), id = Number(this.#store.run('insert into issues(leaf,title,detail,accept,checks,kind,scope,written_at,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)',
-					leaf.id, leaf.title, leaf.detail, leaf.accept, JSON.stringify(leaf.checks), leaf.kind, JSON.stringify(leaf.scope), leaf.at, at, at).lastInsertRowid);
+				if (!this.#ready(leaf) || (leaf.kind === 'code' && !works && !leaf.setup) || (here.includes(leaf.who) && load(leaf.who) >= this.#quota)) continue;
+				const at = this.#store.now(), id = Number(this.#store.run('insert into issues(leaf,title,detail,accept,checks,kind,scope,who,written_at,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?)',
+					leaf.id, leaf.title, leaf.detail, leaf.accept, JSON.stringify(leaf.checks), leaf.kind, JSON.stringify(leaf.scope), leaf.who, leaf.at, at, at).lastInsertRowid);
 				this.#store.run("update wbs set state='published' where id=?", leaf.id);
 				this.#log(id, 'published', 'system', null);
 				ids.push(id); busy += 1;
@@ -240,6 +244,7 @@ export class Hub {
 		const next = { ...fields };
 		for (const key of ['checks', 'scope']) if (key in next) next[key] = listOf(next[key], key);
 		if ('accept' in next && !textOf(next.accept)) refuse('accept must not be empty');
+		if ('who' in next) next.who = textOf(next.who) || null;
 		const issue = this.issue(id); if (Object.keys(next).length > 0) this.#update(id, differs(issue, { ...issue, ...next }) ? { ...next, written_at: this.#store.now() } : next);
 	}
 	/** 要求变了，之前量出来的最佳成果和尝试次数都不再作数。待审、待合并的退回开发。 */
@@ -284,15 +289,15 @@ export class Hub {
 	}
 	/** 不在了：不再给他发布任务。手上的到了租期才收回。 */
 	offline(agent) { this.tx(() => this.#store.run('delete from agents where name=?', agent)); }
-	/** 领任务。整个领取是一个写事务，几个程序同时来领也不会领重。能领几条由这里算，多要也没用。@returns 领到的编号 */
+	/** 领任务。留给自己的先领；留给别人的，他在线就不碰，不在了谁都能领。整个领取是一个写事务，几个程序同时来领也不会领重。能领几条由这里算，多要也没用。@returns 领到的编号 */
 	claim(agent, most = Infinity) {
 		return this.tx(() => {
 			if (this.paused) return [];
 			let room = Math.min(most, this.#quota - this.count('issues', { owner: agent, status: ['claimed', 'changes_requested'] }));
-			const got = [];
-			for (const row of this.#store.all("select i.id,i.leaf from issues i join wbs w on w.id=i.leaf where i.status='open' order by w.prio desc,i.id")) {
+			const got = [], here = this.#here();
+			for (const row of this.#store.all("select i.id,i.leaf,i.who from issues i join wbs w on w.id=i.leaf where i.status='open' order by coalesce(i.who=?,0) desc,w.prio desc,i.id", agent)) {
 				if (room <= 0) break;
-				if (!this.#ready(this.leaf(row.leaf))) continue;
+				if (!this.#ready(this.leaf(row.leaf)) || (row.who !== agent && here.includes(row.who))) continue;
 				this.#update(row.id, { status: 'claimed', owner: agent, lease: this.#store.now() + this.#lease });
 				this.#log(row.id, 'claimed', 'agent', agent);
 				got.push(row.id); room -= 1;
