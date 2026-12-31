@@ -173,6 +173,8 @@ export interface ProjectOptions {
 	offLimits?: string[];
 	/** 返回 true 表示现在不要开新会话（比如内存紧张、宿主正在更新）。正在做的照常做完。恢复时调一次 look。 */
 	held?(): boolean;
+	/** 你另外设的上限：同时最多跑几次会话。和配置文件里的 max_sessions 取小的；返回 null 就是没设。改大了调一次 look。 */
+	limit?(): number | null;
 	/** 有变化，该重新画界面了。可能很频繁，自己合并。 */
 	changed?(): void;
 	/** 只在第一次接管时调用。 */
@@ -327,7 +329,7 @@ export class Project {
 	rest(): Promise<unknown>;
 	/** rest 以后接着做。 */
 	start(): Promise<unknown>;
-	/** 成员变了，或者 held 不再是 true 了：马上看一遍有没有活可以做。 */
+	/** 成员变了，或者 held 不再是 true、limit 变大了：马上看一遍有没有活可以做。 */
 	look(): void;
 	/** 关掉以后不能再用。要接着做，用同一个目录重新建一个。 */
 	close(): Promise<void>;
@@ -335,8 +337,8 @@ export class Project {
 	readonly ready: boolean;
 	/** human 人类叫停了；goal 目标正在修订；null 没有停。 */
 	readonly paused: 'human' | 'goal' | null;
-	/** 现在有几次会话在跑，最多同时跑几次。 */
-	readonly load: { running: number; limit: number | null };
+	/** 现在有几次会话在跑，最多同时跑几次。max 是配置文件里的 max_sessions，limit 是现在算数的那个。负责人不用等名额，所以 running 偶尔会多一两个。 */
+	readonly load: { running: number; limit: number | null; max: number | null };
 	/** 现在用哪种语言和人类说话。 */
 	readonly language: string;
 	view(): ProjectView;

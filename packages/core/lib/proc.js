@@ -91,20 +91,20 @@ export class Gate {
 	}
 }
 
-/** 最多同时运行 size 个。 */
+/**
+ * 最多同时运行 size 个，别的排队。size 可以是函数，随时会变；变大了叫一声 pump，排着的才知道。
+ * ahead：不排队，马上做，但照样占一个位子。
+ */
 export function limiter(size) {
+	const most = typeof size === 'function' ? size : () => size, queue = [];
 	let running = 0;
-	const queue = [];
-	const pump = () => {
-		while (running < size && queue.length > 0) {
-			running += 1;
-			void queue.shift()().finally(() => { running -= 1; pump(); });
-		}
-	};
-	return (work) => new Promise((resolve, reject) => {
-		queue.push(() => Promise.resolve().then(work).then(resolve, reject));
-		pump();
+	const begin = (one) => { running += 1; void one().finally(() => { running -= 1; pump(); }); };
+	const pump = () => { while (running < most() && queue.length > 0) begin(queue.shift()); };
+	const run = (work, { ahead = false } = {}) => new Promise((resolve, reject) => {
+		const one = () => Promise.resolve().then(work).then(resolve, reject);
+		if (ahead) begin(one); else { queue.push(one); pump(); }
 	});
+	return Object.assign(run, { pump });
 }
 
 /** 一次只跑一个。 */

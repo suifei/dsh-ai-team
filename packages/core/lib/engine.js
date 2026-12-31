@@ -47,18 +47,19 @@ export class Engine {
 	#meant = new Map();     // 问过的：chat 编号 → 对着提案说的这句话是什么意思
 	#obeyed = 0;            // 上一次停下、继续，听的是哪句话
 	#tell;                  // 任务库有变化，告诉宿主
+	#limit;                 // 宿主另外设的，同时最多几次会话
 	#rooted = new Set();    // 删不掉的工作目录（容器里的程序留下的文件）：不再每次都试，下次启动再说
 
 	/**
 	 * roster()：{ pmo, agents, qas }，每个成员 { name, models: [{ model, provider?, …宿主自己要的 }] }，models 从弱到强。配置里给角色指定了模型的，以配置为准。
-	 * held()：宿主暂时不允许开新会话（内存紧张、正在更新）时返回 true，正在做的照常做完。
+	 * held()：宿主暂时不允许开新会话（内存紧张、正在更新）时返回 true，正在做的照常做完。limit()：宿主另外设的，同时最多几次会话。
 	 * session(spec)：开一次模型会话，返回 { ended, text, steps, input, output, error }。
 	 * library：宿主里的资料，都只读。transcript(ref) 一次会话的经过，pages() 技能和 MCP，path(附件) 附件在本机的路径。
 	 * offLimits：宿主自己的文件和目录（代码、登录凭据），成员的工具碰不得。核心自己的不用写。
 	 * language：人类还没说过话时，用哪种语言和他说话。说过话以后，看他用的是哪种。
 	 * changed()：任务库有变化，界面该重新读了。
 	 */
-	static async open({ root, main, home, session, library = {}, vectors = null, offLimits = [], roster, config, language, now = Date.now, log = () => {}, held = () => false, changed = () => {} }) {
+	static async open({ root, main, home, session, library = {}, vectors = null, offLimits = [], roster, config, language, now = Date.now, log = () => {}, held = () => false, limit = () => null, changed = () => {} }) {
 		const probe = await inspect(root, main || undefined);
 		if (!probe.ready) throw Object.assign(new Problem(probe.what), { code: probe.code });
 		const rules = config ?? loadConfig(root, home), repo = open(root, main ?? probe.main, { cleared: (row) => log({ ev: 'core.git.lock', ...row }) });
@@ -68,7 +69,7 @@ export class Engine {
 				quota: rules.quota, lease: rules.lease_minutes * 60_000, exclusive: true, now, changed: () => engine?.#changed(),
 				render, language: (said) => languageFor(said, hub.get('language')), quiet: ['delivered', 'team'],      // 这两类不是说给人类听的话：一个是信号，一个只说一次守则在哪
 			});
-			engine = new Engine({ hub, repo, config: rules, session, library, vectors, offLimits: [dirname(fileIn(home)), ...offLimits], roster, now, log, held, changed });
+			engine = new Engine({ hub, repo, config: rules, session, library, vectors, offLimits: [dirname(fileIn(home)), ...offLimits], roster, now, log, held, limit, changed });
 			await repo.cleanup();
 			hub.recover();
 			if (language && hub.get('language') !== language) hub.tx(() => hub.set('language', language));
@@ -78,7 +79,7 @@ export class Engine {
 		} catch (error) { await engine?.kit.memory.close(); hub?.close(); throw error; }                 // 没开成就全部放开，改好以后才能再开
 	}
 
-	constructor({ hub, repo, config, session, library, vectors, offLimits, roster, now, log, held, changed }) {
+	constructor({ hub, repo, config, session, library, vectors, offLimits, roster, now, log, held, limit, changed }) {
 		Object.assign(this, { hub, repo, config, now, log, held });
 		this.#tell = changed;
 		const using = (role) => (member) => ({ ...member, models: config.roles[role].models?.map((row) => ({ provider: member.models[0]?.provider, ...row })) ?? member.models });
@@ -86,7 +87,8 @@ export class Engine {
 		this.gate = new Gate();
 		this.ci = new Ci({ hub, repo, gate: this.gate, config, log, refuse: (dir, command) => leaveAlone(repo.root, dir, { offLimits })('bash', { command }) });
 		this.runSession = session;
-		this.slots = limiter(config.max_sessions);
+		this.#limit = limit;
+		this.slots = limiter(() => this.limit);
 		this.kit = {
 			hub, repo, config, vectors, ci: this.ci, docs: new Docs(repo), team: new Team({ dir: repo.dir, hub, log }), ruleFiles: () => hub.get('rule_files') ?? ['AGENTS.md'], library: { transcript: async () => [], pages: async () => [], path: () => undefined, standing: () => [], ...library },
 			check: (copy, issue, options) => this.ci.check(copy, issue, options),
@@ -101,6 +103,10 @@ export class Engine {
 		this.kit.memory = openMemory(this.kit, repo.dir, log);
 	}
 	#changed() { if (!this.#ticking) this.kick(); this.#tell(); }
+	/** 同时最多几次会话：配置里写的，和宿主另外设的，取小的。 */
+	get limit() { const own = this.#limit(); return Number.isInteger(own) && own > 0 ? Math.min(own, this.config.max_sessions) : this.config.max_sessions; }
+	/** 成员、上限、能不能开会话，宿主那边有变化：马上看一遍，不等下一次轮询。 */
+	look() { this.slots.pump(); this.kick(); }
 
 	start() {
 		if (!this.#stopped) return;
@@ -216,7 +222,7 @@ export class Engine {
 			else if (result.steps > 0 && hub.get('outage')) hub.tx(() => hub.set('outage', null));
 			return { text: '', ...result, seen };
 		};
-		return spec.role === 'pmo' ? run() : this.slots(run);           // PMO 要随时能回应人类，不排队
+		return this.slots(run, { ahead: spec.role === 'pmo' });         // PMO 要随时能回应人类，不排队，但占名额
 	}
 	async #call(tool, args, spec, news) {
 		const { hub } = this;

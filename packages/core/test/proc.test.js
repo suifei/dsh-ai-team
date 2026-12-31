@@ -97,6 +97,9 @@ test('共享的一起跑；独占的等前面的都结束，自己跑；后来�
 test('最多同时几个；出错的不占位子；一次一个的按先后', async () => {
 	const slots = limiter(2), log = [], a = job(log, '甲'), b = job(log, '乙'), c = job(log, '丙'), all = [slots(a.work), slots(b.work), slots(c.work)];
 	await settle(); assert.deepEqual(log, ['甲开始', '乙开始']); b.done(); await settle(); assert.deepEqual(log.slice(2), ['乙结束', '丙开始']); a.done(); c.done(); assert.deepEqual(await Promise.all(all), ['甲', '乙', '丙']);
+	// 上限会变；改大了叫一声就接着放。插队的不用等，但占着位子
+	let most = 1; const flex = limiter(() => most), seen = [], [d, e, f, g] = ['丁', '戊', '己', '庚'].map((name) => job(seen, name)), rest = [flex(d.work), flex(e.work), flex(f.work)]; await settle(); assert.deepEqual(seen, ['丁开始']);
+	rest.push(flex(g.work, { ahead: true })); await settle(); assert.deepEqual(seen.splice(0), ['丁开始', '庚开始']); d.done(); await settle(); assert.deepEqual(seen.splice(0), ['丁结束'], '插队的占着唯一的位子'); most = 3; await settle(); assert.deepEqual(seen, []); flex.pump(); await settle(); assert.deepEqual(seen, ['戊开始', '己开始']); for (const one of [e, f, g]) one.done(); await Promise.all(rest);
 	const one = serial(), order = []; const bad = one(async () => { order.push(1); throw new Error('坏了'); }), next = one(async () => { order.push(2); await settle(); order.push(3); }), last = one(() => { order.push(4); });
 	await assert.rejects(bad, /坏了/); await next; await last; assert.deepEqual(order, [1, 2, 3, 4]);
 });

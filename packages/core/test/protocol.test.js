@@ -515,6 +515,10 @@ test('39 模型会话总数有上限，PMO 不排队', async (t) => {
 	p.engine.say('在吗'); await p.until(() => p.notices('reply').length > 0); assert.equal(p.notices('delivered').length, 0);
 	await p.until(() => p.notices('delivered').length === 1, 60_000);
 	assert.equal(peak, 2);
+	// 宿主另外设的：和配置里的取小的，写得不对就当没设；改大了说一声，马上生效
+	let own = 1, now = 0, most = 0; const hold = [], q = await project({ config: { max_sessions: 3, quota: 5 }, limit: () => own, leaves: Array.from({ length: 5 }, (_, k) => leaf(`K${k}`)), agent: async (s) => { now += 1; most = Math.max(most, now); await new Promise((go) => { hold.push(go); }); now -= 1; await coder(() => q.hub)(s); } });
+	t.after(q.close); await q.until(() => hold.length === 1); assert.equal(q.engine.limit, 1); for (const wrong of [null, undefined, 0, -1, 1.5, '2', 9]) { own = wrong; assert.equal(q.engine.limit, 3, String(wrong)); }
+	own = 2; q.engine.look(); await q.until(() => hold.length === 2); await q.until(() => q.engine.running.length > 2); assert.equal(now, 2, '还有任务领着，但没有名额'); own = null; q.engine.look(); await q.until(() => hold.length === 3); assert.equal(most, 3); for (let n = 0; n < 5; n += 1) { await q.until(() => hold.length > n); hold[n](); } await q.until(() => q.notices('delivered').length === 1, 60_000);
 });
 
 test('41 几个工程师轮流领任务，不会全被第一个领走', async (t) => {

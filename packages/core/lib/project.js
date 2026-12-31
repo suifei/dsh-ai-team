@@ -36,9 +36,9 @@ export class Project {
 	#halted = false;
 	#closing = null;
 
-	constructor({ root, home, language = 'en', session, roster, library, vectors, offLimits, held, now = Date.now, log = () => {}, tell, changed = () => {}, history = () => ({}) }) {
+	constructor({ root, home, language = 'en', session, roster, library, vectors, offLimits, held, limit, now = Date.now, log = () => {}, tell, changed = () => {}, history = () => ({}) }) {
 		const safe = (work, ev) => { try { return work(); } catch (error) { log({ ev, message: error?.message ?? String(error) }); return undefined; } };
-		this.#host = { root, home, language, session, roster, library, vectors, offLimits, held, now, log, tell, changed: () => safe(changed, 'core.changed.fail'), history: () => safe(history, 'core.history.fail') ?? {} };
+		this.#host = { root, home, language, session, roster, library, vectors, offLimits, held, limit, now, log, tell, changed: () => safe(changed, 'core.changed.fail'), history: () => safe(history, 'core.history.fail') ?? {} };
 	}
 
 	// ---------------------------------------------------------------- 开工和关闭
@@ -47,8 +47,8 @@ export class Project {
 	get ready() { return this.#engine !== null && !this.#closing; }
 	/** 放下所有在跑的会话，不再开新的，任务和记录都还能看。归档的项目停在这里。start 接着做。 */
 	rest() { this.#awake = false; return this.#next(() => this.#engine?.rest()); }
-	/** 成员变了，或者宿主又允许开会话了：马上看一遍有没有活可以做，不等下一次轮询。 */
-	look() { this.#engine?.kick(); }
+	/** 成员变了，或者宿主又允许开会话了、改了上限：马上看一遍有没有活可以做，不等下一次轮询。 */
+	look() { this.#engine?.look(); }
 	start() { this.#awake = true; return this.#next(() => { this.#engine?.start(); }); }
 	/** 关掉以后不能再用；要接着做，重新建一个。 */
 	close() {
@@ -73,13 +73,13 @@ export class Project {
 
 	async #open() {
 		if (this.#engine) return;
-		const { root, home, session, roster, library, vectors, offLimits, held, now, log, changed } = this.#host, { language } = this, config = loadConfig(root, home), probe = await inspect(root, config.main);
+		const { root, home, session, roster, library, vectors, offLimits, held, limit, now, log, changed } = this.#host, { language } = this, config = loadConfig(root, home), probe = await inspect(root, config.main);
 		if (!probe.ready) {
 			if (this.#asked !== probe.code) { this.#asked = probe.code; this.#answer(await this.#offer(probe)); }
 			return;
 		}
 		this.#asked = null;
-		const engine = await Engine.open({ root, main: probe.main, home, config, language, session, roster, library, vectors, offLimits, held, now, log, changed: () => { changed(); queueMicrotask(() => this.#deliver()); } });
+		const engine = await Engine.open({ root, main: probe.main, home, config, language, session, roster, library, vectors, offLimits, held, limit, now, log, changed: () => { changed(); queueMicrotask(() => this.#deliver()); } });
 		if (this.#closing) { await engine.stop(); return; }
 		this.#engine = engine;
 		this.#adopt(probe.main);
@@ -189,8 +189,8 @@ export class Project {
 	}
 
 	// ---------------------------------------------------------------- 给界面看的
-	/** 现在有几次模型会话在跑，最多同时跑几次。 */
-	get load() { return { running: this.ready ? this.#engine.hub.runs.busy : 0, limit: this.#engine?.config.max_sessions ?? null }; }
+	/** 现在有几次模型会话在跑，最多同时跑几次。max 是配置文件里写的，宿主另外设了更小的，limit 就更小。 */
+	get load() { return { running: this.ready ? this.#engine.hub.runs.busy : 0, limit: this.#engine?.limit ?? null, max: this.#engine?.config.max_sessions ?? null }; }
 	/** human 人类叫停了；goal 目标正在修订；null 没有停。 */
 	get paused() { return this.ready ? this.#engine.hub.paused : this.#halted ? 'human' : null; }
 	/** 目标、任务、留言、共识、谁在忙、什么在等人类，文字都用人类的语言写好。每次都是重新读的，改了也没有用。没开工时都是空的。 */
