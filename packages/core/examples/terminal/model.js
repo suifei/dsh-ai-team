@@ -55,6 +55,6 @@ export async function ask({ url, key, body, signal, quiet = 2 * 3600_000 }) {
 			}
 		}
 	} catch (error) { throw error instanceof ModelError || signal?.aborted ? error : new ModelError(`The reply broke off: ${error.message}`, 'wait'); }
-	if (!reply.finish) throw new ModelError('The reply broke off before it was finished', 'wait');
+	if (!reply.finish || /^(abort|error)/.test(reply.finish)) throw new ModelError('The reply broke off before it was finished', 'wait');
 	return reply;
 }

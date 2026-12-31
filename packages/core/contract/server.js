@@ -10,8 +10,8 @@ const USAGE = { prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 600
 
 /**
  * plays：模型名 → 剧本 (request, n) => 这一步怎么回答，n 从 1 起。回答的写法：
- * { text, think, calls: [{ name, args }], finish, usage, status, code, message, hold }
- * args 是对象，或者一段原样发出去的文字；status 是 HTTP 状态码；hold 等它完成了再回答。
+ * { text, think, calls: [{ name, args }], finish, usage, status, code, message, broken, hold }
+ * args 是对象，或者一段原样发出去的文字；status 是 HTTP 状态码；broken 是已经开始回答了才报的错，状态码是 200；hold 等它完成了再回答。
  * @returns {Promise<{ url: string, asked: Record<string, object[]>, close: () => Promise<void> }>}
  */
 export async function modelServer(plays) {
@@ -27,6 +27,7 @@ export async function modelServer(plays) {
 			if (step.hold) await Promise.race([step.hold, new Promise((resolve) => { res.once('close', resolve); })]);
 			if (res.destroyed) return;
 			if (step.status) { res.writeHead(step.status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: step.message ?? `HTTP ${step.status}`, type: 'server_error', code: step.code ?? null } })); return; }
+			if (step.broken) { const fault = JSON.stringify({ error: { message: step.broken, type: 'server_error', code: null } }); if (body.stream) { res.writeHead(200, { 'content-type': 'text/event-stream' }).write(`data: ${JSON.stringify({ id: `chat-${log.length}`, object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'half ' }, finish_reason: null }] })}\n\n`); setTimeout(() => res.end(`data: ${fault}\n\n`), 5); } else res.writeHead(200, { 'content-type': 'application/json' }).end(fault); return; }
 			const calls = (step.calls ?? []).map((call, at) => ({ id: `call_${log.length}_${at}`, type: 'function', function: { name: call.name, arguments: typeof call.args === 'string' ? call.args : JSON.stringify(call.args ?? {}) } }));
 			const finish = step.finish ?? (calls.length > 0 ? 'tool_calls' : 'stop'), usage = step.usage ?? USAGE, head = { id: `chat-${log.length}`, created: Math.floor(Date.now() / 1000), model: body.model };
 			if (!body.stream) {

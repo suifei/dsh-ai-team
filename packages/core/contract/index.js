@@ -81,7 +81,7 @@ export const CHECKS = [
 		for (const more of [{}, { brief: `TOOL=${shell}`, baseTools: [shell] }]) { asked.length = 0; const stop = new AbortController(), at = Date.now(), running = open({ signal: stop.signal, ...more }); while (asked.length === 0) await sleep(20); await sleep(700); stop.abort(); const result = await running; assert.equal(result.ended, 'aborted'); assert.ok(Date.now() - at < 12_000, `叫停以后过了 ${Date.now() - at} 毫秒才停`); }
 		await sleep(3500); assert.equal(existsSync(join(dir, 'late.txt')), false, '叫停以后命令还在跑'); assert.equal((await open({ signal: AbortSignal.abort() })).ended, 'aborted'); assert.equal(asked.length, 1, '叫停过的不该再问模型');
 	} },
-	{ id: 'retry', name: '模型服务抖一下：等一等接着来，前面读过的都还在；到了 patience 还不好才算 down', play: (_, n) => n === 2 ? { status: 503, message: 'Service Unavailable' } : n === 1 ? call('note', { text: 'a' }) : { text: 'end' }, check: async ({ open, asked }) => {
+	{ id: 'retry', name: '模型服务抖一下：等一等接着来，前面读过的都还在；到了 patience 还不好才算 down', play: (_, n) => [null, call('note', { text: 'a' }), { status: 503, message: 'Service Unavailable' }, { broken: 'The server had an error while processing your request.' }][n] ?? { text: 'end' }, check: async ({ open, asked }) => {
 		const result = await open({ patience: 60_000, tools: [note(() => 'remember this')] }); assert.equal(result.ended, 'done', result.error); assert.equal(result.text, 'end'); assert.ok(results(asked.at(-1)).some((text) => text.includes('remember this')));
 	} },
 	{ id: 'down', name: '模型服务一直不行、密钥不对：不能当成做完了，带回原因', play: ({ model }) => model.endsWith('key') ? { status: 401, code: 'invalid_api_key', message: 'Incorrect API key provided' } : { status: 503, message: 'Service Unavailable' }, models: ['key'], check: async ({ open }) => {

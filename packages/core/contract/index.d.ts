@@ -34,6 +34,8 @@ export interface Reply {
 	status?: number;
 	message?: string;
 	code?: string;
+	/** 已经开始回答了才报的错：状态码是 200，回答到一半变成一句错误。 */
+	broken?: string;
 	/** 等它完成了再回答。 */
 	hold?: Promise<unknown>;
 }

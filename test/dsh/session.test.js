@@ -77,7 +77,8 @@ test('做到一半模型服务报 5xx：算服务中断，不算工程师做不�
 		return (await createDshSession({ service: (name) => name === 'agents' ? agents : undefined })({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], brief: '', system: '' })).ended;
 	};
 	// 有的网关只转一句话，不带状态码
-	for (const message of ['Internal server error', '502 Bad Gateway', 'Service Unavailable', 'upstream: Gateway Timeout', 'The engine is currently overloaded']) assert.equal(await ends({ code: 'PI_AI_ERROR', message }), 'down', message);
+	for (const message of ['Internal server error', '502 Bad Gateway', 'Service Unavailable', 'upstream: Gateway Timeout', 'The engine is currently overloaded', 'The server had an error while processing your request.', 'The server encountered an internal error', 'server_error', '502 {"title":"x","status":502}', 'HTTP 520: web server is down', '429 slow down', '408 too slow']) assert.equal(await ends({ code: 'PI_AI_ERROR', message }), 'down', message);
+	for (const message of ['400 The server returned an error: bad schema', '422 unprocessable', '看不懂的错误']) assert.equal(await ends({ code: 'PI_AI_ERROR', message }), 'error', message);
 	assert.equal(await ends({ code: 'PI_AI_ERROR', message: '参数不对', status: 503 }), 'down');
 	assert.equal(await ends({ code: 'PI_AI_ERROR', message: 'tool call is malformed' }), 'error');
 });
@@ -182,7 +183,9 @@ test('模型服务临时出错（502、断线）：原地等一等再发，会�
 	const waits = []; for (let n = 0; n < 40; n += 1) { const row = await wait(dropped); waits.push(row); if (row === null) break; }
 	assert.deepEqual(waits.slice(0, 6), [5, 10, 20, 40, 60, 60]); assert.equal(waits.at(-1), null); assert.ok(waits.reduce((sum, row) => sum + row, 0) <= 600 && waits.length > 10, '断续满 10 分钟才放弃');
 	emit('assistant/message', { message: { content: [] } }); assert.equal(await wait(dropped), 5, '恢复过就重新计时');
-	for (const failure of [{ code: 'AUTH', status: 401, message: '密钥不对' }, { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'maximum context length' }, { code: 'PI_AI_ERROR', message: '看不懂的错误' }]) assert.equal(await wait(failure), null, '等也没用的不等');
+	for (const failure of [{ code: 'AUTH', status: 401, message: '密钥不对' }, { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'maximum context length' }, { code: 'PI_AI_ERROR', message: '400 参数不对' }, { status: 422, message: '参数不对' }]) assert.equal(await wait(failure), null, '等也没用的不等');
+	for (const message of ['The server had an error while processing your request.', 'Provider finish_reason: abort', '看不懂的错误']) { emit('assistant/message', { message: { content: [] } }); assert.equal(await wait({ code: 'PI_AI_ERROR', message }), 5, `${message}：不等的话，读过的全部作废`); }
+	const odd = []; for (let n = 0; n < 40; n += 1) { const row = await wait({ code: 'PI_AI_ERROR', message: '看不懂的错误' }); odd.push(row); if (row === null) break; } assert.equal(odd.at(-1), null, '说不清的也不会一直等下去');
 	assert.equal(await wait({ ...bad, providerRetryAfterMs: 3600_000 }), null, '要等得太久就先收场，由外层过一会儿再来');
 	assert.equal(await wait(bad, async () => ({ kind: 'retry' })), 0, '宿主自己已经决定重试，不重复等');
 	const stop = new AbortController(), pending = finish(bad, undefined, stop.signal); await flush(); stop.abort(); assert.equal(await pending, undefined, '人类叫停时不再等');
