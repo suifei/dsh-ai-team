@@ -23,7 +23,7 @@ export function fakeHost(brains, sessions = []) {
 					const role = /You are an engineer on this team/.test(row.system) ? 'agent' : /You are a QA on this team/.test(row.system) ? 'qa' : 'pmo', brief = message.content[0].text; let concluded = false;
 					row.role = role; row.brief = brief; row.attached = message.content.slice(1);
 					const turn = (content) => { emit('step/start'); emit('assistant/message', { message: { content }, usage: { inputTokens: 100, cacheReadTokens: 400, outputTokens: 20 } }); emit('step/end'); };
-					const s = { brief, cwd: meta.cwd, put: (files) => put(meta.cwd, files), async call(name, args = {}) { turn([]); if (stopped || signal?.aborted) throw new Error('stop'); const text = await row.tools.get(name).execute(args, { concludeTurn: () => { concluded = true; } }); if (concluded) throw new Error('stop'); return text; } };
+					const s = { brief, cwd: meta.cwd, guard: (name, args) => row.guards.map((check) => check({ name, arguments: args })).find(Boolean), put: (files) => put(meta.cwd, files), async call(name, args = {}) { turn([]); if (stopped || signal?.aborted) throw new Error('stop'); const text = await row.tools.get(name).execute(args, { concludeTurn: () => { concluded = true; } }); if (concluded) throw new Error('stop'); return text; } };
 					let text = '';
 					try { text = await brains[role](s) ?? ''; } catch (error) { if (error.message !== 'stop') row.error = error; }
 					if (text) turn([{ type: 'text', text }]);

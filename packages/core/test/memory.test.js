@@ -46,17 +46,17 @@ test('按关键词找遍所有记录，结果写明在哪一份里；也能只�
 
 test('仓库文档、技能、MCP、人类发的附件、人类放在主目录里的文件，都用同一个工具查得到', async (t) => {
 	const got = {}, long = Array.from({ length: 200 }, (_, n) => `第 ${n + 1} 条：${n % 90 === 10 ? '金额一律存整数分' : '说明文字'.repeat(4)}`).join('\n');
-	const library = { pages: async () => [{ id: 'skill 发版', about: '怎么发版', load: async () => '先跑测试，再改版本号' }, { id: 'MCP jira', about: 'connected; tools: find', load: async () => 'find：查工单' }], path: (block) => `/附件/${block.attachment.name}` };
+	const library = { pages: async () => [{ id: 'skill 发版', about: '怎么发版', load: async () => '先跑测试，再改版本号' }, { id: 'MCP jira', about: 'connected; tools: find', load: async () => 'find：查工单' }], path: (file) => `/附件/${file.at}` };
 	const p = await project({ files: { ...BASE, 'docs/设计.md': `# 存储设计\n\n${long}\n`, 'README.md': '# 示例\n' }, library, leaves: [leaf('a')], autostart: false,
 		agent: async (s) => {
 			for (const [name, args] of Object.entries({ list: {}, doc: { id: 'docs/设计.md' }, short: { id: '设计.MD' }, inside: { id: 'docs/设计.md', find: '整数分' }, find: { find: '整数分' }, docs: { id: '文档' }, skills: { id: '技能' }, skill: { id: '技能 发版' }, same: { id: 'skill 发版' }, mcp: { id: 'mcp' }, server: { id: 'MCP jira' }, chat: { id: '对话' }, name: { find: '样例.csv' }, project: { id: '项目' }, miss: { find: '绝对没有的词' } })) got[name] = await s.call('read_memory', args);
 			await coder(() => p.hub)(s);
 		} });
-	t.after(p.close); put(p.root, { '价目表.txt': '苹果 3 元\n' }); p.engine.say('按样例做', [{ type: 'file', attachment: { attachmentId: `sha256:${'a'.repeat(64)}`, bytes: 3, name: '样例.csv' } }]);
+	t.after(p.close); put(p.root, { '价目表.txt': '苹果 3 元\n' }); p.engine.say('按样例做', [{ type: 'file', name: '样例.csv', at: '样例.csv' }]);
 	p.hub.tx(() => p.hub.set('human_files', { '价目表.txt': { mark: 'x', use: 'use', note: '价格以它为准' } })); p.engine.start(); await p.until(() => p.notices('delivered').length === 1);
 	assert.match(got.list, /docs\/设计\.md: 存储设计/); assert.match(got.list, /- skill: 1; the id “skill” lists them\n- MCP: 1; the id “MCP” lists them/); assert.match(got.docs, /README\.md: 示例/);
 	assert.match(got.doc, /第 200 条/); assert.equal(got.short, got.doc, '只写文件名、大小写不同也认得'); assert.match(got.inside, /^Found in 3 places in docs\/设计\.md:/); for (const n of [11, 101, 191]) assert.match(got.inside, new RegExp(`第 ${n} 条：金额`));
-	assert.match(got.find, /- docs\/设计\.md \| document, line 13, 103, 193: /); assert.match(got.skills, /skill 发版: 怎么发版/); assert.match(got.skill, /先跑测试，再改版本号/); assert.equal(got.same, got.skill); assert.match(got.mcp, /MCP jira: connected/); assert.match(got.server, /查工单/);
+	assert.match(got.find, /- docs\/设计\.md \| Document, lines 13, 103, 193: /); assert.match(got.skills, /skill 发版: 怎么发版/); assert.match(got.skill, /先跑测试，再改版本号/); assert.equal(got.same, got.skill); assert.match(got.mcp, /MCP jira: connected/); assert.match(got.server, /查工单/);
 	assert.match(got.chat, /\(file 样例\.csv at \/附件\/样例\.csv\)/); assert.match(got.name, /- chat 1 \| /); assert.ok(got.project.includes(`${join(p.root, '价目表.txt')}: 价格以它为准`), got.project); assert.match(got.miss, /^Nothing found for “绝对没有的词”\. Try other words, or the same in another language\./);
 });
 

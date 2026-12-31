@@ -32,17 +32,19 @@ create table if not exists attempts(id integer primary key, issue integer not nu
 	verdict text not null, before text, after text, sha text, note text, at integer not null);
 create table if not exists runs(id integer primary key, issue integer, epoch integer not null default 0, role text not null, member text not null, model text, kind text not null, steps integer not null,
 	input integer not null, output integer not null, cached integer not null default 0, ms integer not null, outcome text not null, at integer not null, ref text, text text);
-create table if not exists notices(id integer primary key, kind text not null, text text not null, issue integer, sent integer not null default 0, at integer not null);
-create table if not exists chat(id integer primary key, who text not null, text text not null, state text not null, at integer not null, files text);
+create table if not exists notices(id integer primary key, kind text not null, text text not null, issue integer, sent integer not null default 0, at integer not null, answers text);
+create table if not exists chat(id integer primary key, who text not null, text text not null, state text not null, at integer not null, files text, taken integer, now integer not null default 0, offer integer, ref text);
 create table if not exists agreements(id integer primary key, kind text not null, text text not null, why text not null, applies text not null default '[]', by text not null, said integer,
 	issue integer, run integer, replaces integer, state text not null, live integer, at integer not null);
 create table if not exists kv(k text primary key, v text not null);`;
 
 /**
  * 老版本建的库，打开时改成现在的样子。每一步是一个事务：写到一半断电，整步退回，下次重来。
- * 第 0 步之前的库没有编号，列也可能不全，先补齐。第 1 步：谁说的、共识的种类、暂停的原因，原来存的是中文，改成固定的代号；给次数限制计数的两列早就不用了，去掉。
+ * 第 0 步之前的库没有编号，列也可能不全，先补齐。第 1 步：谁说的、共识的种类、暂停的原因，原来存的是中文，改成固定的代号；给次数限制计数的两列早就不用了，去掉；
+ * 人类点了头、还没照着做的提案，原来单独记着，现在和别的话一起排队。
  */
-const OLD_COLUMNS = [['runs', 'cached', 'integer not null default 0'], ['chat', 'files', 'text'], ['runs', 'ref', 'text'], ['runs', 'text', 'text'], ['issues', 'agreed', 'integer'], ['issues', 'unjudged', 'integer not null default 0']];
+const OLD_COLUMNS = [['runs', 'cached', 'integer not null default 0'], ['chat', 'files', 'text'], ['runs', 'ref', 'text'], ['runs', 'text', 'text'], ['issues', 'agreed', 'integer'], ['issues', 'unjudged', 'integer not null default 0'],
+	['chat', 'taken', 'integer'], ['chat', 'now', 'integer not null default 0'], ['chat', 'offer', 'integer'], ['chat', 'ref', 'text'], ['notices', 'answers', 'text']];
 const OLD_AGREEMENTS = 'kind text not null, text text not null, why text not null, applies text not null default \'[]\', by text not null, said integer, issue integer, run integer, replaces integer, state text not null, live integer, at integer not null';
 const STEPS = [(db) => {
 	const columns = (table) => db.prepare(`pragma table_info(${table})`).all().map((row) => row.name);
@@ -61,10 +63,12 @@ const STEPS = [(db) => {
 		update attempts set note = json_array(note) where note is not null;
 		insert or replace into kv select 'halted', 'true' from kv where k = 'paused' and v = '"人类叫停"';
 		insert or replace into kv select 'revising', 'true' from kv where k = 'paused' and v = '"目标调整"';
-		delete from kv where k = 'paused';`);
+		delete from kv where k = 'paused';
+		update chat set state = 'new', offer = (select cast(v as integer) from kv where k = 'confirmed') where id = (select id from chat where who = 'human' order by state = 'done' desc, id desc limit 1) and exists(select 1 from kv where k = 'confirmed' and v <> 'null');
+		delete from kv where k = 'confirmed';`);
 }];
 
-const JSON_COLUMNS = new Set(['applies', 'files', 'checks', 'deps', 'scope', 'declared', 'best_score', 'base_score', 'before', 'after', 'goals', 'say', 'note']);
+const JSON_COLUMNS = new Set(['applies', 'files', 'checks', 'deps', 'scope', 'declared', 'best_score', 'base_score', 'before', 'after', 'goals', 'say', 'note', 'answers']);
 /** 共识的种类，最后一种只用来取消旧的，不带新内容。 */
 export const CANCEL = 'cancel', KINDS = ['requirement', 'design', 'convention', 'fact'];
 /** 留言是谁说的。工程师写名字，其余写角色。 */
@@ -75,11 +79,13 @@ const rankOf = (row) => ({ human: 3, pmo: 2, agent: 1 })[authorOf(row)];
 const alike = (a, b) => a.kind === CANCEL ? b.kind === CANCEL && a.replaces === b.replaces : a.text === b.text && JSON.stringify(a.applies) === JSON.stringify(b.applies);
 /** 一条共识要大家做什么，一句话。 */
 export const ruleOf = (row, language) => row.kind === CANCEL ? render(msg('cancelling', { id: row.replaces }), language) : row.text;
+/** 提到一条变化时怎么称呼它：取消的说被取消的是哪一条。 */
+export const refOf = (row) => msg('agreement_ref', row.kind === CANCEL ? { id: row.replaces, gone: true } : { id: row.id, gone: false });
 /** 谁定的：human、pmo、agent。看的是凭什么定的，不看名字，成员叫什么都行。 */
 export const authorOf = ({ said, issue }) => said !== null ? 'human' : issue === null ? 'pmo' : 'agent';
 const BUSY = "('claimed','changes_requested')";
-const LEAF_EDITABLE = new Set(['title', 'detail', 'accept', 'checks', 'kind', 'deps', 'prio', 'scope', 'goal', 'setup']);
-const ISSUE_EDITABLE = new Set(['title', 'detail', 'accept', 'checks', 'scope']);
+export const LEAF_EDITABLE = new Set(['title', 'detail', 'accept', 'checks', 'kind', 'deps', 'prio', 'scope', 'goal', 'setup']);
+export const ISSUE_EDITABLE = new Set(['title', 'detail', 'accept', 'checks', 'scope']);
 const pack = (key, value) => JSON_COLUMNS.has(key) ? JSON.stringify(value ?? null) : typeof value === 'boolean' ? Number(value) : value ?? null;
 const unpack = (row) => {
 	if (row === undefined) return undefined;
@@ -93,6 +99,16 @@ const listOf = (value, what) => {
 	if (!Array.isArray(value) || value.some((item) => textOf(item) === '')) refuse(`${what} must be a list of texts`);
 	return value.map(textOf);
 };
+
+/**
+ * 一个项目同一时间只能由一个程序管。两个一起管，同一条任务会有两个人做，主分支也会互相抢。
+ * 借用数据库的文件锁：锁跟着进程走，进程没了锁就没了，断电也不会留下解不开的锁。@returns 放开
+ */
+export function own(file) {
+	const db = new DatabaseSync(file, { timeout: 0 });
+	try { db.exec('begin exclusive'); } catch (error) { db.close(); throw error.errcode === 5 ? new Problem(msg('in_use')) : error; }
+	return () => db.close();
+}
 
 export class Hub {
 	#db;
@@ -146,7 +162,7 @@ export class Hub {
 	leaf(id) { return this.one('select * from wbs where id=?', id); }
 	issueOf(leaf) { return this.one('select * from issues where leaf=? order by id desc limit 1', leaf); }
 	/** 任务里的留言。程序写的那些，用要看的人的语言写出来；不指定就是给模型看的英文。 */
-	talk(id, language = 'en') { return this.all('select * from comments where issue=? order by id', id).map(({ say, ...row }) => ({ ...row, who: ROLES[row.role] ?? row.member, body: say ? render(say, language) : row.body })); }
+	talk(id, language = 'en') { return this.all('select * from comments where issue=? order by id', id).map(({ say, ...row }) => ({ ...row, auto: Boolean(say), who: ROLES[row.role] ?? row.member, body: say ? render(say, language) : row.body })); }
 	attempts(id, epoch) { return this.all('select * from attempts where issue=? and epoch=? order by id', id, epoch); }
 	/** 为什么停着：human 人类叫停了，goal 目标正在修订。两件事各记各的，可以同时有；人类叫停的优先，只有人类能解除。 */
 	get paused() { return this.get('halted') ? 'human' : this.get('revising') ? 'goal' : null; }
@@ -161,7 +177,7 @@ export class Hub {
 	#emit(type, id) { this.#run('insert into events(type,issue) values(?,?)', type, id); }
 	/** 和人类说话用哪种语言：看人类最近说的话。还没说过话的，用宿主给的；都不知道就用英文。 */
 	get language() { return languageFor(this.all("select text from chat where who='human' order by id desc limit 20").map((row) => row.text), this.get('language')); }
-	#notice(kind, what, issue) { this.#run('insert into notices(kind,text,issue,at) values(?,?,?,?)', kind, render(what, this.language), issue, this.now()); }
+	#notice(kind, what, issue, answers = null) { this.#run('insert into notices(kind,text,issue,at,answers) values(?,?,?,?,?)', kind, render(what, this.language), issue, this.now(), answers && pack('answers', answers)); }
 	/** 需要让人类看到的话。由外层一条一条转发到对话里，交到了才划掉（told）。 */
 	notice(kind, what, issue = null) { this.#notice(kind, what, issue); this.onChange(); }
 	untold() { return this.one('select * from notices where sent=0 order by id limit 1'); }
@@ -172,7 +188,7 @@ export class Hub {
 	setCommands({ build, test, integration }) {
 		const commands = { build: textOf(build), test: textOf(test), integration: textOf(integration) };
 		if (!commands.build || !commands.test || !commands.integration) refuse('Give all three commands: build, test and integration. Write “none” for a step the project does not have');
-		this.tx(() => { this.set('commands', commands); this.set('commands_ok', null); });
+		this.tx(() => { this.set('commands', commands); this.set('commands_ok', null); this.set('main_tests', null); });      // 换了命令，数法也变了
 	}
 	commandsVerified(ok, detail = '') { this.tx(() => { this.set('commands_ok', ok); this.set('commands_detail', detail); }); this.publish(); }
 
@@ -212,11 +228,11 @@ export class Hub {
 	drafts(id) { return this.all("select * from agreements where issue=? and state='draft' order by id", id); }
 	/** 生效到第几条了。编号按提出的先后排，工程师先提的可能后生效，所以判断新旧只能看生效的先后（live）。 */
 	get live() { return this.count('select coalesce(max(live),0) n from agreements'); }
-	/** since 之后才有的、和这条任务有关的变化。范围变窄或者取消时，原来受它约束的任务也要知道。 */
+	/** since 之后才有的、和这条任务有关的变化。范围变窄或者取消时，原来受它约束的任务也要知道。这条任务自己提的不算，它是随产物一起审过的。 */
 	changes(issue, since) {
 		if (since == null) return [];
 		const aimed = new Set(this.drafts(issue.id).map((row) => row.replaces));
-		return this.all("select * from agreements where live>? and state='active' order by live", since).filter((row) => this.#affects(row, issue) || this.ancestors(row).some((old) => aimed.has(old.id)));
+		return this.all("select * from agreements where live>? and state='active' order by live", since).filter((row) => row.issue !== issue.id && (this.#affects(row, issue) || this.ancestors(row).some((old) => aimed.has(old.id))));
 	}
 	#concerns(row, issue) { return row.applies.length === 0 || row.applies.includes(issue.leaf) || row.applies.includes(this.leaf(issue.leaf)?.goal); }
 	#affects(row, issue) { return [row, ...this.ancestors(row)].some((one) => this.#concerns(one, issue)); }
@@ -226,7 +242,7 @@ export class Hub {
 		return { doing: rows.filter((issue) => issue.status !== 'closed' && issue.status !== 'open'), done: rows.filter((issue) => issue.result === 'done') };
 	}
 	/** 它取代了谁，谁又取代了更早的谁。 */
-	ancestors(row) { const rows = []; for (let old = row; old?.replaces != null;) { old = this.agreed(old.replaces); if (!old || rows.some((one) => one.id === old.id)) break; rows.push(old); } return rows; }
+	ancestors(row) { const rows = []; for (let old = row; old.replaces !== null;) { old = this.agreed(old.replaces); rows.push(old); } return rows; }
 	/** 谁取代了它。 */
 	heir(id) { return this.one("select * from agreements where replaces=? and state in ('active','replaced') order by live desc limit 1", id); }
 	/** 这条任务里提的共识要取代的那一条，已经先被别人取代了。这时两条都生效就会互相矛盾，必须重新定。 */
@@ -289,7 +305,7 @@ export class Hub {
 		const clash = this.outdated(id), rows = this.changes(this.issue(id), since);
 		if (clash.length > 0) this.sendBack(id, msg('outdated', { rows: clash }), false);
 		else if (rows.length > 0) {
-			this.say(id, 'system', msg('recheck', { changed: rows.map((row) => msg('agreement_ref', row.kind === CANCEL ? { id: row.replaces, gone: true } : { id: row.id, gone: false })) }));
+			this.say(id, 'system', msg('recheck', { changed: rows.map(refOf) }));
 			this.#update(id, { status: 'in_review', reviewer: null });
 		}
 		return clash.length + rows.length > 0;
@@ -298,7 +314,7 @@ export class Hub {
 
 	// ---------------------------------------------------------------- PMO：WBS
 	/**
-	 * goals: [{id}]，内容取人类确认过的原文，leaves: [{id,goal,title,detail,accept,checks,kind,deps,prio,setup,scope}]，change: {id: 字段}，drop: [id]。
+	 * goals: 目标编号，内容取人类确认过的原文，leaves: [{id,goal,title,detail,accept,checks,kind,deps,prio,setup,scope}]，change: {id: 字段}，drop: [id]。
 	 * confirm：人类确认过的提案编号，只能用一次。没有它就是 PMO 自己补充任务，计入该目标的补充轮次。
 	 */
 	saveWbs({ goals = [], leaves = [], change = {}, drop = [], confirm = null } = {}) {
@@ -307,9 +323,8 @@ export class Hub {
 			const proof = this.#confirmed(confirm);
 			if (confirm != null && !proof) refuse(`Proposal #${confirm} has not been confirmed by the human`);
 			const fresh = proof !== null && !proof.used;
-			for (const goal of goals) {
-				const agreed = proof?.goals.find((row) => row.id === goal.id);
-				if (!agreed || (goal.text !== undefined && textOf(goal.text) !== agreed.text)) refuse(`Goal ${goal.id} is not what the human confirmed. Only the human decides on new or changed goals`);
+			for (const id of goals) {
+				const agreed = proof?.goals.find((row) => row.id === id) ?? refuse(`Goal ${id} is not what the human confirmed. Only the human decides on new or changed goals`);
 				this.#run("insert into goals(id,text) values(?,?) on conflict(id) do update set text=excluded.text, state='open', extra=0", agreed.id, agreed.text);
 			}
 			if (fresh) this.#run('update proposals set used=1 where id=?', confirm);
@@ -512,7 +527,7 @@ export class Hub {
 	#mine(agent, id) {
 		const issue = this.need(id);
 		if (issue.result === 'void') refuse('This task has been cancelled');
-		if (issue.owner !== agent) refuse('This task now belongs to someone else');
+		if (issue.owner !== agent) refuse(issue.owner === null ? 'This task has been taken back and is open again' : 'This task now belongs to someone else');
 		if (issue.status !== 'claimed' && issue.status !== 'changes_requested') refuse(`This task is ${issue.status}, so nothing can be handed in`);
 		return issue;
 	}
@@ -642,25 +657,49 @@ export class Hub {
 	}
 
 	// ---------------------------------------------------------------- 对话
-	/** files 是随这句话发来的图片和文件（宿主附件存储里的引用，不是内容）。 */
-	hear(text, state = 'new', files = []) { return this.tx(() => Number(this.#run('insert into chat(who,text,state,at,files) values(?,?,?,?,?)', 'human', text, state, this.now(), files.length > 0 ? pack('files', files) : null).lastInsertRowid)); }
+	/**
+	 * 人类说的话排着队，一次给 PMO 一句，答完再给下一句。state：new 排着队；taken 给了 PMO，还没答完；done 答过了，或者程序当场办了；withdrawn 没轮到就撤回了。
+	 * files 是随这句话发来的图片和文件（指向宿主存的那一份，不是内容）。now：不排队，送进正在跑的会话。offer：这句话是点头，PMO 照着这份提案做，不用再回答。ref：宿主自己的编号。
+	 */
+	hear(text, state = 'new', files = [], { now = false, offer = null, ref = null } = {}) {
+		return this.tx(() => Number(this.#run('insert into chat(who,text,state,at,files,now,offer,ref) values(?,?,?,?,?,?,?,?)', 'human', text, state, this.now(), files.length > 0 ? pack('files', files) : null, Number(now), offer, ref).lastInsertRowid));
+	}
 	/** 接管时带进来的旧对话。写明是谁说的：团队以前的回复不能算成人类的话，不然能拿它当“人类定的”。 */
 	recall(who, text, files = [], at = this.now()) { this.tx(() => this.#run("insert into chat(who,text,state,at,files) values(?,?,'done',?,?)", who, text, at, files?.length > 0 ? pack('files', files) : null)); }
 	/** 以 PMO 的名义回话。what 是 PMO 写的文字，或者程序的一句话。 */
-	reply(what) { this.tx(() => { const text = render(what, this.language); this.#run("insert into chat(who,text,state,at) values('pmo',?,'done',?)", text, this.now()); this.#notice('reply', text, null); }); }
-	unheard() { return this.all("select * from chat where state='new' order by id"); }
-	heard(id) { this.tx(() => this.#run("update chat set state='done' where state='new' and id<=?", id)); }
-	/** 人类看到的整个对话：双方说的话，加上提案、提问和程序的提醒。后几样不在 chat 里，不合进来的话，PMO 看得到人类的回答，看不到自己问过什么。 */
-	conversation(limit = -1) {
-		return this.all(`select * from (select id, who, text, at, files, null kind, null state, 0 seq from chat
-			union all select id, 'pmo', text, at, null, 'proposal', state, 1 from proposals
-			union all select id, 'program', text, at, null, kind, null, 2 from notices where kind not in ('reply', 'delivered', 'proposal', 'agreed', 'team')) order by at desc, seq, id desc limit ?`, limit).reverse();
+	reply(what, answers = []) { this.tx(() => { const text = render(what, this.language); this.#run("insert into chat(who,text,state,at) values('pmo',?,'done',?)", text, this.now()); this.#notice('reply', text, null, answers.map((row) => row.ref ?? row.id)); }); }
+	/** 排着队的，按给 PMO 的先后。 */
+	queue() { return this.all("select * from chat where state='new' order by now desc, id"); }
+	/** 还没答完的：正在处理的在前，排着队的在后。 */
+	unheard() { return this.all("select * from chat where state in ('new','taken') order by state desc, now desc, id"); }
+	/** 交给 PMO。对话里从这时候起才看得到它。 */
+	hand(rows) { if (rows.length > 0) this.tx(() => { for (const { id } of rows) this.#run("update chat set state='taken', taken=? where id=? and state='new'", this.now(), id); }); return rows; }
+	/** 答过了。 */
+	heard(rows) { for (const { id } of rows) this.#run("update chat set state='done' where id=? and state='taken'", id); }
+	/** 会话没做完，放回去，排在最前面。 */
+	unhand(rows) { for (const { id } of rows) this.#run("update chat set state='new', taken=null, now=1 where id=? and state='taken'", id); }
+	/** 这句话是点头：接着就照提案做，排在最前面。 */
+	proceed(id, offer) { this.#run("update chat set state='new', taken=null, now=1, offer=? where id=?", offer, id); }
+	/** 人类挑了排着队的一句，要它马上送出去。@returns {boolean} 已经轮到了、撤回了，就是 false */
+	sendNow(id) { return this.tx(() => this.#run("update chat set now=1 where id=? and state='new'", id).changes > 0); }
+	/** 人类撤回还没轮到的一句。点了头的收不回来：提案已经生效了。 */
+	withdraw(id) { return this.tx(() => this.#run("update chat set state='withdrawn' where id=? and state='new' and offer is null", id).changes > 0); }
+	/** 双方说的话，加上提案、提问和程序的提醒。后几样不在 chat 里，不合进来的话，PMO 看得到人类的回答，看不到自己问过什么。 */
+	#lines(time, turn, where, limit) {
+		return this.all(`select * from (select id, who, text, at, files, null kind, null state, state='taken' and offer is null fresh, ${time} place, ${turn} turn, 0 seq from chat where ${where}
+			union all select id, 'pmo', text, at, null, 'proposal', state, 0, at, 0, 1 from proposals
+			union all select id, 'program', text, at, null, kind, null, 0, at, 0, 2 from notices where kind not in ('reply', 'delivered', 'proposal', 'agreed', 'team')) order by place desc, turn desc, seq, id desc limit ?`, limit).reverse();
 	}
+	/** 给模型看的整个对话。还在排队的看不到，轮到了才出现，排在当时的位置；at 仍然是说的时间。fresh：正等着回答。 */
+	conversation(limit = -1) { return this.#lines('coalesce(taken, at)', 'taken is not null', "state in ('taken','done')", limit); }       // 上一句刚答完就轮到下一句，可能在同一毫秒里
+	/** 人类眼前的对话：说了就在，不管轮到没有。 */
+	screen(limit) { return this.#lines('at', '0', "state<>'withdrawn'", limit); }
 
 	// ---------------------------------------------------------------- 事件、租约、目标
-	/** 上次异常退出：处理到一半的事件放回去，审到一半的重新投递。 */
+	/** 上次异常退出：处理到一半的事件和人类的话放回去，审到一半的重新投递。 */
 	recover() {
 		this.tx(() => {
+			this.unhand(this.unheard());
 			this.#run("update events set state='new' where state='taken'");
 			this.#run("update issues set reviewer=null where status='in_review' and reviewer is not null");
 			this.#run("update runs set outcome='aborted' where outcome='running'");

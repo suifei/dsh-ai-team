@@ -1,57 +1,60 @@
 /** 运行项目命令。普通命令可以同时跑；独占命令等别的都结束再跑，用来区分“真的坏了”和“同时跑互相影响”。 */
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { count } from './messages.js';
 
+/** 输出太长时，开头和结尾各留多少字：开头是第一个错，结尾是总结。 */
 const KEEP = 400_000;
+/** 命令的后台进程握着输出不放时，命令退出后最多再等多久。 */
+const LINGER = 1000;
 
-/** 会话和测试框架留下的环境变量会改变子进程的行为，不能带进项目命令。 */
-function cleanEnv(extra) {
-	const env = { ...process.env, ...extra };
-	for (const key of Object.keys(env)) {
-		if (/^(GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|NODE_TEST_CONTEXT|NODE_V8_COVERAGE)$/.test(key)) delete env[key];
-	}
-	return env;
-}
+/** 会改变子进程行为的环境变量，不带进去：git 的（程序可能就是从 git 的钩子里启动的），测试框架的。 */
+const LEAKS = /^(GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|PREFIX|CONFIG|CONFIG_PARAMETERS)|NODE_TEST_CONTEXT|NODE_V8_COVERAGE)$/;
+export const cleanEnv = (more) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !LEAKS.test(key))), ...more });
 
+/** 连同它起的进程一起停。命令自己结束以后也要停一次：测试忘了关的服务会占着端口，还会拿旧代码去回答下一次检查。真正的守护进程自己另成一组，不受影响。 */
 function stop(child) {
-	if (child.exitCode !== null || child.signalCode !== null) return;
 	try {
-		if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-		else process.kill(-child.pid, 'SIGKILL');
-	} catch { try { child.kill('SIGKILL'); } catch { /* 已经结束 */ } }
+		if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
+		else if (child.exitCode === null) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+	} catch { /* 已经没有了 */ }
 }
 
 /** @returns {Promise<{ ok: boolean, code: number|null, output: string, timedOut: boolean, ms: number }>} */
 export function sh(cwd, command, { env = {}, timeoutMs = 30 * 60_000, signal } = {}) {
 	const started = Date.now();
 	return new Promise((resolve) => {
-		let head = '', tail = '', timedOut = false, settled = false;
-		const child = spawn(command, {
-			cwd, shell: true, windowsHide: true, detached: process.platform !== 'win32',
-			env: cleanEnv(env), stdio: ['ignore', 'pipe', 'pipe'],
-		});
+		let head = '', tail = '', cut = 0, timedOut = false, settled = false, child;
+		try { child = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== 'win32', env: cleanEnv(env), stdio: ['ignore', 'pipe', 'pipe'] }); }
+		catch (error) { resolve({ ok: false, code: null, output: error.message, timedOut, ms: 0 }); return; }      // 起不来的原因，有的当场抛出，有的走下面的 error
 		const take = (chunk) => {
-			if (head.length < KEEP) head += chunk;
-			else tail = (tail + chunk).slice(-KEEP);
+			const room = KEEP - head.length;
+			head += chunk.slice(0, room);
+			const rest = tail + chunk.slice(room);
+			tail = rest.slice(-KEEP); cut += rest.length - tail.length;
 		};
 		for (const stream of [child.stdout, child.stderr]) { stream.setEncoding('utf8'); stream.on('data', take); }
-		const timer = setTimeout(() => { timedOut = true; stop(child); }, timeoutMs);
-		const abort = () => stop(child);
+		const timer = setTimeout(() => { timedOut = true; stop(child); }, timeoutMs), abort = () => stop(child);
 		signal?.addEventListener('abort', abort, { once: true });
 		const finish = (code, note = '') => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
 			signal?.removeEventListener('abort', abort);
-			const output = head + tail + note + (timedOut ? `\nThe command did not finish within ${Math.round(timeoutMs / 60_000)} minutes and was stopped.` : '');
-			resolve({ ok: code === 0 && !timedOut, code, output, timedOut, ms: Date.now() - started });
+			stop(child);
+			const said = `${head}${cut > 0 ? `\n… (${count(cut, 'character')} left out) …\n` : ''}${tail}`;
+			resolve({ ok: code === 0, code, output: [said, note].filter(Boolean).join('\n'), timedOut, ms: Date.now() - started });
 		};
-		child.on('error', (error) => finish(null, String(error.message)));
-		// 后台进程可能握着输出管道不放：命令本身退出后最多再等 1 秒。
-		child.on('exit', (code) => { setTimeout(() => { stop(child); finish(code); }, 1000).unref(); });
-		child.on('close', (code) => finish(code));
+		const over = (code, by) => finish(code, timedOut ? `The command did not finish within ${count(Math.round(timeoutMs / 60_000), 'minute')} and was stopped.` : by && !signal?.aborted ? `The command was ended by the signal ${by}.` : '');
+		child.on('error', (error) => finish(null, existsSync(cwd) ? error.message : `The folder ${cwd} does not exist.`));
+		child.on('exit', (code, by) => { clearTimeout(timer); setTimeout(over, LINGER, code, by).unref(); });
+		child.on('close', over);
 		if (signal?.aborted) abort();
 	});
 }
+
+/** 命令交给哪个解释器跑。写命令的人要知道，两边的写法不一样。 */
+export const SHELL = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
 
 /** 共享 / 独占锁。有人等独占时，新来的共享请求排在后面，避免独占一直等不到。 */
 export class Gate {
@@ -76,7 +79,7 @@ export class Gate {
 			this.#queue.shift();
 			this.#running += 1;
 			this.#exclusive = next.exclusive;
-			void next.start().finally(() => { this.#running -= 1; if (next.exclusive) this.#exclusive = false; this.#pump(); });
+			void next.start().finally(() => { this.#running -= 1; this.#exclusive = false; this.#pump(); });
 		}
 	}
 }

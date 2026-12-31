@@ -2,16 +2,17 @@
  * 三个角色的提示词。给模型看的一律用英文，人写的字原样给；模型写给人看的，用人的语言。
  * 系统提示词只放不变的内容，每次的任务内容放在开场消息里。人和成员写的话给全，特别长的只放开头和结尾，全文存成文件并写明路径。
  */
-import { authorOf, CANCEL, ruleOf } from './hub.js';
+import { authorOf, CANCEL, refOf, ruleOf } from './hub.js';
 import { count, msg, render } from './messages.js';
-import { clip, describe } from './score.js';
+import { clip, describe, firstOf } from './score.js';
 
-const commandsText = (commands) => commands ? `# Project commands
-Set by the PMO, run by the program. You cannot change them.
-Build: ${commands.build}
-Test: ${commands.test}
-Integration test: ${commands.integration}
-If you think one of them has to change, stop and say why. Do not use a version of your own instead.` : '# Project commands\nNot registered yet.';
+/** 项目命令只有 PMO 改得了。别的角色发现写错了，也得知道往哪儿说。 */
+const FIXED = 'Set by the PMO, run by the program. You cannot change them.', COMMANDS = {
+	agent: [FIXED, 'If one of them is wrong, do not use a version of your own instead: use give_up and say what it should be.'],
+	qa: [FIXED, 'If one of them is wrong, do not use a version of your own instead: say so in your verdict.'],
+	pmo: ['Run by the program. If one of them has to change, register all three again with set_commands.'],
+};
+const commandsText = (role, commands) => ['# Project commands', ...commands ? [COMMANDS[role][0], `Build: ${commands.build}`, `Test: ${commands.test}`, `Integration test: ${commands.integration}`, ...COMMANDS[role].slice(1)] : ['Not registered yet.']].join('\n');
 
 const AGENT = `You are an engineer on this team. You work on one task at a time. The current directory is a working copy made just for this task.
 
@@ -20,11 +21,11 @@ How to work:
 2. Change only what the task asks for. If a file outside the scope really has to change, call declare with the reason first.
 3. After each change, call check. The program runs it, tells you whether the result is better or worse than the best one so far, and saves the best one for you.
 4. If the result got worse, go back with restore_best and try a different approach. Do not build on a worse result.
-5. When everything passes, call finish. If something still fails, it comes back to you. If a commit on the main branch already solves the task, use already_solved. If you cannot go on (something is missing, you lack access, the rules or the requirements contradict each other), use give_up and say why.
+5. When everything passes, call finish. If something still fails, it comes back to you. If a commit on the main branch already solves the task, use already_solved. If you cannot go on (something is missing, you lack access, the rules or the requirements contradict each other, or a command your work is checked with is itself wrong), use give_up and say why. That is a normal way to end: the PMO sorts it out.
 
 Rules:
 - Never make tests pass by deleting, skipping or loosening them. If the task really requires a test to be removed, call declare first.
-- Change files only inside the current directory.
+- Change files only inside the current directory. Nothing else on this computer is yours to change, least of all the program that runs this team: not its code, not its data, not its processes.
 - Agreements count as much as the task itself. If you decide something that other tasks have to follow as well (a data format, an interface, naming, a shared way of doing things), record it with record_agreement; QA reviews it together with your work. Do not record what only concerns this task or is already written down elsewhere.
 
 Language: write notes, answers and agreements in the language the task is written in. In code and documents, keep to the language the project already uses, unless the task says otherwise.`;
@@ -70,7 +71,7 @@ Project commands:
 When the human changes the goals midway:
 - Discussions and questions do not pause anything. First propose. When the human has agreed, call pause, change the WBS with save_wbs, and finish with resume, saying what happens to every task that is not closed.
 
-Stuck tasks: read the comments and the attempts, and work out whether the requirements are unclear, the task is too big, something is missing, or the approach is wrong. When you reopen a task with resolve, change the requirements or the approach; never reopen it as it was. If it is too big, first split it with save_wbs, then void the original. If you need something from the human, ask with ask_human. If rules contradict each other, first record an agreement that picks one, then deal with the task. If it got stuck in review, use recheck: QA reviews the same result again under the new rule, and the engineer does not have to redo anything.
+Stuck tasks: read the comments and the attempts, and work out whether the requirements are unclear, the task is too big, something is missing, or the approach is wrong. When you reopen a task with resolve, change the requirements or the approach; never reopen it as it was. If it is too big, first split it with save_wbs, then void the original. If you need something from the human, ask with ask_human. If only a command was wrong, correct it (checks in resolve, or set_commands) and set restart to false, so that the finished work is kept. If rules contradict each other, first record an agreement that picks one, then deal with the task. If it got stuck in review, use recheck: QA reviews the same result again under the new rule, and the engineer does not have to redo anything.
 
 Integration review: compare the integration test result and the finished tasks with the goals and look for gaps. If there is a gap, add tasks with save_wbs. If there is none, simply finish; do not add tasks for the sake of adding.
 
@@ -83,7 +84,7 @@ export const standingText = (rows) => { const said = rows.filter((row) => row.ca
 
 /** 全队共用的在前，角色自己的在后。宿主压缩对话时系统提示词原样留着，所以必须遵守的都放在这里。rules：团队守则和人类的常驻指令。 */
 export function systemPrompt(role, { rules, commands, extra }) {
-	return [rules, `# Your role\n\n${{ agent: AGENT, qa: QA, pmo: PMO }[role]}`, commandsText(commands), extra].filter(Boolean).join('\n\n');
+	return [rules, `# Your role\n\n${{ agent: AGENT, qa: QA, pmo: PMO }[role]}`, commandsText(role, commands), extra].filter(Boolean).join('\n\n');
 }
 
 /** 会话到了模型自己的上限时，在同一个会话里最后问的一句。对应开场消息里的“上一次会话的交接笔记”。 */
@@ -116,26 +117,27 @@ export function whole(save, name, text, room = ROOM) {
 }
 
 export const listing = (rows, empty = 'None') => rows.length > 0 ? rows.map((row) => `- ${row}`).join('\n') : empty;
+/** 只给最近几样时，写在前面的那一句：更早的有几样，去哪里看。 */
+const older = (n, noun, where) => n > 0 ? [`${count(n, `earlier ${noun}`)} left out here; read_memory with the id ${where} shows ${n === 1 ? 'it' : 'them'}`] : [];
 const quoted = (title) => `“${title}”`;
 const result = (score) => render(describe(score));
 
-/** 任务要求。编号有两种：#5 是任务中心的，T3 是计划里的，依赖和共识的适用范围写的是后一种。还没发布的只有后一种。 */
-export function requirement(issue) {
-	return [`# Task ${issue.leaf === undefined ? issue.id : `#${issue.id} (${issue.leaf})`}: ${issue.title}`, issue.detail, `## Acceptance criteria\n${issue.accept}`,
-		issue.checks.length > 0 ? `## Acceptance commands (the program runs them)\n${listing(issue.checks)}` : '',
-		issue.scope.length > 0 ? `## Files that may be changed\n${listing(issue.scope)}` : ''].filter(Boolean).join('\n\n');
-}
+/** 任务要求，一段一段的。at：小标题。 */
+const demands = (issue) => [{ at: 'What to do', text: issue.detail }, { at: 'Acceptance criteria', text: issue.accept }, { at: 'Acceptance commands (the program runs them)', text: listing(issue.checks, '') }, { at: 'Files that may be changed', text: listing(issue.scope, '') }].filter((row) => row.text);
+/** 任务要求。编号有两种：#5 是任务中心的，T3 是计划里的，依赖和共识的适用范围写的是后一种。 */
+export const requirement = (issue) => [`# Task #${issue.id} (${issue.leaf}): ${issue.title}`, ...demands(issue).map((row) => `## ${row.at}\n${row.text}`)].join('\n\n');
 
 /** 留言：当前这一轮的问题给全，更早的只留最近几条的开头和结尾。 */
-function talkText(rows, round, save) {
-	const now = rows.filter((row) => row.round >= round), old = rows.filter((row) => row.round < round).slice(-4);
-	return listing([...old.map((row) => `(earlier) ${row.who}: ${clip(row.body, 300)}`), ...now.map((row) => `${row.who}: ${whole(save, `note-${row.id}`, row.body)}`)]);
+function talkText(rows, round, save, id) {
+	const now = rows.filter((row) => row.round >= round), before = rows.filter((row) => row.round < round), old = before.slice(-4), gone = before.length - old.length;
+	const note = gone > 0 || old.some((row) => row.body.length > 300) ? [`The comments of earlier rounds are shortened${gone > 0 ? `, and ${gone} of them left out` : ''}; read_memory with the id #${id} shows them in full`] : [];
+	return listing([...note, ...old.map((row) => `(earlier) ${row.who}: ${clip(row.body, 300)}`), ...now.map((row) => `${row.who}: ${whole(save, `note-${row.id}`, row.body)}`)]);
 }
 
 /** 一次尝试写成一句话，给谁看就用谁的语言。 */
 const attemptLine = (row, room = Infinity) => msg('attempt_line', { approach: row.approach && clip(row.approach, room), before: describe(row.before), after: describe(row.after), verdict: msg(row.verdict), note: row.note ?? [] });
 export const attemptsOf = (rows) => rows.slice(-10).map((row) => msg('attempt', { n: row.n, model: row.model, line: attemptLine(row, 300) }));
-const attemptsText = (rows) => listing(render(attemptsOf(rows)));
+const attemptsText = (rows, id) => listing([...older(rows.length - 10, 'attempt', `#${id}`), ...render(attemptsOf(rows))]);
 
 // ---------------------------------------------------------------- 做事的人必须知道的背景
 export const PLAN = { pending: 'waiting for the human', confirmed: 'confirmed by the human', superseded: 'replaced by a newer proposal' };
@@ -149,11 +151,16 @@ export const agreedLine = (row) => `agreement ${row.id} (${labelOf(row)}): ${rul
 /** 待审的那条要连原因一起给：判断它对不对，要看凭什么这样定。 */
 const draftLine = (hub, row) => { const old = row.replaces === null ? null : hub.agreed(row.replaces); return `${agreedLine(row)}${old ? row.kind === CANCEL ? `, which says: ${old.text}` : `\n  Replaces agreement ${old.id}: ${ruleOf(old)}` : ''}\n  Reason: ${row.why}`; };
 
-/** 依赖的任务交了什么。调研、设计的产物只是一份答复，不放在这里，后面的人根本不知道有它；代码已经在工作目录里，写一句说明就够。 */
-export const resultOf = (talk) => talk.findLast((row) => row.role === 'agent')?.body ?? '';
+/** 工程师每次交付时写的话。做不下去的那种不算。 */
+const handedIn = (talk) => talk.filter((row) => row.role === 'agent' && !row.auto).map((row) => row.body);
+export const resultOf = (talk) => handedIn(talk).at(-1) ?? '';
+/**
+ * 依赖的任务交了什么。调研、设计的产物只是一份答复，不放在这里，后面的人根本不知道有它；代码已经在工作目录里，写交付时的说明就够。
+ * 说明要每次的都给：返工以后写的只讲改了哪一处，单看最后一条不知道做的是什么。
+ */
 function depsText(hub, issue, save) {
 	const rows = (hub.leaf(issue.leaf)?.deps ?? []).map((id) => hub.issueOf(id)).filter((row) => row?.result === 'done');
-	return rows.length > 0 ? `## What the tasks this one depends on delivered\n${rows.map((row) => { const text = resultOf(hub.talk(row.id)); return row.kind === 'reply' ? `### Answer from #${row.id} ${quoted(row.title)}\n${whole(save, `answer-${row.id}`, text)}` : `- #${row.id} ${quoted(row.title)}: ${clip(text, 500)}`; }).join('\n')}` : '';
+	return rows.length > 0 ? `## What the tasks this one depends on delivered\nread_memory with the id of a task shows everything about it.\n${rows.map((row) => { const said = handedIn(hub.talk(row.id)); return row.kind === 'reply' ? `### Answer from #${row.id} ${quoted(row.title)}\n${whole(save, `answer-${row.id}`, said.at(-1))}` : `- #${row.id} ${quoted(row.title)}: ${clip(said.join('\n  Then: '), 1000)}`; }).join('\n')}` : '';
 }
 
 /**
@@ -175,26 +182,29 @@ export const projectRulesText = (rows) => `The project rules on the main branch 
 
 /** 会话开始以后共识变了，用这段告诉正在做的人。 */
 export function changesText(hub, rows, role) {
-	const lines = rows.map((row) => { const old = hub.ancestors(row).map((one) => one.id).join(', '); return row.kind === CANCEL ? `agreement ${old} is cancelled and no longer applies. Reason: ${row.why}` : `${agreedLine(row)}${old ? `\n  Replaces agreement ${old}, which no longer applies` : ''}`; });
+	const lines = rows.map((row) => {
+		const old = hub.ancestors(row).map((one) => one.id).reverse(), gone = old.length > 1 ? [`agreements ${old.join(', ')}`, 'apply'] : [`agreement ${old[0]}`, 'applies'];       // 他手里的可能是更早的一条，所以全写上
+		return row.kind === CANCEL ? `${gone.join(' no longer ')}. Reason: ${row.why}` : `${agreedLine(row)}${old.length > 0 ? `\n  Replaces ${gone.join(', which no longer ')}` : ''}`;
+	});
 	return `Notice from the program: the agreements have changed. From now on follow the new version:\n${listing(lines)}\n${role === 'qa' ? 'Review against the agreements as they are now. If the result does not follow a new one, send it back and say that this agreement is new.' : 'Check what you have already finished as well, and change whatever does not follow them. Where an agreement differs from the task, follow the agreement and say so in your note when you hand in.'}`;
 }
 
 /** 以前谁做过。没有这几行，接手的人只看得到留言，看不到上一次已经读过什么、试过什么，只能从头再来。 */
 const ENDED = { running: 'still running', done: 'finished', steps: 'reached the limit of the model', aborted: 'interrupted', error: 'failed', down: 'the model service was down' };
 const DOING = { code: 'worked on', reply: 'wrote the answer for', review: 'reviewed', talk: 'talked with the human', blocked: 'dealt with stuck tasks', integrate: 'did the integration review', stalled: 'looked into a standstill' };
-export const runLine = (row) => `session ${row.id}: ${row.member} ${DOING[row.kind] ?? row.kind}${row.issue ? ` #${row.issue}` : ''}, ${when(row.at)}, ${ENDED[row.outcome] ?? row.outcome}`;
+export const runLine = (row) => `session ${row.id}: ${row.member} ${DOING[row.kind]}${row.issue ? ` #${row.issue}` : ''}, ${when(row.at)}, ${ENDED[row.outcome]}`;
 function runsText(hub, id) {
-	const rows = hub.all("select * from runs where issue=? and role='agent' and outcome<>'running' order by id desc limit 6", id).reverse();
-	return rows.length > 0 ? `## Earlier sessions on this task\nUse read_memory to see what they read and what they did, so that you do not have to start from scratch.\n${listing(rows.map(runLine))}` : '';
+	const all = hub.all("select * from runs where issue=? and role='agent' and outcome<>'running' order by id", id), rows = all.slice(-6);
+	return rows.length > 0 ? `## Earlier sessions on this task\nUse read_memory to see what they read and what they did, so that you do not have to start from scratch.\n${listing([...older(all.length - rows.length, 'session', `#${id}`), ...rows.map(runLine)])}` : '';
 }
 
 export function agentBrief({ hub, issue, best, files, attempts, mode, conflicts, save }) {
 	const talk = hub.talk(issue.id), said = comments(talk), parts = [requirement(issue), ...background(hub, issue, save, FOR_AGENT), handoffText(talk, issue.round, save)].filter(Boolean);
-	parts.push(`## Best result so far\n${result(best.score)}${best.score.names.length > 0 ? `\nFailing:\n${listing(best.score.names.slice(0, 20))}` : ''}${best.score.output ? `\nOutput of the failing commands:\n${clip(best.score.output, 4000)}` : ''}`);
-	parts.push(files.length > 0 ? `## Files already changed in this task\n${listing(files.slice(0, 60))}` : '## No files have been changed yet');
+	parts.push(`## Best result so far\n${result(best.score)}${best.score.names.length > 0 ? `\nFailing:\n${listing(firstOf(best.score.names, 20))}` : ''}${best.score.output ? `\nOutput of the failing commands:\n${clip(best.score.output, 4000)}` : ''}`);
+	parts.push(files.length > 0 ? `## Files already changed in this task\n${listing(firstOf(files, 60, { where: '; call diff to see them all' }))}` : '## No files have been changed yet');
 	if (conflicts.length > 0) parts.push(`## Resolve the conflicts first\nThe main branch has moved on, and these files contain conflict markers. Combine what both sides meant, then delete the markers:\n${listing(conflicts)}`);
-	if (attempts.length > 0) parts.push(`## What has been tried\n${attemptsText(attempts)}`);
-	if (said.length > 0) parts.push(`## Comments\n${talkText(said, issue.round, save)}`);
+	if (attempts.length > 0) parts.push(`## What has been tried\n${attemptsText(attempts, issue.id)}`);
+	if (said.length > 0) parts.push(`## Comments\n${talkText(said, issue.round, save, issue.id)}`);
 	parts.push(...[runsText(hub, issue.id)].filter(Boolean));
 	if (issue.round > 0) parts.push(`## This is round ${issue.round + 1}\nDeal with every problem from this round first. When you call finish, answer them one by one: what you changed, or why you did not.`);
 	if (mode === 'takeover') parts.push('## You are taking over\nThe engineer before you could not solve this; the comments say why. The files are back at the best result. Work out again what really causes the failure, choose an approach that differs from all those listed above, and only then start.');
@@ -203,7 +213,7 @@ export function agentBrief({ hub, issue, best, files, attempts, mode, conflicts,
 
 export function replyBrief({ hub, issue, save }) {
 	const talk = hub.talk(issue.id), said = comments(talk);
-	return [requirement(issue), ...background(hub, issue, save, FOR_AGENT), handoffText(talk, issue.round, save), said.length > 0 ? `## Comments\n${talkText(said, issue.round, save)}` : '', runsText(hub, issue.id),
+	return [requirement(issue), ...background(hub, issue, save, FOR_AGENT), handoffText(talk, issue.round, save), said.length > 0 ? `## Comments\n${talkText(said, issue.round, save, issue.id)}` : '', runsText(hub, issue.id),
 		'This task delivers an answer, not code. When you are done, hand it in with answer. Later tasks will see the full text. If it contains conclusions the whole team has to follow, also record each of them with record_agreement, so that everyone sees them from the start.'].filter(Boolean).join('\n\n');
 }
 
@@ -214,7 +224,7 @@ export function qaBrief({ hub, issue, talk, diff, stat, score, answer, later, sa
 	else if (issue.mode === 'solved') parts.push(`## What the engineer says\nCommit ${issue.head.slice(0, 10)}, which is already on the main branch, solves this task. The acceptance commands were run on the main branch and all pass. Please confirm that the requirements really are met.`);
 	else parts.push(`## What the program checked\n${result(score)}`, `## Files changed\n${whole(save, `files-${issue.id}-${issue.round}`, stat)}`, `## Changes\n${whole(save, `diff-${issue.id}-${issue.round}`, diff, 30_000)}`);
 	if (later) parts.push(`## Merged into the main branch in the meantime\n${clip(later, 2000)}\nThis work was started before these commits, so it is normal that they are not in it. The engineer did not lose them; do not send the work back for that. After your approval the program merges it: conflicts go back to the engineer, and all checks run again after the merge.`);
-	if (said.length > 0) parts.push(`## Comments\n${talkText(said, Math.max(0, issue.round - 1), save)}`);
+	if (said.length > 0) parts.push(`## Comments\n${talkText(said, Math.max(0, issue.round - 1), save, issue.id)}`);
 	return parts.join('\n\n');
 }
 
@@ -236,27 +246,30 @@ export function boardText(hub) {
 }
 
 const times = (n) => n === 1 ? 'once' : `${n} times`;
-const historyText = (issue) => `sent back by QA ${times(issue.round)}, reopened ${times(issue.reopened)}`;
-/** 一条任务的来龙去脉，一段一段的。整条看、按关键词找都用这一份。quiet：原文在别处，查找时不重复算。 */
+/** 来回过几次，没有过的不提。 */
+const historyOf = (issue) => [issue.round > 0 ? `sent back by QA ${times(issue.round)}` : '', issue.reopened > 0 ? `reopened ${times(issue.reopened)}` : ''].filter(Boolean);
+/** 一条任务的来龙去脉，一段一段的，按先后排。整条看、按关键词找都用这一份。quiet：原文在别处，查找时不重复算。 */
 export function taskParts(hub, leaf, issue) {
-	if (!issue) return [{ at: 'requirements', text: requirement(leaf) }, { at: 'status', text: `not published${needs(leaf)}, part of goal ${leaf.goal}` }];
+	const part = `part of goal ${leaf.goal}${needs(leaf)}`;
+	if (!issue) return [...demands(leaf), { at: 'Status', text: `not published; ${part}` }];
 	const runs = hub.all('select * from runs where issue=? order by id', issue.id), agreed = hub.all("select * from agreements where issue=? and state<>'void' order by id", issue.id);
-	return [{ at: 'requirements', text: requirement(issue) },
-		{ at: 'status', text: [`${issue.result === 'void' ? 'cancelled' : issue.result === 'done' ? 'done' : STATUS[issue.status]}, ${historyText(issue)}`, `part of goal ${leaf.goal}${needs(leaf)}`, issue.owner ? `engineer: ${issue.owner}` : '', issue.best_score ? `best result: ${result(issue.best_score)}` : ''].filter(Boolean).join('; ') },
-		{ at: 'declared exceptions', text: declaredText(issue) },
-		{ at: 'agreements proposed in this task', text: agreed.length > 0 ? listing(agreed.map((row) => `agreement ${row.id} (${{ draft: 'not reviewed yet', active: 'in force' }[row.state] ?? 'no longer applies'}): ${ruleOf(row)}`)) : '', quiet: true },
-		...hub.all('select * from attempts where issue=? order by id', issue.id).map((row) => ({ at: `attempt ${row.n}, ${when(row.at)}${row.model ? `, ${row.model}` : ''}`, text: render(attemptLine(row)) })),
-		...hub.talk(issue.id).map((row) => ({ at: `${row.role === 'handoff' ? 'handoff note' : 'comment'}, ${when(row.at)}, ${row.role === 'handoff' ? row.member : row.who}${row.role === 'qa' && row.member ? ` (${row.member})` : ''}`, text: row.body })),
-		{ at: 'sessions on this task', text: runs.length > 0 ? listing(runs.map(runLine)) : '', quiet: true }].filter((row) => row.text);
+	const story = [...hub.all('select * from attempts where issue=? order by id', issue.id).map((row) => ({ when: row.at, at: `Attempt ${row.n}, ${when(row.at)}${row.model ? `, ${row.model}` : ''}`, text: render(attemptLine(row)) })),
+		...hub.talk(issue.id).map((row) => ({ when: row.at, at: `${row.role === 'handoff' ? 'Handoff note' : issue.kind === 'reply' && row.role === 'agent' && !row.auto ? 'Answer' : 'Comment'}, ${when(row.at)}, ${row.role === 'handoff' ? row.member : row.who}${row.role === 'qa' && row.member ? ` (${row.member})` : ''}`, text: row.body }))];
+	return [...demands(issue),
+		{ at: 'Status', text: [issue.result === 'void' ? 'cancelled' : issue.result === 'done' ? 'done' : STATUS[issue.status], ...historyOf(issue), part, issue.owner ? `engineer: ${issue.owner}` : '', issue.best_score ? `best result: ${result(issue.best_score)}` : ''].filter(Boolean).join('; ') },
+		{ at: 'Declared exceptions', text: declaredText(issue) },
+		{ at: 'Agreements proposed in this task', text: agreed.length > 0 ? listing(agreed.map((row) => `agreement ${row.id} (${{ draft: 'not reviewed yet', active: 'in force' }[row.state] ?? 'no longer applies'}): ${ruleOf(row)}`)) : '', quiet: true },
+		...story.sort((a, b) => a.when - b.when).map(({ at, text }) => ({ at, text })),
+		{ at: 'Sessions on this task', text: runs.length > 0 ? listing(runs.map(runLine)) : '', quiet: true }].filter((row) => row.text);
 }
 const declaredText = (issue) => issue.declared.length > 0 ? listing(issue.declared.map((row) => `${row.what === 'path' ? `a file outside the scope, ${row.target}` : `tests to be deleted, ${row.target}`}: ${row.reason}`)) : '';
 
 /** 交给 PMO 处理的任务：要求、最近的来回、尝试过什么。更早的用 read_memory 看。 */
 export function issueText(hub, id, save) {
-	const issue = hub.need(id), attempts = hub.all('select * from attempts where issue=? order by id', id), talk = hub.talk(id), note = talk.findLast((row) => row.role === 'handoff'), drafts = hub.drafts(id);
-	return [requirement(issue), `Status: ${STATUS[issue.status]}, ${historyText(issue)}. For the full history use read_memory with the id #${id}.`,
-		attempts.length > 0 ? `## What has been tried\n${attemptsText(attempts)}` : '', drafts.length > 0 ? `## Agreements the engineer proposed in this task, not in force yet\n${listing(drafts.map((row) => draftLine(hub, row)))}` : '',
-		`## Comments\n${listing(comments(talk).slice(-12).map((row) => `${row.who}: ${whole(save, `note-${row.id}`, row.body)}`))}`,
+	const issue = hub.need(id), attempts = hub.all('select * from attempts where issue=? order by id', id), talk = hub.talk(id), said = comments(talk), note = talk.findLast((row) => row.role === 'handoff'), drafts = hub.drafts(id);
+	return [requirement(issue), `Status: ${[STATUS[issue.status], ...historyOf(issue)].join(', ')}. For the full history use read_memory with the id #${id}.`,
+		attempts.length > 0 ? `## What has been tried\n${attemptsText(attempts, id)}` : '', drafts.length > 0 ? `## Agreements the engineer proposed in this task, not in force yet\n${listing(drafts.map((row) => draftLine(hub, row)))}` : '',
+		`## Comments\n${listing([...older(said.length - 12, 'comment', `#${id}`), ...said.slice(-12).map((row) => `${row.who}: ${whole(save, `note-${row.id}`, row.body)}`)])}`,
 		note ? `## Latest handoff note\nThe engineer wrote it when a session reached its limit. If you split the task, put whatever is still useful into the new tasks; whoever does those will not see this note.\n${whole(save, `note-${note.id}`, note.body)}` : ''].filter(Boolean).join('\n\n');
 }
 
@@ -267,28 +280,46 @@ function unfinished(hub) {
 }
 
 /** 人类看到的一句话。双方说的话有编号，记共识时要写明是哪一句；提案、提问、提醒由程序转达，没有编号。 */
-const WHO = { human: 'human', pmo: 'PMO', team: 'team', system: 'program', program: 'program' }, SPEAKER = { question: 'question from the PMO', proposal: 'proposal from the PMO' };
-export const speaker = (row) => row.kind ? SPEAKER[row.kind] ?? 'notice from the program' : row.id ? `chat ${row.id}, ${WHO[row.who] ?? row.who}` : WHO[row.who] ?? row.who;
+const WHO = { pmo: 'PMO', system: 'program' }, SPEAKER = { question: 'question from the PMO', proposal: 'proposal from the PMO' };
+export const speaker = (row) => row.kind ? SPEAKER[row.kind] ?? 'notice from the program' : `chat ${row.id}, ${WHO[row.who] ?? row.who}`;
 /** 附件的一行说明：几张图片，哪几个文件。 */
-const attached = (files) => { const images = files.filter((block) => block.type === 'image').length, names = files.filter((block) => block.type === 'file').map((block) => block.attachment.name); return [images > 0 ? count(images, 'image') : '', names.length > 0 ? `${count(names.length, 'file')} (${names.join(', ')})` : ''].filter(Boolean).join(', '); };
-const chatLine = (row, save) => row.kind === 'proposal' ? `proposal ${row.id} (${PLAN[row.state]}): ${clip(row.text, 300)}` : `${speaker(row)}: ${whole(save, `chat-${row.kind ?? ''}${row.id ?? ''}`, row.text)}${row.files ? `\n(attached: ${attached(row.files)})` : ''}`;
+const attached = (files) => { const images = files.filter((file) => file.type === 'image').length, names = files.filter((file) => file.type === 'file').map((file) => file.name); return [images > 0 ? count(images, 'image') : '', names.length > 0 ? `${count(names.length, 'file')} (${names.join(', ')})` : ''].filter(Boolean).join(', '); };
+const chatLine = (row, save) => row.kind === 'proposal' ? `proposal ${row.id} (${PLAN[row.state]}): ${clip(row.text, 300)}` : `${speaker(row)}${row.fresh ? ', not answered yet' : ''}: ${whole(save, `chat-${row.kind ?? ''}${row.id}`, row.text)}${row.files ? `\n(attached: ${attached(row.files)})` : ''}`;
 
-export function pmoBrief({ kind, hub, chat, files, issues, integration, confirmed, rules = [], save }) {
+/** 人类点了头，接下来怎么做。开场时说，会话中途才点头的也说。 */
+const confirmedText = ({ id, text, goals }, save) => `The human has confirmed proposal #${id}:\n${whole(save, `proposal-${id}`, text)}\nThe goals, word for word:\n${listing(goals.map((goal) => `${goal.id}: ${goal.text}`))}\nCarry the proposal out. When you write the goals, set confirm to ${id} and give only their ids; the program fills in the text above. When you are done, tell the human the result in one or two sentences.`;
+const RECORD = 'If it adds, clarifies or corrects a requirement, record that with record_agreement before you answer; otherwise the people doing the work never hear of it.';
+
+/**
+ * PMO 正在处理人类的一句话，人类挑了排着队的另一句，要它马上看到（steer）。写法、编号和开场消息里的一样，记共识、认提案时用得上。
+ * rows：说了什么；offers：其中点了头的提案；halted：刚叫停是 true，刚恢复是 false，没变是 null。
+ */
+export function steerText({ rows, offers = [], halted = null, save }) {
+	const open = rows.some((row) => !row.offer);
+	return [rows.length > 0 ? `The human wants you to see this now, while you are still working on their message:\n${rows.map((row) => chatLine(row, save)).join('\n')}` : '',
+		rows.some((row) => row.files) ? 'The images and files are attached to this message, in the same order. If you cannot see one, read_memory with the id “conversation” shows where it is.' : '',
+		halted === null ? '' : halted ? 'The work is paused now, because the human wants it so. Nothing new starts until they say “continue”. You can go on planning and answering.' : 'The human has let the work continue. New tasks start again.',
+		...offers.map((offer) => confirmedText(offer, save)),
+		open ? `It belongs to what you are doing: it changes or adds to it. Where it differs from what they said before, this is what counts; change what you have already done if it no longer fits. ${RECORD}\nThe text you finish with has to answer this as well. If you still have a lot to do, answer now with tell_human and then go on.` : ''].filter(Boolean).join('\n\n');
+}
+
+export function pmoBrief({ kind, hub, chat, files, issues, integration, confirmed, note = '', rules = [], save }) {
 	const parts = [`# Where things stand\n${boardText(hub)}`], agreed = hub.agreements();
 	if (agreed.length > 0) parts.push(`# Agreements\nWhat the whole team is following. Use record_agreement to add, replace or cancel one.\n${whole(save, 'agreed', listing(agreed.map(agreedLine)))}`);
-	if (chat.length > 0) parts.push(`# The latest conversation\n${chat.map((row) => chatLine(row, save)).join('\n')}${chat.some((row) => row.files) ? '\nThe images and files in the conversation are attached at the end of this message, in the same order. The others find the paths of the files with read_memory under “conversation”; put what they need into the task.' : ''}`);
+	const before = chat.length > 0 ? hub.conversation().length - chat.length : 0;
+	if (chat.length > 0) parts.push(`# The latest conversation\n${before > 0 ? `(${count(before, 'earlier line')} left out here; read_memory with the id “conversation” shows ${before === 1 ? 'it' : 'them'})\n` : ''}${chat.map((row) => chatLine(row, save)).join('\n')}${chat.some((row) => row.files) ? '\nThe images and files in the conversation are attached at the end of this message, in the same order. The others find the paths of the files with read_memory under “conversation”; put what they need into the task.' : ''}`);
 	const pending = hub.pendingProposal();
 	if (pending) parts.push(`# Proposal #${pending.id} is waiting for the human\n${whole(save, `proposal-${pending.id}`, pending.text)}\n\nThe program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.`);
 	if (files.length > 0) parts.push(`# Files the human put into the main folder without committing them\n${listing(files)}\nWork out from the content what they are for and record it with mark_file. If you cannot tell, ask the human. Do not change them.`);
 	const flaky = hub.get('flaky') ?? [];
 	if (flaky.length > 0) parts.push(`# Commands that pass alone but fail when several run at the same time\n${listing(flaky)}\nThe tests get in each other's way. It is worth a task to fix that.`);
-	if (kind === 'talk') parts.push(confirmed ? `# What to do now\nThe human has confirmed proposal #${confirmed.id}:\n${whole(save, `proposal-${confirmed.id}`, confirmed.text)}\nThe goals, word for word:\n${listing(confirmed.goals.map((goal) => `${goal.id}: ${goal.text}`))}\nCarry the proposal out. When you write the goals, set confirm to ${confirmed.id} and give only their ids; the program fills in the text above. When you are done, tell the human the result in one or two sentences.`
-		: '# What to do now\nAnswer the latest message from the human. If it adds, clarifies or corrects a requirement, record that with record_agreement before you answer; otherwise the people doing the work never hear of it. The text you finish with is sent to the human as it is.');
+	const asking = chat.find((row) => row.fresh), unseen = asking && chat.some((row) => (row.who === 'pmo' || row.kind === 'question') && row.at > asking.at);
+	if (kind === 'talk') parts.push(`# What to do now\n${note || (confirmed ? confirmedText(confirmed, save) : `Answer the line marked “not answered yet”. ${unseen ? 'They wrote it while you were still busy with an earlier one, so they had not seen the PMO lines right before it. ' : ''}${RECORD}`)}\nThe text you finish with is sent to the human as it is.`);
 	if (kind === 'blocked') parts.push(`# What to do now\nThese tasks are stuck. Deal with them one by one:\n\n${issues.map((id) => issueText(hub, id, save)).join('\n\n---\n\n')}`);
 	const fresh = kind === 'integrate' ? agreed.filter((row) => issues.includes(row.issue)) : [];
 	if (fresh.length > 0) parts.push(`# Agreements that have just come into force\nEngineers proposed them in the tasks that were just closed, and QA has reviewed them. See whether finished tasks go against them and whether unpublished tasks have to be adjusted. If one is not right, replace or cancel it.\n${listing(fresh.map((row) => `${agreedLine(row)}\n  Reason: ${row.why}`))}`);
 	const late = kind === 'integrate' ? issues.map((id) => hub.issue(id)).filter((issue) => issue?.result === 'done').map((issue) => [issue, hub.changes(issue, issue.agreed)]).filter(([, rows]) => rows.length > 0) : [];
-	if (late.length > 0) parts.push(`# Agreements that changed after a review\nThese agreements did not exist yet when the tasks below were reviewed, so nobody has compared the results with them. Where a result does not follow them, add a task to change it:\n${listing(late.map(([issue, rows]) => `#${issue.id} ${quoted(issue.title)}: ${rows.map((row) => `agreement ${row.id}`).join(', ')}`))}`);
+	if (late.length > 0) parts.push(`# Agreements that changed after a review\nThese agreements did not exist yet when the tasks below were reviewed, so nobody has compared the results with them. Where a result does not follow them, add a task to change it:\n${listing(late.map(([issue, rows]) => `#${issue.id} ${quoted(issue.title)}: ${render(rows.map(refOf)).join(', ')}`))}`);
 	if (rules.length > 0) parts.push(`# The project rules have changed\n${listing(rules)}\nYou can read them in your directory. Whoever is at work has been told. Check whether finished tasks go against the new rules; if so, add tasks.`);
 	if (kind === 'integrate') parts.push(`# What to do now\nIntegration review. ${issues.length > 0 ? `Tasks that have just been closed: ${issues.map((id) => `#${id} ${quoted(hub.issue(id)?.title)}${hub.issue(id)?.result === 'void' ? ' (cancelled)' : ''}`).join(', ')}.` : 'There are commits on the main branch that the program did not merge.'}\nIntegration test on the latest main branch: ${integration.ok ? 'passed' : `failed\n${clip(integration.output, 4000)}`}\nLatest commits:\n${integration.log}${unfinished(hub)}\nCompare all this with the goals and the agreements and look for gaps. If there are any, add tasks. If not, give your conclusion in one or two sentences.`);
 	if (kind === 'stalled') parts.push(`# What to do now\nThe project has come to a stop: there are goals that are not reached, but no task can move on. Reasons:\n${listing(issues)}\nFind out what is missing, then add tasks, change dependencies, or ask the human to decide with ask_human.`);

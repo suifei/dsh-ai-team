@@ -12,13 +12,24 @@
     "url": "https://github.com/suifei/dsh-ai-team.git",
     "directory": "packages/core"
   },
+  "types": "./index.d.ts",
   "exports": {
-    ".": "./index.js",
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./contract": {
+      "types": "./contract/index.d.ts",
+      "default": "./contract/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
-    "lib/**/*.js"
+    "index.d.ts",
+    "lib/**/*.js",
+    "contract/*",
+    "examples/**/*.js"
   ],
   "scripts": {
     "test": "node --test"

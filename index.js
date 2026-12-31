@@ -773,7 +773,7 @@ export function apply(ctx, config = {}) {
 		// 本机项目由新核心驱动：独立会话、任务中心、执行闭环。天网（异地协作）项目仍走原来的流程。
 		const usesCore = runtime => !runtime.collaboration && !runtime.participant && !runtime.id.startsWith('prj_peer_');
 		const coreHost = createCoreHost({
-			service: name => serviceOf(ctx, name), diag, home: config?.coreHome, held: () => heap.active || pluginUpdating,
+			service: name => serviceOf(ctx, name), diag, home: config?.coreHome, dshHome: dshHome(), held: () => heap.active || pluginUpdating,
 			opened: async (runtime, spec, sessionId) => {
 				await attachMemberWorkspace(runtime, sessionId);
 				titleSession(sessionId, `${spec.member} · ${spec.title}`, runtime.id);

@@ -20,8 +20,8 @@ const words = (language, sense) => LANGUAGES[language][sense].split('|').filter(
 /** 表情当成词。 */
 const FACES = [[/[👍👌✅🆗💯🙆🤝☑✔]/gu, ' yes '], [/[🛑⛔]/gu, ' stop '], [/[👎❌🙅✖]/gu, ' nope '], [/\p{Extended_Pictographic}/gu, ' ']];
 /** 同一个字的不同写法算一样：全角、大小写、弯引号、连字符、拉长的字母（yesss）、阿拉伯文字的几种写法。 */
-const light = (text) => FACES.reduce((now, [face, word]) => now.replace(face, word), String(text ?? '').replace(/[\u{1F3FB}-\u{1F3FF}\uFE0F\u200B-\u200F\u2060\uFEFF]/gu, '')).normalize('NFKC').toLowerCase().normalize('NFKC')
-	.replace(/i\u0307/g, 'i').replace(/[’‘ʼ`´]/g, "'").replace(/(?<=\p{L})[-‐‑](?=\p{L})/gu, ' ').replace(/([a-zа-яёіїєґ])\1{2,}/gu, '$1')
+const light = (text) => FACES.reduce((now, [face, word]) => now.replace(face, word), String(text ?? '').replace(/[\u{1F3FB}-\u{1F3FF}\uFE0F\u200B-\u200F\u2060\uFEFF]/gu, '').replace(/[’‘ʼ`´]/g, "'")).normalize('NFKC').toLowerCase().normalize('NFKC')
+	.replace(/(?<=\p{L})[-‐‑](?=\p{L})/gu, ' ').replace(/([a-zа-яёіїєґ])\1{2,}/gu, '$1')
 	.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[ىی]/g, 'ي').replace(/ک/g, 'ك').replace(/ة/g, 'ه').replace(/[^\S\n]+/g, ' ');
 /** 再去掉重音符号和撇号：很多人打字时不带。越南文、土耳其文、波兰文里不带就换了一个字母的，也对上。 */
 const bare = (text) => text.normalize('NFD').replace(/[\u0300-\u036f']/g, '').normalize('NFC').replace(/ı/g, 'i').replace(/đ/g, 'd').replace(/ł/g, 'l').replace(/ß/g, 'ss');
@@ -35,18 +35,17 @@ const solid = (char) => char !== undefined && LETTER.test(char) && !DENSE.test(c
 // ---------------------------------------------------------------- 一句话说了什么
 const SOFT = 1, PLEASE = 2, YES = 4, CONFIRM = 8, GO = 16, STOP = 32, WAIT = 64, CREATE = 128, PROPOSAL = 256, PLAN = 512, NUMBER = 1024, NOT = 2048, AGREES = YES | CONFIRM | GO;
 const SENSES = { soft: SOFT, please: PLEASE, yes: YES, confirm: CONFIRM, go: GO, stop: STOP, wait: WAIT, create: CREATE, proposal: PROPOSAL, plan: PLAN, not: NOT };
-/** 中文的否定加动词就是叫停：“先别做了”“不要继续”。 */
-const HOLD = ['别', '不要', '先别', '先不要', '暂时别', '暂时不要', '都别', '别再', '不要再', '別', '先別', '不要再', '唔好'].flatMap((no) => ['做', '干', '搞', '弄', '继续', '执行', '开发', '写', '跑', '推进', '改', '繼續', '執行'].map((verb) => no + verb));
+/** 中文的否定加动词就是叫停：“别做了”“不要继续”。前面的“先”“都”是客气话，拼得出来。 */
+const HOLD = ['别', '不要', '暂时别', '暂时不要', '别再', '不要再', '別'].flatMap((no) => ['做', '干', '搞', '弄', '继续', '执行', '开发', '写', '跑', '推进', '改', '繼續', '執行'].map((verb) => no + verb));
 
 /** 每种语言一本词典：自己的词加英文的词。两份：照原样写的，和去掉重音符号的。去掉以后只剩一两个字母的，还有越南文的单个音节，容易撞上别的词，不要。 */
-const BOOKS = SPOKEN.map((language) => [light, (text) => bare(light(text))].map((write, at) => {
-	const book = new Map();
+const PHRASES = [new Map(), new Map()], BOOKS = SPOKEN.map((language) => [light, (text) => bare(light(text))].map((write, at) => {
+	const book = new Map(), shelf = new Map();
 	for (const source of new Set([language, 'en'])) for (const [sense, bit] of Object.entries(SENSES)) for (const word of [...words(source, sense), ...(source === 'zh' && sense === 'stop' ? HOLD : [])]) {
 		const text = write(word).trim();
 		if (at === 0 || text === light(word).trim() || (text.length > 2 && (source !== 'vi' || text.includes(' ')))) book.set(text, (book.get(text) ?? 0) | bit);
 	}
-	const shelf = new Map();
-	for (const [text, bits] of book) shelf.set(text[0], [...(shelf.get(text[0]) ?? []), { text, bits }]);
+	for (const [text, bits] of book) { shelf.set(text[0], [...(shelf.get(text[0]) ?? []), { text, bits }]); PHRASES[at].set(text, (PHRASES[at].get(text) ?? 0) | bits); }
 	return shelf;
 }));
 
@@ -56,47 +55,48 @@ function spell(text, shelf) {
 	found[0] = 0;
 	for (let at = 0; at < text.length; at += 1) {
 		if (found[at] === null) continue;
-		const reach = (length, bits) => { found[at + length] = (found[at + length] ?? 0) | found[at] | bits; }, before = solid(text[at - 1]);
+		const reach = (length, bits) => { found[at + length] |= found[at] | bits; };
 		if (text[at] === ' ') reach(1, 0);
-		for (const word of shelf.get(text[at]) ?? []) if (text.startsWith(word.text, at) && (DENSE.test(word.text[0]) || !before) && (DENSE.test(word.text.at(-1)) || !solid(text[at + word.text.length]))) reach(word.text.length, word.bits);
+		// 用空格分词的，后面紧挨着字母、数字就不是一个词：“Togo”不是 to go，“acc100”不是批准第 100 号
+		for (const word of shelf.get(text[at]) ?? []) if (text.startsWith(word.text, at) && (DENSE.test(word.text.at(-1)) || !solid(text[at + word.text.length]))) reach(word.text.length, word.bits);
 		const number = /^#? ?\d+(?![\d.])/.exec(text.slice(at));
-		if (number && !/\d/.test(text[at - 1] ?? '')) reach(number[0].length, NUMBER);
+		if (number) reach(number[0].length, NUMBER);
 	}
 	return found[text.length];
 }
 const [ALONE, HALT] = ['alone', 'halt'].map((sense) => new Set(SPOKEN.flatMap((language) => words(language, sense)).map((word) => plain(word))));
 /** 一小段话。null 是说了别的，0 是只有客气话，NOT 是看着像、其实不是。 */
 function hear(clause) {
-	const exact = clause.trim();
-	if (exact === '') return 0;
-	if (ALONE.has(plain(exact))) return NOT;
-	if (HALT.has(plain(exact))) return STOP;
+	const exact = clause.trim(), name = plain(exact);
+	if (ALONE.has(name)) return NOT;
+	if (HALT.has(name)) return STOP;
 	let bits = null;
-	for (const [at, write] of [(text) => text, bare].entries()) {
-		for (const book of BOOKS) { const said = spell(write(exact), book[at]); if (said !== null && (said & NOT) === 0) bits = (bits ?? 0) | said; else if (said !== null) return NOT; }
-		if (bits !== null) break;
+	for (const [at, text] of [exact, bare(exact)].entries()) {
+		// 整段就是词典里的一条，照它的意思，不拆开拼：“right now”不是 right，“un-pause”不是 pause
+		if (bits === null) bits = PHRASES[at].get(text) ?? BOOKS.map((book) => spell(text, book[at])).reduce((sum, said) => said === null ? sum : sum | said, null);
 	}
-	if (bits === null || (/^[a-z]$/.test(exact) && !(bits & YES))) return null;                    // “A”是在选
+	if (/^[a-z]$/.test(exact) && !(bits & YES)) return null;                                  // “A”是在选
+	if (bits & NOT || ((bits & CONFIRM) && (bits & PLEASE))) return NOT;                      // “请确认”是要对方确认
 	if ((bits & (SOFT | PLEASE | PLAN)) === bits) return 0;
-	if ((bits & CONFIRM) && (bits & PLEASE)) return NOT;                                      // “请确认”是要对方确认
 	if ((bits & NUMBER) && (!(bits & (CONFIRM | PROPOSAL)) || (bits & PLAN) || exact.match(/\d+/g).length > 1)) return null;   // “继续 3”“1”“1 同意 2 同意”说的是第几项
-	return (bits & (AGREES | STOP | WAIT | CREATE)) ? bits : null;
+	return bits;
 }
 
-/**
- * 断句的标点。点号后面紧跟着字母数字的是文件名、网址、小数；冒号和顿号后面是具体内容，都不断开。
- * 中文和日文的字后面有空格，也是断句：很多人打字不用标点（“同意 开始工作”）。编号前面的空格不算，“请 确认”不拆。
- */
-const BREAK = /(?<=[\p{Script=Hiragana}\p{Script=Katakana}])、|、(?=[\p{Script=Hiragana}\p{Script=Katakana}])|[\n,，。!！;；…~|()（）[\]"“”«»「」『』【】،؛।—–?؟¿¡]+|\.+(?![a-z0-9])|(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])(?<![请請]) +(?=[^\s\d#])/gu;
+/** 断句的标点。点号后面紧跟着字母数字的是文件名、网址、小数；冒号和顿号后面是具体内容，都不断开。 */
+const BREAK = /(?<=[\p{Script=Hiragana}\p{Script=Katakana}])、|、(?=[\p{Script=Hiragana}\p{Script=Katakana}])|[\n,，。!！;；…~|()（）[\]"“”«»「」『』【】،؛।—–?؟¿¡]+|\.+(?![a-z0-9])/gu;
+/** 中文和日文的字后面有空格，也是断句：很多人打字不用标点（“看过了 没问题”）。编号前面的空格不算，“请 确认”不拆。 */
+const GAP = /(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])(?<![请請]|麻[烦煩]) +(?=[^\s\d#])/u;
 /** 一句话切成小段，每段：said 说了什么（null 是别的），text 原话。问句、超长的都算说了别的。 */
 function clauses(said) {
-	const whole = light(said).slice(0, 4000).replace(/^\s*(?:@\S+\s+)+/, ''), parts = [];              // 开头的 @某人 不算
+	const whole = light(said).slice(0, 4000).replace(/^\s*(?:@\S+\s+)+/, ''), parts = [], read = (text) => text.length > 80 ? null : hear(text);              // 开头的 @某人 不算
+	const trim = (text) => text.replace(/^[\s*_`#>/\\•·:-]+|[\s*_`:-]+$/g, '');
 	let from = 0;
 	for (const mark of [...whole.matchAll(BREAK), { index: whole.length, 0: '' }]) {
-		const body = whole.slice(from, mark.index).replace(/^[\s*_`#>/\\•·:-]+|[\s*_`:-]+$/g, ''), item = /^\d{1,2}[.)、:]\s*(?=\D)/.exec(body)?.[0] ?? '', text = body.slice(item.length);
+		const body = trim(whole.slice(from, mark.index)), item = /^\d{1,2}[.、:]\s*(?=\D)/.exec(body)?.[0] ?? '', text = body.slice(item.length), asks = /[?؟]/.test(mark[0]);
 		from = mark.index + mark[0].length;
 		if (item) parts.push({ item: true, text: item, said: null });                                  // “1. 好 2. 用斜杠”：在一条一条地回答
-		if (text) parts.push({ text, said: text.length > 80 || /[?؟]/.test(mark[0]) ? null : hear(text) });
+		const known = asks ? null : read(text), rows = known === null || known === NOT ? text.split(GAP).map(trim).filter(Boolean) : [text];           // 整段认得就不拆：“创建 git 仓库”
+		for (const [i, one] of rows.entries()) parts.push({ text: one, said: asks && i === rows.length - 1 ? null : read(one) });
 	}
 	return parts.filter((part) => part.said !== 0).map((part) => part.said === NOT ? { ...part, said: null } : part);
 }
@@ -107,8 +107,7 @@ const ends = (parts) => { const said = parts.filter((part) => !part.item); retur
 /** 开头就答应了，后面没断开又接着说别的：“yes add it to the top”“好的帮我加上导出”。这一段是问句、带否定词的不算：“可以吗”“好的地方不多”。 */
 function leads(text) {
 	const said = bare(light(text)).trim(), first = said.split(/[,，.。!！;；\n]/)[0];
-	if (/[?？؟吗嗎嘛么麼]/.test(said.slice(0, first.length + 1)) || denies(first) || BOOKS.some(([, book]) => (book.get(said[0]) ?? []).some((word) => (word.bits & NOT) !== 0 && said.startsWith(word.text)))) return false;
-	return BOOKS.some(([, book]) => (book.get(said[0]) ?? []).some((word) => (word.bits & YES) !== 0 && said.startsWith(word.text) && word.text.length > 1 && (DENSE.test(word.text[0]) || !solid(said[word.text.length]))));
+	return !/[?？؟吗嗎嘛么麼]/.test(first) && !denies(first) && BOOKS.some(([, book]) => (book.get(said[0]) ?? []).some((word) => (word.bits & YES) !== 0 && said.startsWith(word.text) && word.text.length > 1 && (DENSE.test(word.text[0]) || !solid(said[word.text.length]))));
 }
 
 /**
@@ -119,38 +118,40 @@ function leads(text) {
  */
 export function approval(text) {
 	const parts = clauses(text), all = parts.reduce((bits, part) => bits | (part.said ?? 0), 0);
-	if (parts.length === 0 || (all & (STOP | WAIT))) return null;
+	if (all & (STOP | WAIT)) return null;
 	if (parts.some((part) => part.said === null)) return ends(parts).some((part) => part.said & AGREES) || leads(text) ? { whole: false, sure: false, id: null } : null;
 	if (!(all & AGREES)) return null;
-	return { whole: true, sure: (all & (CONFIRM | PROPOSAL)) !== 0, id: all & NUMBER ? Number(/\d+/.exec(light(text))[0]) : null };
+	const numbered = parts.find((part) => part.said & NUMBER);
+	return { whole: true, sure: (all & (CONFIRM | PROPOSAL)) !== 0, id: numbered ? Number(/\d+/.exec(numbered.text)[0]) : null };
 }
 
 const LATER = SPOKEN.flatMap((language) => words(language, 'later')).map((word) => ` ${bare(light(word))} `);
 /** 说了“做完、等……之后、如果”，就不是现在。 */
 const postponed = (text) => { const said = ` ${bare(light(text)).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')} `; return LATER.some((word) => said.includes(DENSE.test(word) ? word.trim() : word)); };
-/** 现在就要做的那一件事：开口第一句就说的；或者话很短，先说了原因再说的（“不对，停”“重启好了，继续”）。 */
+/** 现在就要做的那一件事：开口第一句就说的；或者话很短，先说了原因再说的（“不对，停”“重启好了，继续”）。同时说了 against 的，拿不准，不算。 */
 function now(text, bit, against) {
 	const parts = clauses(text), all = parts.reduce((bits, part) => bits | (part.said ?? 0), 0);
-	if (!(all & bit)) return null;
-	if (parts.every((part) => part.said !== null)) return all & against ? null : { whole: true };
-	const at = parts.findIndex((part) => (part.said & bit) !== 0), before = parts.slice(0, at).filter((part) => !(part.said & AGREES)).map((part) => part.text).join(' ');
-	return before === '' || (at === parts.length - 1 && [...before].length <= (DENSE.test(before) ? 12 : 40) && !postponed(before) && !parts.slice(0, at).some((part) => part.said & (STOP | WAIT | GO))) ? { whole: false } : null;
+	if (!(all & bit) || (all & against)) return null;
+	if (parts.every((part) => part.said !== null)) return { whole: true };
+	const at = parts.findIndex((part) => (part.said & bit) !== 0), ahead = parts.slice(0, at), reason = ahead.filter((part) => part.said === null).map((part) => part.text).join(' ');
+	if (ahead.some((part) => part.said & GO)) return null;                                          // “开始，暂停，重置”是在说几个按钮
+	return reason === '' || (at === parts.length - 1 && [...reason].length <= (DENSE.test(reason) ? 12 : 40) && !postponed(reason)) ? { whole: false } : null;
 }
 /** 是不是叫停。wait 只说了“等一下”：正等着人类回话时，意思是让我想想，不是叫停。不是就返回 null。 */
 export const stopping = (text) => now(text, STOP, 0) ?? (now(text, WAIT, STOP)?.whole ? { whole: true, wait: true } : null);
 /** 是不是接着做。停下来的时候才有意义。 */
 export const resuming = (text) => now(text, GO, STOP | WAIT);
 /** 是不是同意创建仓库。 */
-export const creating = (text) => { const parts = clauses(text); return parts.length > 0 && parts.every((part) => part.said !== null && !(part.said & (STOP | WAIT))) && parts.some((part) => part.said & (CREATE | AGREES)); };
+export const creating = (text) => { const parts = clauses(text); return parts.every((part) => part.said !== null && !(part.said & (STOP | WAIT))) && parts.some((part) => part.said & (CREATE | AGREES)); };
 
 /** 从几个名字里选了哪一个：“dev”“用 dev 吧”“the main branch is dev”。提到不止一个、在提问、带着否定、还说了别的，都不算选，返回 null。 */
 export function choosing(text, names) {
-	const said = String(text).normalize('NFKC').trim(), exact = names.find((name) => name === said);
-	if (exact || /[?？؟吗嗎]/.test(said)) return exact ?? null;
-	const find = (from) => names.filter((name) => new RegExp(`(?<![\\w./-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/-]|\\.\\w)`, 'iu').test(from));
-	const all = find(said), rows = all.length > 1 ? find(said.replace(/\b(?:main|default) branch\b/gi, ' ')) : all, found = rows.filter((name) => !rows.some((one) => one !== name && one.includes(name)));
-	const rest = found.length === 1 ? said.replace(new RegExp(found[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu'), ' ') : '';
-	return found.length === 1 && tokens(rest).length <= 6 && !denies(bare(light(rest))) ? found[0] : null;
+	const said = String(text).normalize('NFKC').trim(), whole = names.find((name) => name === said);
+	if (whole || /[?？؟吗嗎]/.test(said)) return whole ?? null;
+	const word = (name) => new RegExp(`(?<![\\w./-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/-]|\\.\\w)`, 'iu'), find = (from) => names.filter((name) => word(name).test(from));
+	const all = find(said), found = all.length > 1 ? find(said.replace(/\b(?:main|default) branch\b/gi, ' ')) : all;       // “main branch”是在说主分支，不是选了 main
+	const rest = found.length === 1 ? said.replace(word(found[0]), ' ') : null;
+	return rest !== null && tokens(rest).length <= 6 && !denies(bare(light(rest))) ? found[0] : null;
 }
 
 const NOTHING = new Set(SPOKEN.flatMap((language) => words(language, 'none')).map(plain));

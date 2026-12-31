@@ -1,7 +1,8 @@
 /** 团队守则 .ai-team/TEAM.md：全队共用的默认指令。AGENTS.md 归人类，程序不写它；两边冲突时以 TEAM.md 为准。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { approve, BASE, coder, git, leaf, project, put, read, refused, repo } from './kit.js';
 import { STANDARD, Team } from '../lib/team.js';
@@ -37,6 +38,22 @@ test('删掉就按默认内容重新创建；清空就什么都不加；读不�
 	rmSync(at(p)); assert.equal(team.text, STANDARD.trim()); assert.ok(existsSync(at(p)), '重新创建了');
 	for (const empty of ['\n', '']) { writeFileSync(at(p), empty); assert.equal(team.text, ''); } assert.equal(read(p.root, '.ai-team/TEAM.md'), '', '清空了就让它空着'); rmSync(at(p)); mkdirSync(at(p)); assert.equal(team.text, STANDARD.trim(), '是个目录，读不了，用默认的'); assert.equal(p.notices('team').length, 1);
 	assert.ok(p.logs.some((row) => row.ev === 'core.team.fail'), '读不了要留下记录');
+});
+
+test('文件和记录的每一种组合：换不换、说不说、记成什么', () => {
+	const mark = (text) => { const kept = {}; new Team({ dir: mkdtempSync(join(tmpdir(), 'ai-team-rules-')), standard: text, hub: { get: () => undefined, set: (_, value) => Object.assign(kept, value), tx: (work) => work(), notice: () => {} } }).ensure(); return kept.seen; };
+	const old = mark('旧的'), now = mark('新的'), both = { wrote: now, seen: now }; assert.notEqual(old, now);
+	for (const [name, file, kept, want] of [
+		['第一次打开', null, undefined, { file: '新的', kept: both, told: ['rules_created'] }], ['被人删了', null, { wrote: old, seen: old }, { file: '新的', kept: both, told: [] }], ['被人删了，默认的没更新过', null, both, { file: '新的', kept: null, told: [] }],
+		['没改过，默认的更新了', '旧的', { wrote: old, seen: old }, { file: '新的', kept: both, told: [] }], ['没改过，也没更新', '新的', both, { file: null, kept: null, told: [] }], ['只是被记事本存过', '\uFEFF新的\r\n', both, { file: null, kept: null, told: [] }],
+		['记录丢了，内容就是默认的', '新的', undefined, { file: null, kept: both, told: [] }], ['记录丢了，内容不认识', '人写的', undefined, { file: null, kept: { wrote: undefined, seen: now }, told: [] }],
+		['改过的，默认的更新了', '人写的', { wrote: old, seen: old }, { file: null, kept: { wrote: old, seen: now }, told: ['rules_updated'] }], ['改过的，已经说过一次', '人写的', { wrote: old, seen: now }, { file: null, kept: null, told: [] }],
+		['人又改回程序当初写的', '旧的', { wrote: old, seen: now }, { file: '新的', kept: both, told: [] }], ['清空了，默认的更新了', '', { wrote: old, seen: old }, { file: null, kept: { wrote: old, seen: now }, told: ['rules_updated'] }],
+	]) {
+		const dir = mkdtempSync(join(tmpdir(), 'ai-team-rules-')), path = join(dir, 'TEAM.md'), told = []; let wrote = null; if (file !== null) writeFileSync(path, file); const was = file === null ? null : statSync(path).ino;
+		new Team({ dir, standard: '新的', hub: { get: () => kept, set: (_, value) => { wrote = value; }, tx: (work) => work(), notice: (_, what) => told.push(what.say) } }).ensure();
+		assert.deepEqual({ file: statSync(path).ino === was ? null : readFileSync(path, 'utf8'), kept: wrote, told }, want, name); if (want.file === null) assert.equal(readFileSync(path, 'utf8'), file, `${name}：一个字节都不动`);
+	}
 });
 
 test('程序的默认守则更新了：人类没改过的跟着换，改过的不动、只告诉一次；记事本加的文件头和换行不算改过；写到一半断电留下的残缺内容不会当成人类写的', async (t) => {
@@ -140,5 +157,5 @@ test('QA 说规则互相矛盾，哪怕同时写了通过，也不能合并', as
 test('PMO 的提示词写明：开工前先把 AGENTS.md 要求的检查登记成命令，自相矛盾的先选定；工程师和 QA 的提示词各写明自己怎么上报', async (t) => {
 	const p = await project({ leaves: [leaf('a')] }); t.after(() => p.close()); await p.until(() => p.notices('delivered').length === 1); const of = (role) => p.trace.find((row) => row.role === role).system;
 	assert.match(of('pmo'), /Checks it wants before every commit \(lint, for example\) go into the commands too/); assert.match(of('pmo'), /Settle contradictions before work starts[\s\S]*ask_human/); assert.match(of('pmo'), /use recheck: QA reviews the same result again under the new rule/);
-	assert.match(of('agent'), /the rules or the requirements contradict each other\), use give_up and say why/); assert.match(of('qa'), /Fill in conflict and leave the decision to the PMO\. Do not send the work back for that/); assert.match(of('qa'), /Does anything break the rules about code in AGENTS\.md\?/);
+	assert.match(of('agent'), /the rules or the requirements contradict each other, or a command your work is checked with is itself wrong\), use give_up and say why/); assert.match(of('qa'), /Fill in conflict and leave the decision to the PMO\. Do not send the work back for that/); assert.match(of('qa'), /Does anything break the rules about code in AGENTS\.md\?/);
 });

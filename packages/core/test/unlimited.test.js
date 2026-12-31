@@ -14,7 +14,7 @@ test('一次会话 100 步、一条任务试 15 次、处理几千万 token，�
 	const p = await project({ leaves: [leaf('大任务', {}, { checks: [`node -e "import('./src/n.mjs').then(m=>process.exit(m.n>=16?0:1),()=>process.exit(1))"`] })], agent: async (s) => {
 		const n = p.hub.attempts(s.issue, 0).length + 1;
 		if (n === 1) for (let k = 0; k < 100; k += 1) s.step(9000);
-		for (let k = 0; k < 6; k += 1) { s.put({ 'src/n.mjs': `export const n = ${n}; // ${k}\n` }); await s.call('check'); }        // 连着几次检查都没有改善，也不结束会话
+		for (let k = 0; k < (n === 1 ? 6 : 1); k += 1) { s.put({ 'src/n.mjs': `export const n = ${n}; // ${k}\n` }); await s.call('check'); }        // 连着几次检查都没有改善，也不结束会话
 		await s.call('finish', { approach: `第 ${n} 段`, note: '好了' });
 	} });
 	t.after(p.close);
@@ -87,7 +87,7 @@ test('工程师说解决不了：先换更强的模型；没有更强的才交�
 	const id = p.id('a'); assert.deepEqual(sessions(p).map((row) => row.model), ['弱', '强']);
 	assert.equal(git(p.root, 'show', `issue/${id}:src/n.mjs`), 'export const n = 6;');
 	const report = p.hub.talk(id).filter((row) => row.who === 'A').at(-1).body;
-	assert.match(report, /Best result so far: 3 failing\./); assert.match(report, /Attempt 1 \(弱\)[\s\S]*Attempt 2 \(强\)/, '两次都记在案');
+	assert.match(report, /Best result so far: 3 failing \(tests: all pass\)\./); assert.match(report, /Attempt 1 \(弱\)[\s\S]*Attempt 2 \(强\)/, '两次都记在案');
 	assert.equal(p.hub.all('select verdict from attempts').length, 2);
 });
 

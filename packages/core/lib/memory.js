@@ -7,16 +7,14 @@
  * 边界是这个项目：会话只认任务库登记过的。宿主自带的会话搜索会搜到人类的全部项目，不能交给成员。
  */
 import { join } from 'node:path';
-import { CANCEL, KINDS, Refused, ruleOf } from './hub.js';
-import { params } from './loop.js';
+import { choice, integer, list, params, text } from './args.js';
+import { CANCEL, KINDS, ruleOf } from './hub.js';
 import { count } from './messages.js';
 import { agreedLine, authorText, boardRows, listing, PLAN, planOf, runLine, speaker, taskParts, when, whole } from './prompts.js';
-import { clip } from './score.js';
+import { clip, firstOf, short, tidy } from './score.js';
 import { plain, reference, sentences, tokens } from './words.js';
 
 const ROOM = 30_000;                                                    // 一次给这么多字，更长的存成文件，写明路径
-const tidy = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
-const short = (text, room = 80) => { const line = tidy(text); return line.length > room ? `${line.slice(0, room)}…` : line; };
 const saved = (kit, id, text) => whole(kit.repo.save, `memory-${id.replace(/[^\p{L}\p{N}]+/gu, '-')}`, text, ROOM);
 
 // ---------------------------------------------------------------- 每样东西怎么变成一页
@@ -25,27 +23,27 @@ const page = (id, title, parts, more = {}) => ({ id, title, parts: parts.filter(
 
 function goalPage(hub, { goal, state, tasks }) {
 	const plan = planOf(hub, goal), agreed = hub.agreements().filter((row) => row.applies.length === 0 || row.applies.includes(goal.id));
-	return page(goal.id, `Goal ${goal.id} (${state})`, [{ at: 'text', text: goal.text }, plan && { at: 'comes from', text: `proposal ${plan.id}, confirmed by the human. The options and trade-offs are in there`, quiet: true },
-		{ at: 'agreements that concern it', text: agreed.length > 0 ? listing(agreed.map(agreedLine)) : '', quiet: true }, { at: 'tasks', text: listing(tasks), quiet: true }]);
+	return page(goal.id, `Goal ${goal.id} (${state})`, [{ at: 'Text', text: goal.text }, plan && { at: 'Comes from', text: `proposal ${plan.id}, confirmed by the human. The options and trade-offs are in there`, quiet: true },
+		{ at: 'Agreements that concern it', text: agreed.length > 0 ? listing(agreed.map(agreedLine)) : '', quiet: true }, { at: 'Tasks', text: listing(tasks), quiet: true }]);
 }
 
 function agreedPage(hub, row) {
 	const heir = hub.heir(row.id), old = row.replaces === null ? null : hub.agreed(row.replaces), quote = row.said === null ? null : hub.one('select * from chat where id=?', row.said);
-	const state = { active: 'in force', draft: `proposed in task #${row.issue}, not reviewed yet and not in force`, void: 'never came into force', replaced: heir?.kind === CANCEL ? `cancelled by agreement ${heir.id}` : `replaced by agreement ${heir?.id}` }[row.state], gone = row.state === 'void' || row.state === 'replaced';
-	return page(`agreement ${row.id}`, `Agreement ${row.id} (${row.kind}, ${authorText(row)}, ${state})`, [gone && { at: 'note', text: `This one does not apply. Do not follow it.${heir && heir.kind !== CANCEL ? ` The current one is ${agreedLine(heir)}` : ''}`, quiet: true },
-		{ at: 'text', text: row.kind === CANCEL ? `${ruleOf(row)}: ${old.text}` : row.text }, { at: 'reason', text: row.why }, quote && { at: 'based on', text: `chat ${quote.id}, ${when(quote.at)}, the human said: ${quote.text}`, quiet: true },
-		{ at: 'applies to', text: row.applies.length > 0 ? `only ${row.applies.join(', ')}` : 'the whole project' }, { at: 'comes from', text: [when(row.at), row.issue ? `task #${row.issue}` : '', row.run ? `session ${row.run}` : ''].filter(Boolean).join(', ') },
-		old && row.kind !== CANCEL && { at: 'replaces', text: `agreement ${old.id}: ${ruleOf(old)}`, quiet: true }], gone ? { flag: state } : {});
+	const state = { active: 'in force', draft: 'not reviewed yet and not in force', void: 'never came into force', replaced: heir?.kind === CANCEL ? `cancelled by agreement ${heir.id}` : `replaced by agreement ${heir?.id}` }[row.state], gone = row.state === 'void' || row.state === 'replaced';
+	return page(`agreement ${row.id}`, `Agreement ${row.id} (${row.kind}, ${authorText(row)}, ${state})`, [gone && { at: 'Note', text: `This one does not apply. Do not follow it.${heir && heir.kind !== CANCEL ? ` The current one is ${agreedLine(heir)}` : ''}`, quiet: true },
+		{ at: 'Text', text: row.kind === CANCEL ? `${ruleOf(row)}: ${old.text}` : row.text }, { at: 'Reason', text: row.why }, quote && { at: 'Based on', text: `chat ${quote.id}, ${when(quote.at)}, the human said: ${quote.text}`, quiet: true },
+		{ at: 'Applies to', text: row.applies.length > 0 ? `only ${row.applies.join(', ')}` : 'the whole project' }, { at: 'Comes from', text: [when(row.at), row.issue ? `task #${row.issue}` : '', row.run ? `session ${row.run}` : ''].filter(Boolean).join(', ') },
+		old && row.kind !== CANCEL && { at: 'Replaces', text: `agreement ${old.id}: ${ruleOf(old)}`, quiet: true }], gone ? { flag: state } : {});
 }
 
 const taskPage = (hub, leaf) => { const issue = hub.issueOf(leaf.id); return page(issue ? `#${issue.id}` : leaf.id, `Task ${leaf.id}${issue ? ` #${issue.id}` : ''} “${issue?.title ?? leaf.title}”`, taskParts(hub, leaf, issue), leaf.state === 'void' ? { flag: 'cancelled' } : {}); };
 
-const planPage = (row) => page(`proposal ${row.id}`, `Proposal ${row.id} (${PLAN[row.state]}, ${when(row.at)})`, [{ at: 'text', text: row.text }, { at: 'goals', text: row.goals.length > 0 ? listing(row.goals.map((goal) => `${goal.id}: ${goal.text}`)) : '' }], row.state === 'superseded' ? { flag: PLAN.superseded } : {});
+const planPage = (row) => page(`proposal ${row.id}`, `Proposal ${row.id} (${PLAN[row.state]}, ${when(row.at)})`, [{ at: 'Text', text: row.text }, { at: 'Goals', text: row.goals.length > 0 ? listing(row.goals.map((goal) => `${goal.id}: ${goal.text}`)) : '' }], row.state === 'superseded' ? { flag: PLAN.superseded } : {});
 
 /** 人类发来的文件，宿主存在本机，写明路径谁都能读。 */
-const fileText = (kit, block) => { const { attachment } = block, at = kit.library.path(block); return [block.type === 'image' ? 'image' : 'file', attachment.name, at && `at ${at}`].filter(Boolean).join(' '); };
+const fileText = (kit, file) => { const at = kit.library.path(file); return [file.type === 'image' ? 'image' : 'file', file.name, at && `at ${at}`].filter(Boolean).join(' '); };
 const chatPage = (kit, rows = kit.hub.conversation(), id = 'conversation', title = 'Conversation between the human and the PMO') => page(id, title, rows.map((row) => ({
-	at: `${row.kind === 'proposal' ? `proposal ${row.id}` : speaker(row)}, ${when(row.at)}`, text: row.kind === 'proposal' ? `${short(row.text, 200)} (${PLAN[row.state]}; the full text is in “proposal ${row.id}”)` : [row.text, ...(row.files ?? []).map((block) => `(${fileText(kit, block)})`)].join('\n'),
+	at: `${row.kind === 'proposal' ? `proposal ${row.id}` : speaker(row)}, ${when(row.at)}`, text: row.kind === 'proposal' ? `${short(row.text, 200)} (${PLAN[row.state]}; the full text is in “proposal ${row.id}”)` : [row.text, ...(row.files ?? []).map((file) => `(${fileText(kit, file)})`)].join('\n'),
 	id: row.kind ? 'conversation' : `chat ${row.id}`, quiet: row.kind === 'proposal' })));
 
 /** 会话按步给出。每步只露开头，整份原文另存成文件：一次会话有几十万字，全放出来看不完，也只有开头几步看得到。 */
@@ -53,8 +51,8 @@ async function sessionPage(kit, run) {
 	let steps = [], lost = '';
 	try { if (run.ref) steps = await kit.library.transcript(run.ref); } catch (error) { lost = ` It can no longer be read: ${error?.message ?? error}`; }
 	const parts = steps.map((row) => ({ ...row, at: `${when(row.at)} ${row.kind}` }));
-	return page(`session ${run.id}`, runLine(run), [{ at: 'last words', text: run.text }, ...parts], { missing: steps.length === 0, view() {
-		const head = `# ${runLine(run)}${run.text ? `\n\n## last words\n${run.text}` : ''}`;
+	return page(`session ${run.id}`, runLine(run), [{ at: 'Last words', text: run.text }, ...parts], { missing: steps.length === 0, view() {
+		const head = `# ${runLine(run)}${run.text ? `\n\n## Last words\n${run.text}` : ''}`;
 		if (steps.length === 0) return `${head}\n\nNo record of what happened in this session.${lost}`;
 		const file = kit.repo.save(`session-${run.id}`, parts.map((row) => `## ${row.at}\n${row.text}`).join('\n\n'));
 		return `${head}\n\n## What happened\nOnly the beginning of each step is shown. The full text is in ${file} — use read or grep on it, or give both id and find to search this session.\n${parts.filter((row) => !row.quiet).map((row) => `${row.at}: ${short(row.text, 200)}`).join('\n')}`;
@@ -64,16 +62,16 @@ async function sessionPage(kit, run) {
 /** 不属于哪条任务的项目情况：命令试跑的结果、互相影响的测试、不是系统合并的提交、人类放在主目录里的文件。 */
 function projectPage({ hub, repo }) {
 	const { build, test, integration } = hub.commands ?? {}, files = Object.entries(hub.get('human_files') ?? {});
-	return page('project', 'Commands and state of the project', [{ at: 'status', text: boardRows(hub).system }, { at: 'project commands', text: hub.commands ? `Build: ${build}\nTest: ${test}\nIntegration test: ${integration}` : '' }, { at: 'result of the trial run', text: hub.get('commands_detail') },
-		{ at: 'commands that pass alone but fail when several run at the same time', text: listing(hub.get('flaky') ?? [], '') }, { at: 'commits on the main branch that the program did not merge', text: hub.get('outside') },
-		{ at: 'files the human put into the main folder without committing them', text: files.length > 0 ? listing(files.map(([file, row]) => `${join(repo.root, file)}${row.note ? `: ${row.note}` : ''}${row.use === 'ignore' ? ' (has nothing to do with the project)' : ''}`)) : '' }]);
+	return page('project', 'Commands and state of the project', [{ at: 'Status', text: boardRows(hub).system }, { at: 'Project commands', text: hub.commands ? `Build: ${build}\nTest: ${test}\nIntegration test: ${integration}` : '' }, { at: 'Result of the trial run', text: hub.get('commands_detail') },
+		{ at: 'Commands that pass alone but fail when several run at the same time', text: listing(hub.get('flaky') ?? [], '') }, { at: 'Commits on the main branch that the program did not merge', text: hub.get('outside') },
+		{ at: 'Files the human put into the main folder without committing them', text: files.length > 0 ? listing(files.map(([file, row]) => `${join(repo.root, file)}${row.note ? `: ${row.note}` : ''}${row.use === 'ignore' ? ' (has nothing to do with the project)' : ''}`)) : '' }]);
 }
 
 /** 守则和人类在界面上写的长期记忆。常驻指令和偏好开工时已经带上，其余的要用再查。 */
 const TEAM_PAGE = '.ai-team/TEAM.md', ALWAYS = 'given to you at the start, no need to read it again';
-const teamPage = (kit) => page(TEAM_PAGE, 'Team rules', [{ at: 'text', text: kit.team.text }]);
+const teamPage = (kit) => page(TEAM_PAGE, 'Team rules', [{ at: 'Text', text: kit.team.text }]);
 const KIND = { instruction: 'standing instruction', preference: 'preference', progress: 'progress', reference: 'reference' };
-const standingPages = (kit) => kit.library.standing().map((row) => page(`memory ${row.id}`, `Memory ${row.id} (${KIND[row.category] ?? row.category})`, [{ at: 'text', text: row.body }]));
+const standingPages = (kit) => kit.library.standing().map((row) => page(`memory ${row.id}`, `Memory ${row.id} (${KIND[row.category] ?? row.category})`, [{ at: 'Text', text: row.body }]));
 
 /** 全部的页，按分量从高到低。会话逐批读，读完就放掉，不把几百次会话同时留在内存里。words：文档由 git 去找，只取命中的行。 */
 async function* everything(kit, words, self) {
@@ -86,8 +84,8 @@ async function* everything(kit, words, self) {
 	yield chatPage(kit); yield projectPage(kit);
 	const docs = new Map();
 	for (const row of await repo.grep(words)) docs.set(row.file, [...(docs.get(row.file) ?? []), row]);
-	for (const [file, rows] of docs) yield page(file, file, [{ at: `document, line ${rows.map((row) => row.line).slice(0, 5).join(', ')}${rows.length > 5 ? ' and more' : ''}`, text: rows.map((row) => row.text).join('\n') }]);
-	for (const row of await kit.library.pages()) yield page(row.id, row.id, [{ at: 'description', text: row.about }]);
+	for (const [file, rows] of docs) yield page(file, file, [{ at: `Document, ${rows.length > 1 ? 'lines' : 'line'} ${firstOf(rows, 5, { show: (row) => row.line }).join(', ')}`, text: rows.map((row) => row.text).join('\n') }]);
+	for (const row of await kit.library.pages()) yield page(row.id, row.id, [{ at: 'Description', text: row.about }]);
 	const runs = hub.all('select * from runs where id is not ? order by id desc', self);                          // 自己这一次不算，刚说过的话不用再告诉它一遍
 	for (let at = 0; at < runs.length; at += 8) yield* await Promise.all(runs.slice(at, at + 8).map((run) => sessionPage(kit, run)));
 }
@@ -98,11 +96,11 @@ async function index(kit) {
 	const { hub, repo } = kit, { system, goals } = boardRows(hub), agreed = hub.agreements(), standing = standingPages(kit), plans = hub.all('select * from proposals order by id'), docs = await repo.docs(), more = await kit.library.pages(), said = hub.conversation().length;
 	const section = (name, rows, empty) => rows.length > 0 || empty ? `## ${name}\n${listing(rows, empty)}` : '';
 	return [`The records the whole team shares. Give an id to read one, find to search all of them by keywords, or both to search in that one only.\n${system}`,
-		section('Goals and tasks', goals.flatMap(({ goal, state, tasks }) => [`${goal.id} (${state}): ${short(goal.text)}`, ...tasks]), 'No goals yet'),
+		section('Goals and tasks', goals.map(({ goal, state, tasks }) => [`${goal.id} (${state}): ${short(goal.text)}`, ...tasks].join('\n  - ')), 'No goals yet'),
 		section('Agreements', agreed.map(agreedLine), 'None yet'), section('Proposals', plans.map((row) => `proposal ${row.id} (${PLAN[row.state]}): ${short(row.text)}`)),
 		section('Conversation', said > 0 ? [`conversation: what the human and the PMO said, ${count(said, 'line')}`] : []),
 		section('Reference', ['project: result of the trial run, tests that get in each other’s way, files the human put into the main folder', `${TEAM_PAGE}: team rules, ${ALWAYS}`, ...(standing.length > 0 ? [`memory: ${count(standing.length, 'entry', 'entries')} written by the human; the id “memory” lists them`] : []),
-			...docs.slice(0, 30).map((row) => `${row.file}${kit.ruleFiles().includes(row.file) ? `: project rules, ${ALWAYS}` : row.title ? `: ${row.title}` : ''}`), ...(docs.length > 30 ? [`documents: ${docs.length - 30} more; the id “documents” lists them all`] : []),
+			...firstOf(docs, 30, { where: ' documents; the id “documents” lists them all', show: (row) => `${row.file}${kit.ruleFiles().includes(row.file) ? `: project rules, ${ALWAYS}` : row.title ? `: ${row.title}` : ''}` }),
 			...['skill', 'MCP'].flatMap((kind) => { const rows = more.filter((row) => row.id.startsWith(`${kind} `)); return rows.length > 0 ? [`${kind}: ${rows.length}; the id “${kind}” lists them`] : []; })]),
 		section('Latest sessions', hub.all('select * from runs order by id desc limit 20').map(runLine)), hub.count('select count(*) n from runs') > 20 ? 'For older ones use the id “sessions”, or read a task: it lists the sessions that worked on it.' : ''].filter(Boolean).join('\n\n');
 }
@@ -114,7 +112,7 @@ async function listOf(kit, kind) {
 		case 'goal': case 'task': case 'index': return page('index', 'Index', [{ at: '', text: await index(kit) }]);
 		case 'agreement': {
 			const gone = hub.all("select * from agreements where state='replaced' order by id"), drafts = hub.all("select * from agreements where state='draft' order by id");
-			return page('agreements', 'Agreements', [{ at: 'in force', text: listing(hub.agreements().map((row) => `${agreedLine(row)}\n  Reason: ${row.why}`), 'None yet') }, { at: 'not reviewed yet, not in force', text: listing(drafts.map(agreedLine), '') }, { at: 'no longer in force; open them only for the history', text: gone.map((row) => `agreement ${row.id}`).join(', ') }]);
+			return page('agreements', 'Agreements', [{ at: 'In force', text: listing(hub.agreements().map((row) => `${agreedLine(row)}\n  Reason: ${row.why}`), 'None yet') }, { at: 'Not reviewed yet, not in force', text: listing(drafts.map(agreedLine), '') }, { at: 'No longer in force; open them only for the history', text: gone.map((row) => `agreement ${row.id}`).join(', ') }]);
 		}
 		case 'proposal': return page('proposals', 'Proposals', hub.all('select * from proposals order by id').map((row) => ({ at: planPage(row).title, text: row.text })));
 		case 'chat': return chatPage(kit);
@@ -148,7 +146,7 @@ async function open(kit, id, self) {
 	const own = [teamPage(kit), ...standingPages(kit)].find((one) => one.id.toLowerCase() === low || (named.kind === 'memory' && plain(one.id) === `memory ${named.rest}`));
 	if (own) return own;
 	const extra = (await kit.library.pages()).find((one) => one.id.toLowerCase() === low || plain(one.id) === (named.kind === 'skill' ? `skill ${named.rest}` : plain(id)));
-	if (extra) return page(extra.id, extra.id, [{ at: 'description', text: extra.about }, { at: 'content', text: await extra.load() }]);
+	if (extra) return page(extra.id, extra.id, [{ at: 'Description', text: extra.about }, { at: 'Content', text: await extra.load() }]);
 	const file = doc ?? docs.find((one) => one.toLowerCase().endsWith(`/${low}`));
 	return file ? page(file, `${file} (on the main branch)`, [{ at: '', text: await repo.show(file) }]) : null;
 }
@@ -184,15 +182,15 @@ async function search(kit, find, self) {
 			if (shown.has(text)) same.add(id);                                  // 同一份文件、同一段目标，每次会话都会读一遍
 			else if (n >= 3) more += 1;
 			else if (lines.length >= 40) { left += 1; break; }
-			else { n += 1; shown.add(text); lines.push(`${id} | ${[hit.flag, row.at].filter(Boolean).join(', ')}: ${text}`); }
+			else { n += 1; shown.add(text); lines.push(`${id} | ${[row.at !== TITLE && hit.flag, row.at].filter(Boolean).join(', ')}: ${text}`); }
 		}
 		if (more > 0) lines.push(`${hit.id} | ${more} more in this record; give both id and find to see them all`);
 	}
-	return { total, text: `${partly(top, words)}Found in ${count(total, 'place')}, ${count(best.length, 'record')}. Give the id to read the original:\n${listing(lines)}${same.size > 0 ? `\nThe same content is also in: ${[...same].slice(0, 20).join(', ')}${same.size > 20 ? ` and ${same.size - 20} more` : ''}` : ''}${left > 0 ? `\n${count(left, 'more record')} not listed. Add a word to narrow it down.` : ''}${note}` };
+	return { total, text: `${partly(top, words)}Found in ${count(total, 'place')}, ${count(best.length, 'record')}. Give the id to read the original:\n${listing(lines)}${same.size > 0 ? `\nThe same content is also in: ${firstOf([...same], 20).join(', ')}` : ''}${left > 0 ? `\n${count(left, 'more record')} not listed. Add a word to narrow it down.` : ''}${note}` };
 }
 
 /** 标题里有编号、状态、是谁做的，也要找得到。 */
-const titled = (one) => [{ at: 'title', text: one.title }, ...one.parts];
+const TITLE = 'Title', titled = (one) => [{ at: TITLE, text: one.title }, ...one.parts];
 /** 太长的一段按行切开，不然一份文档里有十处，只看得到第一处。 */
 function pieces(row) {
 	if (row.text.length <= 2000) return [row];
@@ -214,14 +212,11 @@ export async function readMemory(kit, { id, find } = {}, self = null) {
 	const one = await open(kit, key, self);
 	if (one) return saved(kit, `${one.id}-${words}`, words ? within(one, words) : render(one));
 	const near = await search(kit, key, self);                                 // 把关键词填进了 id：直接按关键词找，省得再来一次
-	return saved(kit, key, `There is no record with the id “${key}”. ${near.total > 0 ? `Searching for it instead: ${near.text}` : `\n\n${await index(kit)}`}`);
+	return saved(kit, key, `There is no record with the id “${key}”.${near.total > 0 ? ` Searching for it instead: ${near.text}` : `\n\n${await index(kit)}`}`);
 }
 
 // ---------------------------------------------------------------- 给会话的工具
-const text = (description) => ({ type: 'string', description }), integer = (description) => ({ type: 'integer', description });
-/** 编号写成 3、"3"、"agreement 3"、"共识 3" 都认。 */
-const numberOf = (value, what) => { if (value === undefined || value === null || value === '') return null; const at = Number(/\d+/.exec(String(value))?.[0]); if (!at) throw new Refused(`${what} must be a number, for example 3`); return at; };
-const names = (rows) => `${rows.slice(0, 12).map((row) => `#${row.id} “${row.title}”`).join(', ')}${rows.length > 12 ? ` and ${rows.length - 12} more` : ''}`;
+const names = (rows) => firstOf(rows, 12, { show: (row) => `#${row.id} “${row.title}”` }).join(', ');
 
 // ---------------------------------------------------------------- 记共识之前：别处是不是已经写明了
 /** 相邻两个词算一对。不用空格分词的文字，一个字算一个词。 */
@@ -249,15 +244,15 @@ export function memoryTools(kit, { role, member, issue = null, run }) {
 	const { hub } = kit, pmo = role === 'pmo', bounced = [];                  // 退回过的，再交一次就记下，改了几个字也认得出：看过还坚持，就是有理由
 	const tools = [{ name: 'read_memory', description: 'Look things up in the records the whole team shares: goals, agreements, proposals, the requirements and history of tasks, the conversation between the human and the PMO, what everyone did in each session, the documents in the repository, skills and MCP servers. Leave everything empty for an index. Give only find to search all of it, only id to read one record in full, or both to search in that record only.',
 		parameters: params({ id: text('Which record, written the way you see it in the text: G1, T3, #5, agreement 2, proposal 1, session 12, conversation, chat 37, project, docs/design.md, skill <name>. “this session” is your own'), find: text('Keywords, separated by spaces') }, []), run: (args) => readMemory(kit, args, run) }];
-	if (role !== 'qa') tools.push({ name: 'record_agreement', description: pmo ? 'Record an agreement. The whole team follows it from now on: whoever is at work is told at once, QA checks it and the human sees it. Only for things that do not change what counts as done. To change a goal, use propose.'
+	if (role !== 'qa') tools.push({ name: 'record_agreement', final: pmo, description: pmo ? 'Record an agreement. The whole team follows it from now on: whoever is at work is told at once, QA checks it and the human sees it. Only for things that do not change what counts as done. To change a goal, use propose.'
 		: 'Record an agreement: something you decided that other tasks have to follow as well, such as a data format, an interface, naming or a shared way of doing things. At first it applies to this task only. QA reviews it together with your work, and once the task is done the whole team follows it. Do not record what only concerns this task.',
-	parameters: params({ kind: { type: 'string', enum: [...KINDS, CANCEL], description: 'requirement: something that was added or clarified; design: architecture, interfaces, data formats; convention: how everyone does something; fact: something that has been established; cancel: the agreement named in replaces is no longer required' },
+	parameters: params({ kind: choice([...KINDS, CANCEL], 'requirement: something that was added or clarified; design: architecture, interfaces, data formats; convention: how everyone does something; fact: something that has been established; cancel: the agreement named in replaces is no longer required'),
 		text: text('One or two sentences that others can follow without having to ask. Longer explanations belong in a document in the repository; give the conclusion and the file path here. Leave it out for cancel'), why: text('The reason. Whoever wants to change it later looks at this first'),
-		applies: { type: 'array', items: { type: 'string' }, description: 'Ids of the goals or tasks it is limited to, for example T3. Leave it out if the whole project has to follow it' }, replaces: integer('Number of the agreement that it replaces or cancels'),
+		applies: list('Ids of the goals or tasks it is limited to, for example T3. Leave it out if the whole project has to follow it'), replaces: integer('Number of the agreement that it replaces or cancels'),
 		...(pmo ? { said: integer('The chat line in which the human said this. For chat 37, fill in 37. Only if the human really said it: it then counts as set by the human, and only the human can change it') } : {}) }, ['kind', 'why']),
 	run: async (args) => {
-		const replaces = numberOf(args.replaces, 'replaces'), said = pmo ? numberOf(args.said, 'said') : null;
-		const own = pairsOf(String(args.text ?? '')), near = args.kind === CANCEL || said !== null || bounced.some((old) => overlap(old, own) >= 0.5) ? [] : await nearby(kit, String(args.text ?? ''), { issue, replaces });
+		const { replaces = null, said = null, text: words = '' } = args;
+		const own = pairsOf(words), near = args.kind === CANCEL || said !== null || bounced.some((old) => overlap(old, own) >= 0.5) ? [] : await nearby(kit, words, { issue, replaces });
 		if (near.length > 0) {
 			bounced.push(own);
 			return `Not recorded yet. These may already say the same thing:\n${listing(near.map((row) => `${row.where}: ${clip(row.body, 200)}`))}\nIf they mean the same, there is no need to record it: everyone sees the goals, the agreements and AGENTS.md from the start. If it is in another document, “do it as described in <file>” is enough.\nIf yours says something different and an agreement has to change, use replaces. If a goal or AGENTS.md has to change, ${pmo ? 'the human has to say so: put that chat line in said, or ask with ask_human if they have not said it' : 'that is not for you to decide: use give_up with your reasons, and the PMO will deal with it'}.\nIf these are two different things that do not contradict each other, submit it again as it is.`;

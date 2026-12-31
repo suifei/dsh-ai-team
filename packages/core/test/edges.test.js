@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sh } from '../lib/proc.js';
-import { parseTests } from '../lib/score.js';
+import { parseTests } from '../lib/counters.js';
 import { git, leaf, project, repo } from './kit.js';
 
 test('PMO 没答完就结束了：人类看得到一句说明，知道要再说一次，不是没有回音', async (t) => {

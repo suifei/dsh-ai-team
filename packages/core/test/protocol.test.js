@@ -16,16 +16,29 @@ const reject = async (s, note = '不符合要求') => { await s.call('verdict', 
 const run = (name, options, work) => test(name, async (t) => { const p = await project(options); t.after(p.close); await work(p, t); });
 const mark = (file, want) => `node -e "process.exit(require('fs').readFileSync('${file}','utf8').includes('${want}')?0:1)"`;
 
+test('登记命令：数不出有几个测试的，当场告诉 PMO 怎么办；换了命令，主分支有几个测试重新数', async (t) => {
+	const p = await project({ autostart: false, commands: null, goals: [], pmo: async (s) => {
+		assert.equal(await s.call('set_commands', COMMANDS), 'The trial run passed. The commands are ready to use.'); assert.equal(p.hub.get('main_tests'), 1);
+		assert.match(await s.call('set_commands', { ...COMMANDS, test: 'node -e "console.log(\'ok\')"' }), /^The trial run passed\. The commands are ready to use\. One thing: the program cannot tell from the output how many tests ran, .*AI_TEAM_RESULT passed=12 failed=0/); assert.equal(p.hub.get('main_tests'), null, '旧命令数出来的不能留着');
+		assert.match(await s.call('set_commands', { ...COMMANDS, test: 'node -e "console.log(\'AI_TEAM_RESULT passed=3 failed=2\');process.exit(1)"' }), /^The trial run failed: The test command failed/); assert.equal(p.hub.get('main_tests'), 5, '没通过也要记下有几个：修测试的任务同样不能靠删测试过关');
+		assert.equal(await s.call('set_commands', { build: 'none', test: '无', integration: 'none' }), 'The trial run passed. The commands are ready to use.'); assert.equal(p.hub.get('main_tests'), null, '没有测试就没有数');
+		return '登记好了';
+	} });
+	t.after(p.close);
+	p.engine.start(); p.engine.say('登记一下命令');
+	await p.until(() => p.hub.all("select 1 from chat where text='登记好了'").length === 1);
+});
+
 test('01 从空项目走到交付：提案、确认、登记命令、修通命令、拆任务、集成审查、交付', async (t) => {
 	const steps = [];
 	const p = await project({ files: { 'README.md': '空项目\n' }, commands: null, goals: [], pmo: async (s) => {
 		steps.push(s.kind);
 		if (/The human has confirmed proposal #1/.test(s.brief)) {
-			assert.match(await s.call('save_wbs', { goals: [{ id: 'G1', text: '字符串工具，含大写函数' }], leaves: [], confirm: 1 }), /Register the project commands first/);
+			assert.match(await s.call('save_wbs', { goals: ['G1'], leaves: [], confirm: 1 }), /Register the project commands first/);
 			assert.match(await s.call('set_commands', COMMANDS), /The trial run failed/);
-			const goals = [{ id: 'G1', text: '字符串工具，含大写函数' }], up = leaf('大写', { 'src/up.mjs': 'export const up = (s) => s.toUpperCase();\n' }, { deps: ['脚手架'] });
+			const goals = ['G1'], up = leaf('大写', { 'src/up.mjs': 'export const up = (s) => s.toUpperCase();\n' }, { deps: ['脚手架'] });
 			assert.match(await s.call('save_wbs', { goals, leaves: [{ ...up, deps: [] }], confirm: 1 }), /needs a task marked setup/);
-			assert.match(await s.call('save_wbs', { goals: [{ id: 'G1', text: '改过的目标' }], leaves: [up], confirm: 1 }), /is not what the human confirmed/);
+			assert.match(await s.call('save_wbs', { goals: ['G2'], leaves: [up], confirm: 1 }), /is not what the human confirmed/);
 			assert.match(await s.call('save_wbs', { goals, leaves: [leaf('脚手架', BASE, { setup: true }), up], confirm: 1 }), /^Saved\./);
 			return '开工了';
 		}
@@ -108,6 +121,20 @@ test('05 已被别的提交解决：撤销自己的改动，由 QA 在主分支�
 	assert.match(sessions(p, 'qa').at(-1).brief, /which is already on the main branch, solves this task/);
 });
 
+test('05b 说主分支上已经做好了，其实没有：QA 附的命令在主分支上确认失败，加进检查，回来接着做', async (t) => {
+	const check = `node -e "process.exit(require('fs').existsSync('src/new.mjs') ? 0 : 1)"`;
+	const p = await project({ leaves: [leaf('a', { 'src/new.mjs': 'export {};\n' })], agent: async (s) => {
+		if (p.hub.issue(1).round === 0) await s.call('already_solved', { commit: (await s.call('main_log')).split(' ')[0], note: '看着像做过了' });
+		assert.deepEqual(p.hub.issue(1).checks, [check]); await coder(() => p.hub)(s);
+	}, qa: async (s) => {
+		if (p.hub.issue(1).mode === 'solved') await s.call('verdict', { pass: false, problems: [{ where: 'src/new.mjs', now: '没有这个文件', expect: '有', verify: '看一眼' }], check });
+		await approve(s);
+	} });
+	t.after(p.close);
+	await p.until(() => p.hub.issue(1)?.result === 'done');
+	assert.equal(p.main('src/new.mjs'), 'export {};'); assert.equal(p.hub.issue(1).round, 1);
+});
+
 test('06 工程师返工几轮后说做不下去，转给 PMO；改写后从主分支重新开始，不另开分支，旧内容留在历史里', async (t) => {
 	let rewritten = false;
 	const p = await project({ leaves: [leaf('a', { 'src/old_way.mjs': 'export {};\n' })], qa: async (s) => { if (rewritten) await approve(s); await reject(s); }, agent: async (s) => {
@@ -157,7 +184,7 @@ test('09 人类中途调整目标：确认后才暂停，每条没关闭的任�
 	}, pmo: async (s) => {
 		if (/The human has confirmed proposal #2/.test(s.brief)) {
 			assert.match(await s.call('pause', { confirm: 1 }), /^Paused\./);
-			assert.match(await s.call('save_wbs', { goals: [{ id: 'G1', text: '新目标' }], change: [{ id: '后续', set: { deps: ['改'] } }], confirm: 2 }), /^Saved\./);
+			assert.match(await s.call('save_wbs', { goals: ['G1'], change: [{ id: '后续', set: { deps: ['改'] } }], confirm: 2 }), /^Saved\./);
 			assert.match(await s.call('resume', { changes: [{ issue: p.id('留'), action: 'keep' }] }), /These tasks have no decision yet: #2, #3$/);
 			assert.match(await s.call('resume', { changes: [{ issue: 1, action: 'keep' }, { issue: 2, action: 'rewrite', note: '按新目标', set: { detail: '新要求' } }, { issue: 3, action: 'void', note: '新目标不需要' }] }), /^Work continues/);
 			return '调整完成';
@@ -466,7 +493,7 @@ test('29 配置分两级，项目级覆盖用户级；写错的配置直接报�
 	const c = loadConfig(root, home);
 	assert.deepEqual([c.quota, c.retry_minutes, c.lease_minutes, c.roles.agent.models[0].model, c.roles.qa.prompt], [2, 20, 5, '项目级', '严格一点']);
 	assert.equal(loadConfig(mkdtempSync(join(tmpdir(), 'ai-team-core-')), root).retry_minutes, 20);
-	for (const [text, want] of [['quote: 3', /unknown setting quote/], ['quota: 0', /quota must be a whole number of 1 or more/], ['quota: "3"', /must be a whole number/], ['roles: {agent: {models: []}}', /roles\.agent\.models must be a list/], ['roles: 3', /roles must be a set of key: value pairs/]]) { put(root, { '.ai-team/config.yaml': text }); assert.throws(() => loadConfig(root, home), want); }
+	for (const [text, want] of [['quote: 3', /unknown setting quote/], ['quota: 0', /quota must be a whole number of 1 or more/], ['quota: "3"', /must be a whole number/], ['roles: {agent: {models: []}}', /roles\.agent\.models must be a list/], ['roles: {agent: {models: [{provider: p}]}}', /each entry with a model/], ['roles: {agent: {models: [{model: m, provider: 3}]}}', /each entry with a model/], ['roles: 3', /roles must be a set of key: value pairs/]]) { put(root, { '.ai-team/config.yaml': text }); assert.throws(() => loadConfig(root, home), want); }
 });
 
 test('30 提交用用户自己的身份，不出现任何 Agent 标识；不触发用户的提交钩子', async (t) => {
@@ -481,11 +508,11 @@ test('30 提交用用户自己的身份，不出现任何 Agent 标识；不触�
 run('31 确认只认人类明确的话；一份提案只能抵一次，之后再补充就计轮次', { leaves: [leaf('a')], autostart: false }, async (p) => {
 	const { engine, hub } = p, id = hub.propose('加目标', [{ id: 'G2', text: '第二个' }]);
 	for (const text of ['确认一下进度', '我不同意', '可以，但是再改改', '确认 #99', '同意大方向，细节再聊']) { engine.say(text); assert.ok(hub.pendingProposal(), text); }
-	assert.equal(engine.say('确认。'), 'confirmed'); assert.equal(hub.get('confirmed'), id);
-	hub.saveWbs({ goals: [{ id: 'G2', text: '第二个' }], leaves: [leaf('g2', null, { goal: 'G2' })], confirm: id });
+	assert.equal(engine.say('确认。'), 'confirmed'); assert.equal(hub.queue().at(-1).offer, id, '排着队，轮到就照着做');
+	hub.saveWbs({ goals: ['G2'], leaves: [leaf('g2', null, { goal: 'G2' })], confirm: id });
 	assert.equal(hub.one("select extra from goals where id='G2'").extra, 0);
 	hub.saveWbs({ leaves: [leaf('g3', null, { goal: 'G2' })], confirm: id }); assert.equal(hub.one("select extra from goals where id='G2'").extra, 1);
-	assert.match(refused(() => hub.saveWbs({ goals: [{ id: 'G3', text: '偷偷加' }] })), /Only the human decides on new or changed goals/);
+	assert.match(refused(() => hub.saveWbs({ goals: ['G3'] })), /Only the human decides on new or changed goals/);
 	const old = hub.propose('旧', []), fresh = hub.propose('新', []); assert.match(refused(() => hub.confirm(old)), /is no longer waiting for an answer/); hub.confirm(fresh);
 });
 
@@ -546,7 +573,7 @@ test('38 暂停期间不审查、不合并；目标调整后 PMO 忘了恢复，
 	} });
 	t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1);
-	p.hub.confirm(p.hub.propose('调整', [])); p.hub.tx(() => p.hub.set('confirmed', 2));
+	p.hub.propose('调整', []); assert.equal(p.engine.say('确认'), 'confirmed');
 	await p.until(() => p.notices('stalled').length === 1 && p.engine.idle);
 	assert.match(p.notices('stalled')[0].text, /目标调整后系统一直停着/); assert.equal(p.hub.paused, 'goal');
 });
@@ -671,7 +698,7 @@ test('48 人类说“确认，选 A”：程序不替他拿主意，PMO 读懂�
 		}
 		assert.match(s.brief, /# Proposal #1 is waiting for the human\n[\s\S]*call accept_proposal and put the number of that chat line in said/);
 		assert.match(await s.call('pause', { confirm: 1 }), /The human has not confirmed a change of goals/);
-		const lines = [...s.brief.matchAll(/chat (\d+), (human|PMO): (.*)/g)].map(([, id, who, text]) => ({ id: Number(id), who, text })), at = (who, text) => lines.find((row) => row.who === who && row.text === text).id;
+		const lines = [...s.brief.matchAll(/chat (\d+), (human|PMO)(?:, not answered yet)?: (.*)/g)].map(([, id, who, text]) => ({ id: Number(id), who, text })), at = (who, text) => lines.find((row) => row.who === who && row.text === text).id;
 		assert.match(await s.call('accept_proposal', { said: at('human', '做个工具') }), /said that before they saw proposal #1/);
 		assert.match(await s.call('accept_proposal', { said: at('PMO', '方案发出来了') }), /was not said by the human/);
 		assert.match(await s.call('accept_proposal', { said: 999 }), /There is no chat 999/);
@@ -700,7 +727,7 @@ test('49 人和成员写的话给全：看的人没有别的办法看到原文�
 	const p = await project({ goals: [], handoff: () => buried('笔记里要紧的', 9000), pmo: async (s) => {
 		briefs[s.kind]?.push(s.brief);
 		if (s.kind === 'blocked') { await s.call('resolve', { issue: s.issues?.[0] ?? 1, action: 'reopen', note: '接着做' }); return '好'; }
-		if (/The human has confirmed proposal/.test(s.brief)) { await s.call('save_wbs', { goals: [{ id: 'G1', text: '示例目标' }], leaves: [leaf('a')], confirm: 1 }); return '开工'; }
+		if (/The human has confirmed proposal/.test(s.brief)) { await s.call('save_wbs', { goals: ['G1'], leaves: [leaf('a')], confirm: 1 }); return '开工'; }
 		if (s.kind === 'talk' && !p.hub.pendingProposal() && !p.hub.get('confirmed')) { await s.call('propose', { text: buried('提案里要紧的', 6000), goals: [{ id: 'G1', text: '示例目标' }] }); return '方案已发出'; }
 		return '没有缺口';
 	}, agent: async (s) => {

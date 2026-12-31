@@ -7,48 +7,16 @@
  * 每次尝试都是新会话，开场内容长度固定，不会越滚越长。最佳成果在任务库里，重启后接着来。
  */
 import { isAbsolute, relative, resolve } from 'node:path';
+import { choice, params, text } from './args.js';
 import { count, msg, Problem, render } from './messages.js';
 import { agentBrief, attemptsOf, HANDOFF, replyBrief } from './prompts.js';
 import { out } from './repo.js';
-import { clip, compare, describe, lostTests } from './score.js';
+import { clip, compare, describe, firstOf, lostTests } from './score.js';
 
 /** 技能和 MCP 的资料，三个角色都能读。MCP 的工具不给：有没有副作用认不出来，会话又没有人在旁边批准。 */
 export const LIBRARY = ['skill', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'];
 export const FILE_TOOLS = ['bash', 'pwsh', 'read', 'write', 'edit', 'glob', 'grep', ...LIBRARY];
 export const READ_TOOLS = ['bash', 'pwsh', 'read', 'glob', 'grep', ...LIBRARY];
-const text = (description) => ({ type: 'string', description });
-export const params = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });
-/** 模型交来的参数里缺了哪些必填项，列表和对象里面的也查。空白等于没填；多出来的项不管。 */
-export function lacking(schema, value, at = '') {
-	if (Array.isArray(value)) return schema.items ? value.flatMap((item, index) => lacking(schema.items, item, `${at}[${index}]`)) : [];
-	if (value === null || typeof value !== 'object') return [];
-	return Object.entries(schema.properties ?? {}).flatMap(([key, sub]) => {
-		const item = value[key], path = at ? `${at}.${key}` : key;
-		if (item === undefined || item === null || (typeof item === 'string' && item.trim() === '')) return schema.required?.includes(key) ? [path] : [];
-		return lacking(sub, item, path);
-	});
-}
-
-/** 会话里禁用 git，也不让碰任务目录以外的项目文件。这能防误操作，防不住蓄意绕过。 */
-export function sandbox(root, dir, { readOnly = false } = {}) {
-	const slash = (path) => path.replaceAll('\\', '/');
-	const [top, here] = [slash(root), slash(dir)];
-	return (name, args) => {
-		const command = args?.command ?? args?.script, at = args?.workdir;
-		if (typeof at === 'string' && here !== top && slash(resolve(dir, at)).startsWith(top) && !slash(resolve(dir, at)).startsWith(here)) return `You can only work inside the directory of this task: ${dir}`;
-		if (typeof command === 'string') {
-			if (/(^|[\s;&|(`"'/\\])git(\.exe)?(?=\s|$|["'`;|&)])/.test(command)) return 'git commands are disabled. The program commits, syncs and merges. To see the changes, use the diff tool';
-			if (here !== top && slash(command).replaceAll(here, '').includes(top)) return `You can only work inside the directory of this task: ${dir}`;
-		}
-		const path = args?.file_path ?? args?.path;
-		if ((name === 'write' || name === 'edit') && typeof path === 'string') {
-			if (readOnly) return 'You cannot modify files in this role';
-			const rel = relative(dir, resolve(dir, path));
-			if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return `You can only change files inside the directory of this task: ${dir}`;
-		}
-		return undefined;
-	};
-}
 
 /** @returns {Promise<'submitted'|'blocked'|'down'|'paused'|'stale'>} */
 export async function solve(kit, agent, id, signal) {
@@ -116,28 +84,31 @@ async function code(kit, agent, id, signal) {
 		// ---- 一次尝试
 		const said = {}, seen = new Map();
 		const outside = async () => (await repo.changed(dir, from)).filter((file) => !hub.allowed(hub.issue(id), file));
-		/** 量当前内容，决定进退。要扔掉成果之前，先独占重跑一次确认，避免被别的命令干扰而误判。 */
+		/** 量当前内容，决定进退。没过可能是被别的命令干扰：要扔掉成果之前，或者同样的内容又来问一次，就单独再跑一遍，以那次为准。 */
 		const measure = async () => {
 			await repo.changed(dir, from);
 			const tree = await out(dir, 'write-tree');
-			let now = seen.get(tree);
-			if (!now) {
-				now = await check(dir, hub.issue(id), { conflicts, signal });
-				if (compare(now, best.score) === 'worse') now = await check(dir, hub.issue(id), { conflicts, signal, exclusive: true });
-				if (!signal.aborted) seen.set(tree, now);
+			let row = seen.get(tree);
+			if (!row?.sure) {
+				const now = row ? null : await check(dir, hub.issue(id), { conflicts, signal });
+				row = !now || compare(now, best.score) === 'worse' ? { now: await check(dir, hub.issue(id), { conflicts, signal, exclusive: true }), sure: true } : { now, sure: now.pass };
+				if (!signal.aborted) seen.set(tree, row);
 			}
-			const lost = hub.allowsLostTests(hub.issue(id)) ? 0 : lostTests(base, now);
-			return { now, tree, lost, verdict: lost > 0 ? 'worse' : compare(now, best.score) };
+			const { now } = row;
+			const free = hub.allowsLostTests(hub.issue(id)), lost = free ? 0 : lostTests(base, now);
+			return { now, tree, lost, silent: free || lost > 0 || base.total === null || now.total === null ? 0 : Math.max(0, base.total - now.total), verdict: lost > 0 ? 'worse' : compare(now, best.score) };
 		};
 		/** 检查当前内容，有改善就保存。写明差在哪，ok 才能交付。 */
 		const look = async () => {
 			const extra = await outside();
 			if (extra.length > 0) return { ok: false, text: `Not run. These files are outside the scope of the task: ${extra.join(', ')}. If they really have to change, call declare with the reason first. Otherwise change them back.` };
-			const { now, lost, verdict } = await measure();
+			const { now, lost, silent, verdict } = await measure();
 			if (verdict === 'better') keepBest(await repo.commit(dir, `issue ${id}: ${issue.title}`), now);
-			const passed = now.pass && lost === 0, head = { better: 'Better than before, saved as the best result.', same: 'No change compared with the best result.', worse: `Worse than the best result (${render(describe(best.score))}). Go back with restore_best and try a different approach.` }[verdict];
-			return { ok: passed, text: [`Result: ${render(describe(now))}. ${lost > 0 ? `${count(lost, 'test is', 'tests are')} missing compared with the main branch, so this does not count as better. ` : ''}${head}${passed ? ' You can call finish now.' : ''}`,
-				now.names.length > 0 ? `Failing: ${now.names.slice(0, 20).join(', ')}` : '', now.output ? clip(now.output, 4000) : '',
+			const passed = now.pass && lost === 0, head = { better: 'Better than before, saved as the best result.', same: 'No improvement over the best result.', worse: `Worse than the best result so far, ${render(describe(best.score))}. Go back with restore_best and try a different approach.` }[verdict];
+			return { ok: passed, text: [`Result: ${render(describe(now))}. ${lost > 0 ? `${count(lost, 'test is', 'tests are')} missing compared with the main branch, so this does not count as better. ` : silent > 0 ? `The main branch has ${count(base.total, 'test')}, but only ${now.total} reported a result here: ${silent === 1 ? 'one was' : 'some were'} removed, or something keeps ${silent === 1 ? 'it' : 'them'} from running, a syntax error for example. ` : ''}${head}${passed ? ' You can call finish now.' : ''}`,
+				now.names.length > 0 ? `Failing: ${firstOf(now.names, 20).join(', ')}` : '', now.output ? clip(now.output, 4000) : '',
+				// 只剩验收命令不过，又没有进展：也许命令本身就写错了。不提醒的话，它会想方设法绕过去
+				verdict === 'same' && !now.pass && now.stage === 2 && now.rows.every((row) => row.ok || row.kind === 'check') ? 'Only acceptance commands still fail. If you are sure that one of them fails whatever the code does, the command itself is wrong. Do not work around it: use give_up, and say which one it is and what it should be.' : '',
 				now.extra ? `Also created or changed by the commands, and not saved: ${now.made.join(', ')}${now.extra > now.made.length ? ` and ${now.extra - now.made.length} more` : ''}. If the task has to deliver any of this, run the command yourself and then call check again. Otherwise ignore it.` : ''].filter(Boolean).join('\n') };
 		};
 		const mineOnly = async (...args) => repo.diff(dir, '--cached', ...args, await out(dir, 'merge-base', repo.main, 'HEAD'));       // 和分叉点比。和最新主分支比，别人刚合进去的会显示成被删掉
@@ -149,24 +120,29 @@ async function code(kit, agent, id, signal) {
 				return await mineOnly() || 'No changes';           // 太长由宿主存成文件。这里先截一刀，中间那段就哪儿都找不到了
 			} },
 			{ name: 'main_log', description: 'Show the latest commits on the main branch.', parameters: params({}), run: () => repo.log() },
-			{ name: 'declare', description: 'Declare an exception and give the reason. QA will review it. what=path: a file outside the scope has to change; put the file or directory in target. what=tests: the task really requires tests to be deleted; say in target which ones.', parameters: params({ what: { type: 'string', enum: ['path', 'tests'] }, target: text('File, directory or tests'), reason: text('Why it has to be this way') }), run: (args) => { hub.declare(agent.name, id, args); return 'Recorded'; } },
+			{ name: 'declare', description: 'Declare an exception and give the reason. QA will review it. what=path: a file of this project that is outside the scope has to change; put the file or directory in target. what=tests: the task really requires tests to be deleted; say in target which ones.', parameters: params({ what: choice(['path', 'tests']), target: text('File, directory or tests'), reason: text('Why it has to be this way') }), run: (args) => {
+				// 登记了就等于放行，所以只认项目里的文件。有过一次：登记的是团队程序自己的代码，回了一句“已记录”，它就去改了
+				const target = args.what === 'path' && isAbsolute(args.target) ? relative(dir, args.target) : args.target;
+				if (args.what === 'path' && (isAbsolute(target) || /^(\.\.|~)(?=$|[\\/])/.test(target))) return `${args.target} is not a file of this project, so it cannot be declared. Nothing outside the project is yours to change. If the task cannot be done without it, use give_up and say what has to change there.`;
+				hub.declare(agent.name, id, { ...args, target }); return 'Recorded';
+			} },
 			{ name: 'finish', final: true, description: 'Hand in this task. The program checks it on the spot and passes it on to QA only if everything passes. Otherwise it comes back to you together with what is still wrong.', parameters: params({ approach: text('The approach you took, in one or two sentences'), note: text('What you changed and what your own checks showed. After a rejection, answer each problem of the last round') }), run: async (args) => {
 				// 不合格要当场说清楚。只回“收到”，工程师以为交了，换个会话又从头再来，永远停不下来
 				const { ok, text: found } = await look();
 				if (ok && await mineOnly('--name-only')) { Object.assign(said, args, { finished: true, returned: null }); return { text: 'Received', end: 'done' }; }
 				Object.assign(said, { approach: args.approach, returned: msg(ok ? 'returned_empty' : 'returned_failing') });
 				return ok ? 'This cannot be handed in: the task has not changed anything. If it is already done on the main branch, use already_solved and name the commit. If no file has to change, use give_up and say why.'
-					: `This cannot be handed in yet, because not everything passes. ${found}\nIf you can fix it, go on. If it really cannot be done, for example because the requirements contradict each other, use give_up with the reason and what shows it.`;
+					: `This cannot be handed in yet, because not everything passes. ${found}\nIf you can fix it, go on. If it really cannot be done, for example because the requirements contradict each other or the command itself is wrong, use give_up with the reason and what shows it.`;
 			} },
 			{ name: 'already_solved', final: true, description: 'Another commit on the main branch already solves this task.', parameters: params({ commit: text('The commit on the main branch'), note: text('Why that solves it') }), run: async (args) => {
 				const sha = await repo.head(args.commit).catch(() => null);
 				if (!sha || !await repo.contains(sha)) return 'There is no such commit on the main branch. Check with main_log.';
 				Object.assign(said, { solved: sha, note: args.note }); return { text: 'Received', end: 'done' };
 			} },
-			{ name: 'give_up', final: true, description: 'You cannot go on. Say why and what is missing.', parameters: params({ kind: { type: 'string', enum: ['missing', 'hard'], description: 'missing: information or access is missing, or the requirements contradict each other; this goes to the PMO. hard: everything is there, but you cannot solve it; a stronger model takes over' }, reason: text('Why, and what it would take to go on') }), run: (args) => { if (!args.reason?.trim()) return 'reason is missing'; said.gaveUp = args.reason; said.hard = args.kind === 'hard'; return { text: 'Received', end: 'done' }; } },
+			{ name: 'give_up', final: true, description: 'You cannot go on. Say why and what is missing.', parameters: params({ kind: choice(['missing', 'hard'], 'missing: information or access is missing, the requirements contradict each other, or a command is wrong; this goes to the PMO. hard: everything is there, but you cannot solve it; a stronger model takes over'), reason: text('Why, and what it would take to go on') }), run: (args) => { said.gaveUp = args.reason; said.hard = args.kind === 'hard'; return { text: 'Received', end: 'done' }; } },
 		];
 		const session = await kit.session({
-			role: 'agent', member: agent.name, kind: 'code', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: FILE_TOOLS, guard: sandbox(repo.root, dir), tools,
+			role: 'agent', member: agent.name, kind: 'code', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: FILE_TOOLS, guard: kit.guard(dir), tools,
 			since: hub.live,                                                    // 写在 brief 前面：准备开场消息期间变的，宁可说两遍，不能漏
 			brief: agentBrief({ hub, issue, best, files: await repo.touched(from), attempts: tried, mode, conflicts: repo.markers(dir, conflicts), save: repo.save }),
 			signal, handoff: HANDOFF,
@@ -225,11 +201,11 @@ async function answer(kit, agent, id, signal) {
 		if (hub.paused) return 'paused';
 		const said = {}, model = agent.models[Math.min(issue.tier, agent.models.length - 1)];
 		const session = await repo.temp(repo.main, (dir) => kit.session({
-			role: 'agent', member: agent.name, kind: 'reply', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: [...READ_TOOLS, 'web_search', 'web_fetch'], guard: sandbox(repo.root, dir, { readOnly: true }),
+			role: 'agent', member: agent.name, kind: 'reply', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: [...READ_TOOLS, 'web_search', 'web_fetch'], guard: kit.guard(dir, { readOnly: true }),
 			since: hub.live, brief: replyBrief({ hub, issue, save: repo.save }), signal, handoff: HANDOFF,
 			tools: [
-				{ name: 'answer', final: true, description: 'Hand in the answer to this task.', parameters: params({ text: text('The complete answer') }), run: (args) => { if (!args.text?.trim()) return 'text is missing'; said.text = args.text; return { text: 'Received', end: 'done' }; } },
-				{ name: 'give_up', final: true, description: 'You cannot go on. Say why and what is missing.', parameters: params({ reason: text('Why, and what it would take to go on') }), run: (args) => { if (!args.reason?.trim()) return 'reason is missing'; said.gaveUp = args.reason; return { text: 'Received', end: 'done' }; } },
+				{ name: 'answer', final: true, description: 'Hand in the answer to this task.', parameters: params({ text: text('The complete answer') }), run: (args) => { said.text = args.text; return { text: 'Received', end: 'done' }; } },
+				{ name: 'give_up', final: true, description: 'You cannot go on. Say why and what is missing.', parameters: params({ reason: text('Why, and what it would take to go on') }), run: (args) => { said.gaveUp = args.reason; return { text: 'Received', end: 'done' }; } },
 			],
 		}));
 		if (session.handoff) hub.say(id, 'handoff', session.handoff, agent.name);

@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { msg } from './messages.js';
-import { serial } from './proc.js';
+import { cleanEnv, serial } from './proc.js';
 
 // quotepath 关掉，中文文件名才不会被转义；自动提交不弹签名密码框，也不触发用户的提交钩子。
 const BASE = ['-c', 'core.quotepath=false', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0'];
@@ -18,9 +18,8 @@ const PATIENCE = 10_000;
 /** 看状态时不顺手刷新索引（GIT_OPTIONAL_LOCKS=0），否则会占住锁，和正在进行的合并、和人类自己的 git 互相顶掉。 */
 function run(cwd, args, { input, env: more }) {
 	return new Promise((resolve) => {
-		const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' };
-		for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[key];
-		const child = execFile('git', [...BASE, ...args], { cwd, env: { ...env, ...more }, maxBuffer: 256 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : -1) : 0, stdout, stderr: stderr || (error?.message ?? '') }));
+		const env = cleanEnv({ GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', ...more });
+		const child = execFile('git', [...BASE, ...args], { cwd, env, maxBuffer: 256 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : -1) : 0, stdout, stderr: stderr || (error?.message ?? '') }));
 		if (input !== undefined) { child.stdin.on('error', () => {}); child.stdin.end(input); }
 	});
 }
@@ -69,7 +68,9 @@ export async function previewInit(root) {
 	} finally { rmSync(probe, { recursive: true, force: true }); }
 }
 
+/** 人类同意以后建仓库，把现有的文件提交一次。从问到答隔了多久都有可能：这中间他自己建好了，就什么都不动，他没提交的东西不能替他提交。 */
 export async function initRepo(root) {
+	if ((await git(root, ['rev-parse', '-q', '--verify', 'HEAD'], { ok: false })).code === 0) return;
 	await git(root, ['init', '-q', '-b', 'main']);
 	const ignore = join(root, '.gitignore');
 	const text = existsSync(ignore) ? await readFile(ignore, 'utf8') : '';

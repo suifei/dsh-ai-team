@@ -68,6 +68,12 @@ function old(schema, more = '') {
 }
 const opened = (t, file) => { const hub = new Hub(file, DEFAULTS); t.after(() => { try { hub.close(); } catch { /* 已经关了 */ } }); return hub; };
 
+test('升级的时候，人类刚点过头、PMO 还没照着做：接着做，后来说的话排在后面，一句不丢', (t) => {
+	const { file } = old(V069, "insert into kv values('confirmed','1')"), hub = opened(t, file); assert.deepEqual(hub.queue().map((row) => [row.id, row.text, row.offer]), [[1, '做个小工具', 1], [5, '日期用横线', null]]); assert.equal(hub.get('confirmed'), null);
+	const none = opened(t, old(V069, "insert into kv values('confirmed','null')").file); assert.deepEqual(none.queue().map((row) => [row.id, row.offer]), [[5, null]]);
+	const fresh = opened(t, old(V069, "insert into kv values('confirmed','1'); update chat set state='new'").file); assert.deepEqual(fresh.queue().filter((row) => row.offer).map((row) => row.id), [5], '都还没答过，就记在最后一句上');
+});
+
 for (const [name, schema, more] of [['0.6.9 发布版', V069, ''], ['有共识的版本', LATER, AGREED]]) test(`${name}的任务库：打开以后每样内容都在，谁说的、什么种类都认得`, (t) => {
 	const { file } = old(schema, more), hub = opened(t, file);
 	assert.deepEqual(hub.talk(1).map((row) => [row.role, row.member, row.who, row.body.slice(0, 8)]), [['agent', 'A', 'A', '写好了'], ['system', null, 'Program', '已合并到主分支，']]);
@@ -106,7 +112,7 @@ test('做到一半的老项目：打开以后接着做完，审到一半的接�
 	const { root } = old(LATER, AGREED), heard = [];
 	const p = await project({ root, goals: [], commands: null, pmo: async (s) => { if (s.kind === 'talk') heard.push(s.brief); s.step(); return '没有缺口'; } }); t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1);
-	assert.deepEqual(p.hub.all('select id, result from issues order by id').map((row) => Object.values(row).join(' ')), ['1 done', '2 done', '3 done', '4 done']); assert.match(heard[0], /chat 5, human: 日期用横线/);
+	assert.deepEqual(p.hub.all('select id, result from issues order by id').map((row) => Object.values(row).join(' ')), ['1 done', '2 done', '3 done', '4 done']); assert.match(heard[0], /chat 5, human, not answered yet: 日期用横线/);
 	const second = p.trace.find((row) => row.role === 'agent' && row.issue === 2); assert.match(second.brief, /## Handoff note from the last session\n[\s\S]*规则都查清了/); assert.match(second.brief, /QA: 1\. src：现在不对；应该改好/); assert.match(second.brief, /先改了一半 → 1 failing → 1 failing, no change\. 没有留下任何改动/);
 	assert.match(p.trace.find((row) => row.role === 'agent' && p.hub.issue(row.issue).leaf === 'T4').brief, /agreement 2 \(convention, set by the PMO, only for T4\): 金额存整数分/);
 	assert.equal(p.hub.agreed(4).state, 'active', '工程师以前提的那条，任务完成后照样生效');

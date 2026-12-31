@@ -1,16 +1,19 @@
 /** 运行项目命令：检查一个目录、登记命令时的试跑、试合并。结果只看命令，不看模型怎么说。 */
 import { msg } from './messages.js';
 import { sh } from './proc.js';
-import { clip, describe, lostTests, summarize } from './score.js';
+import { clip, describe, firstOf, lostTests, summarize } from './score.js';
 import { nothing } from './words.js';
 
 /** 没有这一步的，登记时写“none”“无”。 */
 const real = (command) => typeof command === 'string' && !nothing(command);
 
 export class Ci {
-	constructor({ hub, repo, gate, config, log = () => {} }) { Object.assign(this, { hub, repo, gate, config, log }); }
+	/** refuse(目录, 命令)：不许跑的，返回理由。 */
+	constructor({ hub, repo, gate, config, refuse, log = () => {} }) { Object.assign(this, { hub, repo, gate, config, refuse, log }); }
 
 	async run(dir, command, { slot = 0, signal, exclusive = false } = {}) {
+		const no = this.refuse(dir, command);                                                  // 验收命令里写了 pkill node，程序自己去跑，一样会把宿主停掉
+		if (no) return { ok: false, code: 126, output: no, timedOut: false, ms: 0 };
 		const work = () => sh(dir, command, { env: { AI_TEAM_SLOT: String(slot) }, timeoutMs: this.config.command_minutes * 60_000, signal });
 		const row = await (exclusive ? this.gate.exclusive(work) : this.gate.shared(work));
 		this.log({ ev: 'core.command', command, ok: row.ok, ms: row.ms, exclusive });
@@ -47,7 +50,7 @@ export class Ci {
 		if (first.pass || options.signal?.aborted) return first;
 		const again = await this.check(dir, issue, { ...options, exclusive: true });
 		if (again.pass) {
-			const names = first.names.slice(0, 5).join(', ') || clip(first.output, 80);
+			const names = firstOf(first.names, 5).join(', ') || clip(first.output, 80);
 			this.hub.tx(() => this.hub.set('flaky', [...new Set([...(this.hub.get('flaky') ?? []), names])].slice(-10)));
 		}
 		return again;
@@ -56,12 +59,13 @@ export class Ci {
 	/** 登记的命令必须在全新目录里能跑通，而且 3 份测试同时跑也能过。 */
 	async verify(signal) {
 		const { build, test, integration } = this.hub.commands, steps = [['build', build], ['test', test], ['integration test', integration]].filter(([, command]) => real(command));
+		let uncounted = false;                                      // 测试跑过了，却读不出有几个
 		const alone = await this.repo.temp(this.repo.main, async (dir) => {
 			for (const [name, command] of steps) {
 				const row = await this.run(dir, command, { signal });
 				if (name === 'test') {                          // 没通过也要记下总数：修测试的任务同样不能靠删测试过关
 					const { total } = summarize([{ kind: 'test', command, ok: true, output: row.output }]);
-					if (total !== null) this.hub.tx(() => this.hub.set('main_tests', total));
+					if (total !== null) this.hub.tx(() => this.hub.set('main_tests', total)); else uncounted = true;
 				}
 				if (!row.ok) return `The ${name} command failed (${command}):\n${clip(row.output, 1500)}`;
 			}
@@ -69,12 +73,14 @@ export class Ci {
 		});
 		if (alone || !real(test)) return { ok: !alone, detail: alone };
 		const rows = await Promise.all([1, 2, 3].map((slot) => this.repo.temp(this.repo.main, async (dir) => {
-			if (real(build) && !(await this.run(dir, build, { slot, signal })).ok) return 'The build command failed.';
-			const row = await this.run(dir, test, { slot, signal });
-			return row.ok ? '' : clip(row.output, 600);
+			for (const command of [build, test].filter(real)) {
+				const row = await this.run(dir, command, { slot, signal });
+				if (!row.ok) return `${command}\n${clip(row.output, 600)}`;
+			}
+			return '';
 		})));
 		const bad = rows.filter(Boolean);
-		return bad.length === 0 ? { ok: true, detail: '' } : { ok: false, detail: `The tests pass when run alone, but ${bad.length} of 3 copies running at the same time failed, so the tests get in each other's way:\n${bad[0]}` };
+		return bad.length === 0 ? { ok: true, detail: '', uncounted } : { ok: false, detail: `The tests pass when run alone, but ${bad.length} of 3 copies running at the same time failed, so the tests get in each other's way:\n${bad[0]}` };
 	}
 
 	/** 在临时目录里试合并并跑检查。这时主分支还没有变，中途断电也不会留下坏代码。 */

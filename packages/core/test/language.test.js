@@ -40,12 +40,12 @@ async function busy(t, language, w) {
 			if (s.kind === 'blocked') { await s.call('resolve', { issue: p.id('c'), action: 'reopen', note: w.retry }); return w.done; }
 			if (s.kind === 'talk' && s.brief.includes(w.ask)) return w.done;
 			if (s.kind === 'talk' && first('ask')) { await s.call('ask_human', { question: w.ask }); return w.done; }
-			if (s.kind === 'talk' && first('said')) { await s.call('record_agreement', { kind: 'requirement', text: w.extra, why: w.why, said: Number(/chat (\d+), human: (?!.*chat \d+, human)/s.exec(s.brief)[1]) }); await s.call('pause', { confirm: 7 }); await s.call('save_wbs', { leaves: [] }); return w.done; }
+			if (s.kind === 'talk' && first('said')) { await s.call('record_agreement', { kind: 'requirement', text: w.extra, why: w.why, said: Number(/chat (\d+), human, not answered yet: /.exec(s.brief)[1]) }); await s.call('pause', { confirm: 7 }); await s.call('save_wbs', { leaves: [] }); return w.done; }
 			s.step(); return w.done;
 		} });
 	t.after(p.close); const { engine, hub } = p, done = (n) => p.until(() => p.notices('delivered').length === n && engine.idle);
 	engine.say(w.hello); await p.until(() => p.notices('question').length === 1); engine.say(w.extra); await p.until(() => hub.unheard().length === 0); engine.say(w.stop); engine.say(w.go); await done(1);
-	put(root, { 'AGENTS.md': `# Rules\n- ${w.rule}\n- ${w.extra}\n`, 'notes.txt': `${w.readme}\n` }); git(root, 'commit', '-qam', 'New rule'); const ok = hub.propose(w.offer, [{ id: 'G2', text: w.goal }]); engine.say(`${w.yes} #${ok}`); hub.saveWbs({ goals: [{ id: 'G2' }], leaves: [one('e', { 'src/e.mjs': 'export const e = 5;\n' }, { goal: 'G2' })], confirm: ok }); engine.kick(); await done(2);
+	put(root, { 'AGENTS.md': `# Rules\n- ${w.rule}\n- ${w.extra}\n`, 'notes.txt': `${w.readme}\n` }); git(root, 'commit', '-qam', 'New rule'); const ok = hub.propose(w.offer, [{ id: 'G2', text: w.goal }]); engine.say(`${w.yes} #${ok}`); hub.saveWbs({ goals: ['G2'], leaves: [one('e', { 'src/e.mjs': 'export const e = 5;\n' }, { goal: 'G2' })], confirm: ok }); engine.kick(); await done(2);
 	down = true; engine.say(w.hello); await p.until(() => p.notices('down').length === 1);
 	return { p, tools };
 }

@@ -46,11 +46,11 @@ export function actor(scripts, trace = []) {
 	return async (spec) => {
 		const script = scripts[spec.role], tools = new Map(spec.tools.map((tool) => [tool.name, tool]));
 		let steps = 0, input = 0, output = 0, context = spec.system.length + spec.brief.length;
-		const row = { role: spec.role, kind: spec.kind, member: spec.member, issue: spec.issue, model: spec.model?.model, brief: spec.brief, system: spec.system, calls: [], notes: [], contexts: [] };
+		const row = { role: spec.role, kind: spec.kind, member: spec.member, issue: spec.issue, model: spec.model?.model, provider: spec.model?.provider, brief: spec.brief, system: spec.system, calls: [], notes: [], files: [], contexts: [] };
 		trace.push(row); row.ref = `test-session-${trace.length}`; spec.begun?.(row.ref);
 		const step = (out = 200) => { if (spec.signal?.aborted) throw new End('aborted'); steps += 1; input += context; output += out; row.contexts.push(context); context += out; if (context / 2 > (scripts.window ?? Infinity)) throw new End('steps'); };
 		/** 宿主在每个工具结果之后把程序的通知插进会话，模型下一步就看到。 */
-		const news = () => { const text = spec.news?.(); if (text) { row.notes.push(text); context += text.length; } };
+		const news = () => { const fresh = spec.news?.(); if (fresh) { row.notes.push(fresh.text); row.files.push(...fresh.attachments ?? []); context += fresh.text.length; } };
 		const s = {
 			...spec, step, notes: row.notes,
 			full: () => { step(); throw new End('steps'); },
@@ -119,7 +119,7 @@ export async function project({ files, root = repo(files), leaves = [], goals = 
 		reopen: async () => { await p.engine.stop(); p.engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, config: engine.config, language, now: clock?.now ?? Date.now, log: (row) => logs.push(row) }); p.hub = p.engine.hub; p.engine.start(); } };
 	scripts.agent = agent ?? coder(() => p.hub);
 	if (commands) { hub.setCommands(commands); if (verified === 'real') { await engine.verifyCommands(); } else if (verified) hub.commandsVerified(true); }
-	if (goals.length > 0 && leaves.length > 0) { const ok = hub.propose(offer, goals); hub.confirm(ok); hub.saveWbs({ goals, leaves, confirm: ok }); }
+	if (goals.length > 0 && leaves.length > 0) { const ok = hub.propose(offer, goals); hub.confirm(ok); hub.saveWbs({ goals: goals.map((goal) => goal.id), leaves, confirm: ok }); }
 	if (autostart) engine.start();
 	return p;
 }

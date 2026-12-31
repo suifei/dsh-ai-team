@@ -24,9 +24,9 @@ test('重演 8→2→1→6：变差的结果被丢弃，下一次从 1 接着做
 	const p = await project({ files: EIGHT, leaves: [eight()], agent: async (s) => {
 		starts.push(failing(s.cwd));
 		if (starts.length === 1) {
-			s.put({ 'src/eight.mjs': bad(2) }); assert.match(await s.call('check'), /^Result: 2 failing\. Better than before, saved as the best result/);
-			s.put({ 'src/eight.mjs': bad(1) }); assert.match(await s.call('check'), /^Result: 1 failing\. Better than before, saved as the best result/);
-			s.put({ 'src/eight.mjs': bad(6, 1) }); assert.match(await s.call('check'), /^Result: 6 failing\. Worse than the best result \(1 failing\)\. Go back with restore_best/);
+			s.put({ 'src/eight.mjs': bad(2) }); assert.match(await s.call('check'), /^Result: 2 failing \(tests: all pass\)\. Better than before, saved as the best result/);
+			s.put({ 'src/eight.mjs': bad(1) }); assert.match(await s.call('check'), /^Result: 1 failing \(tests: all pass\)\. Better than before, saved as the best result/);
+			s.put({ 'src/eight.mjs': bad(6, 1) }); assert.match(await s.call('check'), /^Result: 6 failing \(tests: all pass\)\. Worse than the best result so far, 1 failing \(tests: all pass\)\. Go back with restore_best/);
 			assert.match(await s.call('finish', { approach: '整体重写', note: '全部修好了' }), /^This cannot be handed in yet, because not everything passes\. Result: 6 failing/); return;               // 模型自称修好了
 		}
 		s.put({ 'src/eight.mjs': bad(0) }); assert.match(await s.call('check'), /^Result: everything passes.*You can call finish now\./);
@@ -35,8 +35,8 @@ test('重演 8→2→1→6：变差的结果被丢弃，下一次从 1 接着做
 	t.after(p.close);
 	await p.until(() => p.st('fix') === 'closed');
 	assert.deepEqual(starts, [8, 1]);
-	assert.match(sessions(p)[1].brief, /## Best result so far\n1 failing/);
-	assert.match(sessions(p)[1].brief, /Attempt 1 \(m1\): 整体重写 → 8 failing → 1 failing, better, saved\. the last change made it worse \(6 failing\), so the best result saved on the way was restored; handed in while the checks were failing/);
+	assert.match(sessions(p)[1].brief, /## Best result so far\n1 failing \(tests: all pass\)/);
+	assert.match(sessions(p)[1].brief, /Attempt 1 \(m1\): 整体重写 → 8 failing \(tests: all pass\) → 1 failing \(tests: all pass\), better, saved\. the last change made it worse, 6 failing \(tests: all pass\), so the best result saved on the way was restored; handed in while the checks were failing/);
 	assert.equal(p.main('src/eight.mjs'), bad(0).trim());
 	assert.equal(sessions(p, 'qa').length, 1, 'QA 只在程序检查全过之后才启动');
 });
@@ -54,8 +54,8 @@ test('做不成时，最佳成果留在任务分支上，交给 PMO 的是完整
 	assert.deepEqual(verdicts(p, id).slice(0, 6), ['8→2 better', '2→1 better', '1→6 worse', '1→5 worse', '1→7 worse', '1→3 worse']);
 	assert.equal(git(p.root, 'show', `issue/${id}:src/eight.mjs`), bad(1).trim(), '分支上是失败 1 个的那版');
 	const report = p.hub.talk(id).find((row) => row.body.startsWith('Gave up: ')).body;
-	assert.match(report, /Best result so far: 1 failing\./); assert.match(report, /做法3 → 1 failing → 6 failing, worse, reverted/);
-	assert.match(p.hub.talk(id, 'zh').find((row) => row.role === 'agent').body, /^放弃：六种做法都不行\n最佳成果：失败 1 项，已保留在任务分支上。\n尝试记录：\n[\s\S]*做法3 → 失败 1 项 → 失败 6 项，变差，已退回/, '同一条留言，人类看到的是中文');
+	assert.match(report, /Best result so far: 1 failing \(tests: all pass\)\./); assert.match(report, /做法3 → 1 failing \(tests: all pass\) → 6 failing \(tests: all pass\), worse, reverted/);
+	assert.match(p.hub.talk(id, 'zh').find((row) => row.role === 'agent').body, /^放弃：六种做法都不行\n最佳成果：失败 1 项（测试全过），已保留在任务分支上。\n尝试记录：\n[\s\S]*做法3 → 失败 1 项（测试全过） → 失败 6 项（测试全过），变差，已退回/, '同一条留言，人类看到的是中文');
 	assert.equal(sessions(p, 'qa').length, 0, '没做成的任务不花 QA 的 token');
 	assert.match(sessions(p, 'pmo')[0].brief, /做法3/);
 	assert.equal(sessions(p, 'pmo').filter((row) => row.kind === 'blocked').length, 2, 'PMO 处理两次没结果就告诉人类');
@@ -149,18 +149,74 @@ test('被别的程序干扰造成的失败：独占重跑确认，不误判成�
 	const p = await project({ root, leaves: [eight('fix', { checks: [CHECK, 'node accept/flaky.mjs'] })], agent: async (s) => {
 		s.put({ 'src/eight.mjs': bad(3) }); await s.call('check');
 		put(root, { '.git/trip': 'x' }); s.put({ 'src/eight.mjs': bad(1) });                    // 环境突然捣乱一次
-		assert.match(await s.call('check'), /^Result: 1 failing\. Better than before/);
+		assert.match(await s.call('check'), /^Result: 1 failing \(tests: all pass\)\. Better than before/);
 		s.put({ 'src/eight.mjs': bad(0) }); await s.call('finish', { approach: '逐个修', note: '好了' });
 	} });
 	t.after(p.close);
 	await p.until(() => p.st('fix') === 'closed');
 });
 
+/** 5 个函数各有一个测试，跟着项目的测试命令一起跑。加上原有的一个，主分支一共 6 个测试。 */
+const five = (wrong) => Array.from({ length: 5 }, (_, k) => `export const g${k} = () => ${k < wrong ? -1 : k};\n`).join('');
+const FIVE = { ...BASE, 'src/five.mjs': five(3), 'tests/five.t.mjs': "import * as m from '../src/five.mjs';\nexport default Object.fromEntries([0, 1, 2, 3, 4].map((k) => ['g' + k, () => { if (m['g' + k]() !== k) throw new Error('g' + k + ' 不对'); }]));\n" };
+const TESTS_ONLY = { build: '无', test: 'node tests/run.mjs', integration: '无' };
+
+test('语法写坏了，测试一个都跑不起来：这不是“只剩一处失败”，不能存成最佳成果', async (t) => {
+	const p = await project({ files: FIVE, commands: TESTS_ONLY, verified: 'real', leaves: [leaf('修', {}, { setup: true })], agent: async (s) => {
+		assert.match(s.brief, /3 failing \(tests: 3 of 6 pass\)/);
+		s.put({ 'src/five.mjs': 'export const g0 = () => {{\n' });
+		assert.match(await s.call('check'), /^Result: 1 failing \(tests: no result reported\)\. Worse than the best result so far, 3 failing \(tests: 3 of 6 pass\)\. Go back with restore_best/);
+		s.put({ 'src/five.mjs': five(1) });
+		assert.match(await s.call('check'), /^Result: 1 failing \(tests: 5 of 6 pass\)\. Better than before, saved as the best result\./);
+		s.put({ 'tests/core.t.mjs': null });
+		assert.match(await s.call('check'), /^Result: 1 failing \(tests: 4 of 5 pass\)\. The main branch has 6 tests, but only 5 reported a result here: one was removed, or something keeps it from running, a syntax error for example\. Worse than the best result so far/);
+		assert.equal(await s.call('restore_best'), 'Back at the best result: 1 failing (tests: 5 of 6 pass)');
+		assert.ok(s.read('tests/core.t.mjs')); assert.equal(s.read('src/five.mjs'), five(1));
+		assert.match(await s.call('check'), /^Result: 1 failing \(tests: 5 of 6 pass\)\. No improvement over the best result\.\nFailing: g0\n/);
+		s.put({ 'src/five.mjs': five(0) });
+		assert.match(await s.call('check'), /^Result: everything passes \(6 tests\)\. Better than before, saved as the best result\. You can call finish now\./);
+		await s.call('finish', { approach: '逐个修', note: '好了' });
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('修') === 'closed');
+	assert.deepEqual(p.hub.all('select verdict from attempts').map((row) => row.verdict), ['solved']); assert.equal(p.main('src/five.mjs'), five(0).trim());
+});
+
+test('写坏了又断电：重启后拿现场和最佳成果比，跑不起来的半成品退掉', async (t) => {
+	let broken = false;
+	const p = await project({ files: FIVE, commands: TESTS_ONLY, verified: 'real', leaves: [leaf('修', {}, { setup: true })], agent: async (s) => {
+		if (broken) { assert.equal(s.read('src/five.mjs'), five(1), '回到失败 1 个的那版，不是跑不起来的那版'); s.put({ 'src/five.mjs': five(0) }); await s.call('finish', { approach: '接着修', note: '好了' }); return; }
+		s.put({ 'src/five.mjs': five(1) }); await s.call('check'); s.put({ 'src/five.mjs': '写到一半 {{\n' }); broken = true; await s.wait(60_000);
+	} });
+	t.after(p.close);
+	await p.until(() => broken);
+	await p.reopen();
+	await p.until(() => p.st('修') === 'closed');
+});
+
+test('失败是被别的程序干扰的，又不算变差：同样的内容再查一次，单独重跑，以那次为准；真失败的只重跑一次', async (t) => {
+	const root = repo({ ...EIGHT, 'accept/flaky.mjs': `import { appendFileSync, existsSync, rmSync } from 'node:fs'; const f = process.env.AI_TEAM_TRIP2; appendFileSync(f + '.log', 'x'); if (existsSync(f)) { rmSync(f); console.log('AI_TEAM_RESULT passed=0 failed=1'); process.exit(1); }` });
+	const trip = process.env.AI_TEAM_TRIP2 = join(root, '.git', 'trip'), runs = () => read(root, '.git/trip.log').length;
+	const p = await project({ root, leaves: [eight('fix', { checks: [CHECK, 'node accept/flaky.mjs'] })], agent: async (s) => {
+		let from = runs();
+		s.put({ 'src/eight.mjs': bad(2) });
+		for (const n of [1, 2, 2, 2]) { assert.match(await s.call('check'), /^Result: 2 failing/); assert.equal(runs() - from, n, '第一次和别的命令一起跑，第二次单独跑，再问就不跑了'); }
+		put(root, { '.git/trip': 'x' }); from = runs();
+		s.put({ 'src/eight.mjs': bad(0) });
+		assert.match(await s.call('check'), /^Result: 1 failing \(tests: all pass\)\. Better than before[\s\S]*Failing: node accept\/flaky\.mjs/, '环境捣乱，从失败 8 个到失败 1 个，算有改善，没有触发重跑');
+		assert.match(await s.call('check'), /^Result: everything passes \(1 test\)\. Better than before[\s\S]*You can call finish now\./, '内容没变，再问一次就查清楚了'); assert.equal(runs() - from, 2);
+		await s.call('finish', { approach: '全改了', note: '好了' }); assert.equal(runs() - from, 2, '通过的不用再跑');
+	} });
+	t.after(p.close);
+	await p.until(() => p.st('fix') === 'closed');
+	assert.equal(existsSync(trip), false); assert.equal(sessions(p).length, 1);
+});
+
 test('QA 打回时附的复现命令：程序先确认真的失败，再加进检查，改没改好由程序判断', async (t) => {
 	let reviews = 0;
 	const p = await project({ leaves: [leaf('加法', {})], agent: async (s) => {
 		const again = p.hub.issue(s.issue).round > 0;
-		if (again) { assert.match(s.brief, /## Best result so far\n1 failing/); assert.match(s.brief, /Now: 负数相加不对\n   Expected: 返回 -1\n   How to verify: 运行命令\nCommand that reproduces it \(confirmed to fail now, added to the checks\): node -e/); }
+		if (again) { assert.match(s.brief, /## Best result so far\n1 failing \(tests: all pass\)/); assert.match(s.brief, /Now: 负数相加不对\n   Expected: 返回 -1\n   How to verify: 运行命令\nCommand that reproduces it \(confirmed to fail now, added to the checks\): node -e/); }
 		s.put({ 'src/add.mjs': `export const add = (a, b) => ${again ? 'a + b' : 'Math.abs(a) + b'};\n` }); await s.call('finish', { approach: again ? '去掉取绝对值' : '写加法', note: '好了' });
 	}, qa: async (s) => {
 		reviews += 1;
@@ -309,7 +365,9 @@ test('开场内容长度固定：试了十几次、输出很长，也不会越�
 	const rows = sessions(p), sizes = rows.map((row) => row.brief.length);
 	assert.equal(rows.length, 16);
 	assert.ok(Math.max(...sizes) < 14_000, `开场最长 ${Math.max(...sizes)} 字`);
-	assert.ok(Math.max(...rows.flatMap((row) => row.contexts)) < 22_000);
+	const peaks = rows.slice(0, 15).map((row) => Math.max(...row.contexts) - row.system.length), grown = (list) => Math.max(...list.slice(10)) - Math.min(...list.slice(10));       // 系统提示词是固定的，不算
+	assert.ok(Math.max(...peaks) < 16_000, `整个会话最长 ${Math.max(...peaks)} 字`);
+	assert.ok(grown(sizes) < 100 && grown(peaks) < 400, `第 10 次以后还在变长：${sizes}；${peaks}`);
 });
 
 test('会话里不能用 git，不能碰任务目录以外的项目文件', async (t) => {

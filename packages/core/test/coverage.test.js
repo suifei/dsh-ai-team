@@ -22,7 +22,7 @@ const ROWS = {
 	runs: { id: 900, issue: 900, role: 'qa', member: m('会话成员'), kind: 'review', steps: 1, input: 1, output: 1, ms: 1, outcome: 'done', at: 1, ref: 'seed', text: m('会话最后说的') },
 	notices: { kind: 'kept', text: m('程序告诉人类的话'), sent: 1, at: 1 },
 	agreements: { id: 900, kind: m('共识种类'), text: m('共识'), why: m('共识的原因'), applies: [m('适用范围')], by: m('谁定的'), issue: 900, run: 900, state: 'active', live: 900, at: 1 },
-	chat: { who: m('发言人'), text: m('对话'), state: 'done', at: 1, files: [{ type: 'file', attachment: { attachmentId: 'a', name: m('附件名') } }] },
+	chat: { who: m('发言人'), text: m('对话'), state: 'done', at: 1, files: [{ type: 'file', name: m('附件名') }] },
 };
 const KEYS = { commands_detail: m('项目命令的试跑结果'), flaky: [m('同时跑会失败的命令')], human_files: { [m('人类放的文件')]: { mark: 'x', use: 'use', note: m('文件的用途') } }, outside: m('不是系统合并的提交') };
 /** 不是内容，只给程序调度用。 */
@@ -33,8 +33,9 @@ const INTERNAL = {
 	'发布前的原稿，发布后以 issues 为准': ['wbs.title', 'wbs.detail', 'wbs.accept', 'wbs.checks', 'wbs.scope'],
 	'谁在审、谁在线、用哪个模型': ['issues.reviewer', 'agents.name', 'runs.model'],
 	调度队列: ['events.type', 'events.state', 'kv.k', 'kv.v'],
+	宿主自己的编号: ['chat.ref', 'notices.answers'],
 };
-const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'confirmed', 'asked', 'outage', 'main_tests', 'halted', 'revising', 'language', 'integrate_tries', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
+const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'asked', 'outage', 'main_tests', 'halted', 'revising', 'language', 'integrate_tries', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
 const STEPS = [{ at: 1, kind: `called ${m('会话里调的工具')}`, text: m('工具参数') }, { at: 2, kind: 'result', text: m('工具结果') }, { at: 3, kind: 'said', text: m('会话里说的话') }];
 
 const rowsOf = (table) => [ROWS[table] ?? []].flat();

@@ -1,7 +1,7 @@
 /** 会话适配层的计量和收场：宿主上报的 inputTokens 不含缓存命中，用量按模型实际处理的总量记。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDshLibrary, createDshSession } from '../../lib/dsh/session.js';
+import { createDshLibrary, createDshSession, fileOf } from '../../lib/dsh/session.js';
 
 /** 最小宿主：按 usages 逐步回放，会话被叫停就不再继续。 */
 function hostOf(usages) {
@@ -125,11 +125,11 @@ test('交接笔记写不出来也不会拖住：最多 3 步就收场，诊断�
 
 /** 开一次最小的会话：宿主认识 read 和 bash，返回模型收到的消息、工具拦截（ask）、一次请求出错后的处理（finish）、最后留下哪些系统提示词（prompt）。 */
 async function opened(spec) {
-	let guard, finish, emit, section, assemble; const asked = [], log = [];
+	let guard, finish, emit, section, assemble, root; const asked = [], log = [];
 	const agents = { create: async ({ sessionId, setup }) => {
 		const listeners = [];
 		await setup({ on: (name, listen) => { if (name === 'system-prompt/assemble') assemble = listen; }, systemPrompt: { section: (part) => { section = part; } }, tools: {
-			getRegistration: (name) => ['read', 'bash'].includes(name) ? {} : undefined, get: (name) => name === 'run_code' && spec.preset === 'ptc' ? {} : undefined, register() {}, restrict() {}, guard: (check) => { guard = check; },
+			getRegistration: (name) => ['read', 'bash'].includes(name) ? {} : undefined, get: (name) => name === 'run_code' && spec.preset === 'ptc' ? {} : undefined, register() {}, restrict() {}, guard: (check) => { guard = check; }, ...(spec.oldHost ? {} : { setRoot: (table) => { if (spec.taken) throw new Error('Only one root tool registry may be installed in each scope'); root = table; } }),
 		} }, {});
 		emit = (type, data) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); };
 		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); else if (name === 'agent/request-finish') finish = listen; } }, cancel() {}, whenIdle: async () => {}, followup(message) {
@@ -139,7 +139,9 @@ async function opened(spec) {
 	await createDshSession({ service: (name) => name === 'agents' ? agents : undefined, log: (row) => log.push(row) })({ role: 'pmo', cwd: '/', model: {}, baseTools: [], tools: [], guard: () => undefined, brief: '开场', system: '', patience: 600_000, ...spec });
 	/** 宿主的规则：有独占的段就只留它，否则留下 assemble 返回的。 */
 	const prompt = async (names) => section.complete ? [section.name] : (await (assemble ?? ((_a, _b, next) => next()))({}, {}, async () => ({ sections: [section.name, ...names].map((name) => ({ name })), variables: {} }))).sections.map((row) => row.name);
-	return { asked, log, emit, prompt, ask: (name) => guard({ name, arguments: {} }), finish: (failure, next = async () => undefined, signal = new AbortController().signal) => finish({ reason: { kind: 'error', failure }, signal }, next) };
+	/** 宿主把这个会话里登记过的所有工具交给会话自己的工具表，模型看到的是表里留下的。 */
+	const table = (all) => { if (!root) return null; const drop = root.include({ get: (name) => all.find((tool) => tool.name === name), getAll: () => all }); assert.equal(typeof drop, 'function'); assert.throws(() => root.register({ name: 'late' }), /fixed set of tools/); return { shown: root.getAll({}).map((tool) => tool.name), get: (name) => root.get(name, {}) }; };
+	return { asked, log, emit, prompt, table, ask: (name) => guard({ name, arguments: {} }), finish: (failure, next = async () => undefined, signal = new AbortController().signal) => finish({ reason: { kind: 'error', failure }, signal }, next) };
 }
 
 test('会话里只有给这个角色的工具能用。别的插件直接加进会话的（比如电脑操控），宿主的白名单拦不住，由程序拒绝', async () => {
@@ -149,9 +151,16 @@ test('会话里只有给这个角色的工具能用。别的插件直接加进�
 	assert.match(ask('run_code') ?? '', /You have not been given/);
 });
 
+test('没给过的工具模型根本看不到：会话用自己的工具表。换不了的宿主照常跑，靠拒绝兜底', async () => {
+	const spec = { baseTools: ['read', 'web_search'], tools: [{ name: 'read_board', description: '', parameters: {}, run: () => '' }] }, all = ['read', 'cua_run_code', 'bash', 'read_board', 'cua'].map((name) => ({ name }));
+	const { shown, get } = (await opened(spec)).table(all); assert.deepEqual(shown, ['read', 'read_board']); assert.equal(get('read'), all[0]); assert.equal(get('cua_run_code'), undefined); assert.equal(get('bash'), undefined);
+	assert.equal((await opened({ ...spec, preset: 'ptc' })).table(all), null, 'PTC 模式的工具表只有 run_code 一个入口，不能换');
+	for (const more of [{ oldHost: true }, { taken: true }]) { const { ask, asked, log, table } = await opened({ ...spec, ...more }); assert.equal(table(all), null); assert.equal(asked.length, 1, '会话照常开'); assert.match(ask('cua_run_code') ?? '', /You have not been given/); assert.equal(log.filter((row) => row.ev === 'core.tools.root').length, more.taken ? 1 : 0); }
+});
+
 test('人类发的图片和文件跟在开场消息后面，一起交给模型', async () => {
 	const file = { type: 'file', attachment: { attachmentId: `sha256:${'a'.repeat(64)}`, bytes: 53, name: '树种.csv' } };
-	assert.deepEqual((await opened({ attachments: [file] })).asked, [[{ type: 'text', text: '开场' }, file]]);
+	assert.deepEqual((await opened({ attachments: [fileOf(file)] })).asked, [[{ type: 'text', text: '开场' }, file]]);
 	assert.deepEqual((await opened({})).asked, [[{ type: 'text', text: '开场' }]]);
 });
 
@@ -195,7 +204,7 @@ async function live(spec, drive) {
 			const refused = guard({ name, arguments: args }), text = refused ?? await tools.get(name).execute(args, { concludeTurn: () => { concluded = true; } });
 			busy = true; emit('tool/result', { message: { toolCallId: name, content: [{ type: 'text', text }] } }); busy = false; await Promise.resolve(); return text;
 		};
-		const next = () => { const got = inbox; inbox = []; emit('step/start'); return got.map((row) => row.content[0].text); };
+		const next = () => { const got = inbox; inbox = []; emit('step/start'); return got.map((row) => row.content.length === 1 ? row.content[0].text : row.content); };
 		return { dispose: async () => {}, agent: { session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); } }, cancel: (cause) => { cancelled ??= cause.reason; }, whenIdle: () => done,
 			...(spec.old ? {} : { inject: (message) => { assert.equal(busy, false, '宿主正在写日志时不能再写'); if (spec.broken) throw new Error('会话关了'); assert.equal(message.source.kind, 'ai-team'); inbox.push(message); } }),
 			followup() { done = (async () => { emit('step/start'); await drive({ call, next }); emit('turn/end', { reason: { kind: cancelled ? 'aborted' : 'completed' } }); })(); } } };
@@ -205,19 +214,19 @@ async function live(spec, drive) {
 }
 const TOOLS = [{ name: 'check', description: '', parameters: {}, run: () => '检查完' }, { name: 'finish', final: true, description: '', parameters: {}, run: () => ({ text: '已提交', end: 'done' }) }];
 
-test('会话中途共识变了：插进正在跑的会话，下一步就看到，只说一遍；同一步里接着交付会被退回，看过才算数；交付以后不再打扰', async () => {
-	const queue = ['', '共识 1 变了', '', '共识 2 变了'], got = []; let calls = 0;
-	const { result, seen, pending, concluded } = await live({ tools: TOOLS, news: () => { calls += 1; return queue.shift() ?? ''; } }, async ({ call, next }) => {
+test('会话中途共识变了、人类又说了话：插进正在跑的会话，下一步就看到，只说一遍，图片一起带上；同一步里接着交付会被退回，看过才算数；交付以后不再打扰', async () => {
+	const image = { type: 'image', attachment: { name: '截图.png', id: 'x1' } }, queue = [undefined, { text: '共识 1 变了' }, undefined, { text: '人类说：看这个界面', attachments: [fileOf(image)] }], got = []; let calls = 0;
+	const { result, seen, pending, concluded } = await live({ tools: TOOLS, news: () => { calls += 1; return queue.shift(); } }, async ({ call, next }) => {
 		await call('check'); got.push(next()); await call('check'); got.push(await call('finish'), next(), await call('check'), next(), await call('check'), next(), await call('finish'), await call('check'), next());
 	});
-	assert.deepEqual(got, [[], 'finish was not carried out yet. The program has just sent a notice. Read it, then call it again.', ['共识 1 变了'], '检查完', ['共识 2 变了'], '检查完', [], '已提交', 'This session is over. Do not use any more tools', []]);
+	assert.deepEqual(got, [[], 'finish was not carried out yet. The program has just sent a notice. Read it, then call it again.', ['共识 1 变了'], '检查完', [[{ type: 'text', text: '人类说：看这个界面' }, image]], '检查完', [], '已提交', 'This session is over. Do not use any more tools', []]);
 	assert.equal(result.ended, 'done'); assert.equal(concluded, true); assert.deepEqual(pending, []); assert.equal(calls, 5, '交付以后不再问有没有变化'); assert.equal(seen[0], result.sessionId, '会话一开始就登记编号');
 });
 
 test('通知插不进去就结束这次会话重来，不能当作已经告诉过它；宿主没有这个接口就不插，由交付前的检查兜底', async () => {
-	const broken = await live({ tools: TOOLS, broken: true, news: () => '共识变了' }, async ({ call }) => { await call('check'); });
+	const broken = await live({ tools: TOOLS, broken: true, news: () => ({ text: '共识变了' }) }, async ({ call }) => { await call('check'); });
 	assert.equal(broken.result.ended, 'error'); assert.match(broken.result.error, /The notice could not be delivered: 会话关了/); assert.match(broken.cancelled, /news/);
-	let asked = 0; const old = await live({ tools: TOOLS, old: true, news: () => { asked += 1; return '共识变了'; } }, async ({ call }) => { assert.equal(await call('finish'), '已提交'); });
+	let asked = 0; const old = await live({ tools: TOOLS, old: true, news: () => { asked += 1; return { text: '共识变了' }; } }, async ({ call }) => { assert.equal(await call('finish'), '已提交'); });
 	assert.equal(old.result.ended, 'done'); assert.equal(asked, 0, '没告诉它，就不能算告诉过');
 });
 
@@ -242,6 +251,15 @@ test('技能、MCP、附件在本机的路径都查得到；宿主没有这些�
 	assert.equal(await pages[0].load(), '/p 发版：先跑测试'); assert.match(await pages[1].load(), /find: 查工单[\s\S]*read_mcp_resource/);
 	assert.equal(library.path({ type: 'image', attachment: { id: 'x' } }), '/a/x.png'); assert.equal(library.path({ type: 'file', attachment: { id: 'x' } }), undefined);
 	const none = createDshLibrary({ service: () => undefined, root: '/p' }); assert.deepEqual(await none.pages(), []); assert.equal(none.path({ type: 'file', attachment: {} }), undefined);
+});
+
+/** 宿主按会话分层登记技能：不说明是哪个会话在看，只给它自带的几个。 */
+test('项目里的、用户自己的技能也查得到：借正在跑的那个会话去看，会话结束就不再借', async () => {
+	const live = new Set(), own = { list: async ({ scope }) => [{ name: 'office' }, ...(scope ? [{ name: `release-${scope.id}` }] : [])].map((row) => ({ ...row, description: '' })), get: async (name, { scope }) => ({ content: `${name} ${scope?.id ?? '没有会话'}` }) };
+	const agents = { create: async ({ sessionId }) => { const listeners = [], emit = (type, data = {}) => { for (const listen of listeners) listen({ id: sessionId }, { type, data, time: 1 }); }; let done; return { dispose: async () => {}, agent: { id: 'a1', session: { id: sessionId }, ctx: { on: (name, listen) => { if (name === 'session/event') listeners.push(listen); } }, cancel() {}, whenIdle: () => done, followup: () => { done = look().then(() => emit('turn/end', { reason: { kind: 'completed' } })); } } }; } };
+	const service = (name) => ({ agents, skills: own })[name], library = createDshLibrary({ service, root: '/p', live }), names = async () => (await library.pages()).map((row) => row.id); let seen = null; const look = async () => { seen = [await names(), await (await library.pages())[1].load()]; };
+	assert.deepEqual(await names(), ['skill office']); await createDshSession({ service, live })({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], brief: '', system: '' }); assert.deepEqual(seen, [['skill office', 'skill release-a1'], 'release-a1 a1']); assert.deepEqual(await names(), ['skill office']); assert.equal(live.size, 0);
+	const failed = createDshSession({ service: (name) => name === 'agents' ? { create: async () => { throw new Error('开不了'); } } : undefined, live }); assert.equal((await failed({ role: 'agent', issue: 1, cwd: '/', model: {}, baseTools: [], tools: [], brief: '', system: '' })).ended, 'down'); assert.equal(live.size, 0);
 });
 
 test('宿主把哪几种规则文件带进了会话，由它自己发的那条消息说了算；写得认不出就当没说', async () => {

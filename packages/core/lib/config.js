@@ -30,9 +30,9 @@ function apply(base, input, file, path = '') {
 		if (path.startsWith('roles.')) {
 			if (!ROLE_KEYS.has(key)) wrong('config_unknown', at);
 			if (key === 'prompt' && typeof value !== 'string') wrong('config_text', at);
-			if (key === 'models' && !(Array.isArray(value) && value.length > 0 && value.every((row) => isMap(row) && typeof row.provider === 'string' && typeof row.model === 'string'))) wrong('config_models', at);
+			if (key === 'models' && !(Array.isArray(value) && value.length > 0 && value.every((row) => isMap(row) && typeof row.model === 'string' && (row.provider === undefined || typeof row.provider === 'string')))) wrong('config_models', at);
 			next[key] = value;
-		} else if (!(key in base)) wrong('config_unknown', at);
+		} else if (!Object.hasOwn(base, key)) wrong('config_unknown', at);
 		else if (isMap(base[key])) next[key] = apply(base[key], value, file, at);
 		else if (typeof base[key] === 'string') { if (typeof value !== 'string') wrong('config_text', at); next[key] = value; }
 		else if (!Number.isInteger(value) || value < 1) wrong('config_number', at);
@@ -41,15 +41,15 @@ function apply(base, input, file, path = '') {
 	return next;
 }
 
-const fileIn = (root) => join(root, '.ai-team', 'config.yaml');
-const read = (file, how) => { try { return how(readFileSync(file, 'utf8')); } catch (error) { throw new Problem(msg('config_syntax', { file, why: String(error?.message ?? error).split('\n')[0] })); } };
+export const fileIn = (root = homedir()) => join(root, '.ai-team', 'config.yaml');
+const reading = (file, say, how) => { try { return how(); } catch (error) { throw new Problem(msg(say, { file, why: error.message.split('\n')[0] })); } };
 
-export function loadConfig(project, home = homedir()) {
+export function loadConfig(project, home) {
 	let config = DEFAULTS;
-	for (const file of new Set([home, project].map(fileIn))) {
+	for (const file of new Set([fileIn(home), fileIn(project)])) {
 		if (!existsSync(file)) continue;
-		const input = read(file, parse);
-		if (input !== null && input !== undefined) config = apply(config, input, file);
+		const text = reading(file, 'config_unreadable', () => readFileSync(file, 'utf8')), input = reading(file, 'config_syntax', () => parse(text));
+		if (input !== null) config = apply(config, input, file);                                     // 空文件、只有注释的，等于没写
 	}
 	return config;
 }

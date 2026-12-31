@@ -36,12 +36,14 @@ const en = {
 	next_fix: () => 'The problem is not solved yet. Tell me when it is.',
 	open_failed: ({ why }) => `The team could not start: ${why}`,
 	failed: ({ why }) => `That did not work: ${why}`,
+	in_use: () => 'another program (or another window) is already running this project. Close it there, then say something here and I will go on.',
 	newer_data: ({ file }) => `${file} was written by a newer version of this program. Please update the program before opening the project.`,
+	config_unreadable: ({ file, why }) => `${file} cannot be read: ${why}`,
 	config_syntax: ({ file, why }) => `${file} is not valid YAML: ${why}`,
 	config_shape: ({ file, at }) => `${file}: ${at || 'the top level'} must be a set of key: value pairs.`,
 	config_unknown: ({ file, at }) => `${file}: unknown setting ${at}.`,
 	config_text: ({ file, at }) => `${file}: ${at} must be text.`,
-	config_models: ({ file, at }) => `${file}: ${at} must be a list, weakest model first, each entry with a provider and a model.`,
+	config_models: ({ file, at }) => `${file}: ${at} must be a list, weakest model first, each entry with a model (and a provider, if it is not the usual one).`,
 	config_number: ({ file, at }) => `${file}: ${at} must be a whole number of 1 or more.`,
 	// ---- 运行中，说给人类听
 	halted: () => 'Paused. No new work will start. Engineers finish what they are doing; reviews in progress are dropped and done again later. Reply “continue” to go on.',
@@ -66,6 +68,9 @@ const en = {
 	agreement_dropped: ({ id, issue, old, now, rule, text }) => `Agreement ${id} did not take effect. While #${issue} was being merged, agreement ${old}, which it was meant to replace, became agreement ${now}: ${rule}\nWhat did not take effect: ${text}`,
 	cancelling: ({ id }) => `cancel agreement ${id}`,
 	// ---- 为什么停住了
+	written_before: () => '(I wrote this before I saw what you said last. I am dealing with that next.)',
+	trying: () => 'Got it. The model service was not available just now. I am trying again right away and will answer as soon as it works.',
+	no_pmo: () => 'I have noted it, but nobody can answer: the team has no PMO. As soon as there is one, it will deal with this.',
 	no_engineers: () => 'There are tasks, but no engineers.',
 	no_reviewers: () => 'Finished work is waiting for review, but there is no QA.',
 	task_stuck: ({ id, title }) => `#${id} “${title}” is stuck.`,
@@ -100,7 +105,7 @@ const en = {
 	passed: ({ total }) => `everything passes${total == null ? '' : ` (${count(total, 'test')})`}`,
 	conflicts: ({ n }) => `${count(n, 'file')} with unresolved conflicts`,
 	build_failed: () => 'the build fails',
-	failing: ({ n }) => `${n} failing`,
+	failing: ({ n, tests }) => `${n} failing${!tests ? '' : tests === 'pass' ? ' (tests: all pass)' : tests === 'silent' ? ' (tests: no result reported)' : ` (tests: ${tests[0]} of ${tests[1]} pass)`}`,
 	tests_fewer: ({ n }) => `there ${n === 1 ? 'is 1 test' : `are ${n} tests`} fewer than on the main branch, and nobody declared a reason`,
 	omitted: ({ n }) => `… (${count(n, 'character')} left out) …`,
 	attempt: ({ n, model, line }) => `Attempt ${n}${model ? ` (${model})` : ''}: ${line}`,
@@ -115,7 +120,7 @@ const en = {
 	returned_failing: () => 'handed in while the checks were failing and was sent back',
 	left_note: () => 'left a handoff note',
 	left_nothing: () => 'left no changes',
-	last_worse: ({ score }) => `the last change made it worse (${score}), so the best result saved on the way was restored`,
+	last_worse: ({ score }) => `the last change made it worse, ${score}, so the best result saved on the way was restored`,
 	no_answer: () => 'handed in no answer',
 	nothing_done: ({ returned }) => `the session ended without changing any file or giving a reason${returned ? ` (${returned})` : ''}`,
 	nothing_answered: () => 'the session ended without handing in an answer',
@@ -150,12 +155,14 @@ const zh = {
 	next_fix: () => '问题还没解决，处理好再说一声。',
 	open_failed: ({ why }) => `团队没能开工：${why}`,
 	failed: ({ why }) => `没有成功：${why}`,
+	in_use: () => '这个项目正由另一个程序（或者另一个窗口）带着。先在那边关掉，再在这里说一句话，我就接着来。',
 	newer_data: ({ file }) => `${file} 是更新版本的程序写的，请先升级程序再打开这个项目。`,
+	config_unreadable: ({ file, why }) => `${file} 读不了：${why}`,
 	config_syntax: ({ file, why }) => `${file} 不是正确的 YAML：${why}`,
-	config_shape: ({ file, at }) => `${file}：${at || '顶层'}必须是键值对。`,
+	config_shape: ({ file, at }) => `${file}：${at ? `${at} ` : '顶层'}必须是键值对。`,
 	config_unknown: ({ file, at }) => `${file}：不认识的配置项 ${at}。`,
 	config_text: ({ file, at }) => `${file}：${at} 必须是文字。`,
-	config_models: ({ file, at }) => `${file}：${at} 必须是列表，每项写明 provider 和 model，从弱到强排列。`,
+	config_models: ({ file, at }) => `${file}：${at} 必须是列表，从弱到强排列，每项写明 model；不是平时那个服务商的，再写上 provider。`,
 	config_number: ({ file, at }) => `${file}：${at} 必须是正整数。`,
 	// ---- 运行中，说给人类听
 	halted: () => '已暂停，不再开始新的工作。工程师正在做的会做完；正在审的作废，恢复后重审。回复“继续”恢复。',
@@ -180,6 +187,9 @@ const zh = {
 	agreement_dropped: ({ id, issue, old, now, rule, text }) => `共识 ${id} 没有生效：就在 #${issue} 合并的时候，它要取代的共识 ${old} 改成了共识 ${now}：${rule}\n没有生效的内容：${text}`,
 	cancelling: ({ id }) => `取消共识 ${id}`,
 	// ---- 为什么停住了
+	written_before: () => '（写这段的时候还没看到你刚说的话，接着就处理。）',
+	trying: () => '收到。模型服务刚才用不了，我现在就再试一次，通了马上回你。',
+	no_pmo: () => '记下了，但现在没人能回答：团队里没有 PMO。有了以后，它会接着处理。',
 	no_engineers: () => '有任务，但没有工程师。',
 	no_reviewers: () => '有产物等审查，但没有 QA。',
 	task_stuck: ({ id, title }) => `#${id}「${title}」卡住了。`,
@@ -214,7 +224,7 @@ const zh = {
 	passed: ({ total }) => `全部通过${total == null ? '' : `（${total} 个测试）`}`,
 	conflicts: ({ n }) => `有 ${n} 个文件的冲突没解决`,
 	build_failed: () => '构建失败',
-	failing: ({ n }) => `失败 ${n} 项`,
+	failing: ({ n, tests }) => `失败 ${n} 项${!tests ? '' : tests === 'pass' ? '（测试全过）' : tests === 'silent' ? '（测试没有报出结果）' : `（测试 ${tests[1]} 个，通过 ${tests[0]} 个）`}`,
 	tests_fewer: ({ n }) => `测试比主分支少了 ${n} 个，没有声明理由`,
 	omitted: ({ n }) => `…（省略 ${n} 字）…`,
 	attempt: ({ n, model, line }) => `第 ${n} 次${model ? `（${model}）` : ''}：${line}`,
@@ -229,7 +239,7 @@ const zh = {
 	returned_failing: () => '交付时检查没有通过，被退回',
 	left_note: () => '留下了交接笔记',
 	left_nothing: () => '没有留下任何改动',
-	last_worse: ({ score }) => `最后的改动变差（${score}），已退回途中保存的最佳成果`,
+	last_worse: ({ score }) => `最后的改动变差了，${score}，已退回途中保存的最佳成果`,
 	no_answer: () => '没有交回答复',
 	nothing_done: ({ returned }) => `会话没有改动任何文件，也没有说明原因就结束了${returned ? `（${returned}）` : ''}`,
 	nothing_answered: () => '会话没有交回答复就结束了',
@@ -243,8 +253,8 @@ const zh = {
 };
 
 export const MESSAGES = { en, zh };
-/** 有这种语言就用，没有就用英文。 */
-export const spoken = (language) => Object.hasOwn(MESSAGES, language ?? '') ? language : 'en';
+/** 有这种语言就用，没有就用英文。zh-CN 这样带地区的写法也认。 */
+export const spoken = (language) => { const [name] = String(language ?? '').toLowerCase().split(/[-_]/); return Object.hasOwn(MESSAGES, name) ? name : 'en'; };
 
 /** 和人类说话用哪种语言。said：人类说过的话，新的在前。还没说过话的用 fallback。 */
 export const languageFor = (said, fallback) => spoken(languageOf(said) ?? (said.length > 0 ? 'en' : fallback));
