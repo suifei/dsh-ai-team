@@ -124,7 +124,7 @@ window.__ModuleLoader__.load({
 			work_planned: '计划中', work_blocked: '卡住了', work_changes_requested: '返工中', work_merging: '正在合并',
 			workStuck: '卡在哪', workTries: '已试 {n} 次', workReturns: '退回过 {n} 次', workBest: '最好的一次：{best}',
 			workDetail: '要做什么', workAccept: '验收标准', workChecks: '验收命令', workMerged: '已合进主分支，提交 {commit}',
-			askProposal: '等你确认', askQuestion: '等你回答', askStalled: '等你拿主意', askConfirm: '确认提案 #{n}', askCount: '{n} 件事等你回答',
+			askProposal: '等你确认', askQuestion: '等你回答', askStalled: '等你拿主意', askConfirm: '确认提案 #{n}', askNumber: '提案 #{n}', askCount: '{n} 件事等你回答',
 			askProposalHint: '要改的地方直接写在下面，负责人改好再发一版。', askQuestionHint: '直接在下面回答就行。',
 			askChange: '不同意，或者要改哪里，写在这里…', askReply: '你的回答…', askSend: '回答', askOpen: '去对话里看',
 			replayApproved: '审查通过', replayBlocked: '卡住', replayRechecked: '重新检查', replayRewritten: '改了要求', replayReleased: '放回待领取', replayAttempted: '第 {n} 次尝试',
@@ -973,7 +973,7 @@ window.__ModuleLoader__.load({
 			work_planned: 'Planned', work_blocked: 'Stuck', work_changes_requested: 'Reworking', work_merging: 'Merging',
 			workStuck: 'What is in the way', workTries: 'Attempts: {n}', workReturns: 'Sent back: {n}', workBest: 'Best so far: {best}',
 			workDetail: 'What to do', workAccept: 'Acceptance criteria', workChecks: 'Acceptance commands', workMerged: 'Merged into the main branch, commit {commit}',
-			askProposal: 'Waiting for your confirmation', askQuestion: 'Waiting for your answer', askStalled: 'Waiting for your decision', askConfirm: 'Confirm proposal #{n}', askCount: 'Waiting for you: {n}',
+			askProposal: 'Waiting for your confirmation', askQuestion: 'Waiting for your answer', askStalled: 'Waiting for your decision', askConfirm: 'Confirm proposal #{n}', askNumber: 'proposal #{n}', askCount: 'Waiting for you: {n}',
 			askProposalHint: 'To change something, write it below. The project lead sends a new version.', askQuestionHint: 'Just answer below.',
 			askChange: 'What should be different…', askReply: 'Your answer…', askSend: 'Answer', askOpen: 'Show in the conversation',
 			replayApproved: 'Review passed', replayBlocked: 'Stuck', replayRechecked: 'Checked again', replayRewritten: 'Requirement changed', replayReleased: 'Back in the pool', replayAttempted: 'Attempt {n}',
@@ -6910,7 +6910,7 @@ window.__ModuleLoader__.load({
 					taskCount:onMember ? open.filter(task=>memberOfTask(task,agent.id)).length : undefined})));
 		}
 
-		function ConversationTools({ t, active, running, stream, highlight, onMatch, onLatest,unseen, onCancelAllPending, cancelBusy, onStatus, sideOpen, onSide }) {
+		function ConversationTools({ t, active, running, stream, highlight, onMatch, onLatest,unseen, asks=[], onAsk, onCancelAllPending, cancelBusy, onStatus, sideOpen, onSide }) {
 			const [query,setQuery]=React.useState('');
 			const needle=query.trim().toLowerCase();
 			const hits=needle?stream.filter(item=>(item.author?.name+' '+item.body).toLowerCase().includes(needle)):[];
@@ -6919,14 +6919,14 @@ window.__ModuleLoader__.load({
 				if (hits.length) onMatch(hits[index<0?hits.length-1:(index+step+hits.length)%hits.length].id);
 			};
 			const jump=(icon,text,action)=>h('button',{type:'button',className:'at-btn at-workbar-icon',title:text,'aria-label':text,onClick:action},h(Ico,{name:icon}));
-			const pendingTasks = active.filter(task=>task.status==='pending'), asks = stream.filter(item=>item.ask);
+			const pendingTasks = active.filter(task=>task.status==='pending');
 			const counts = { in_progress: 0, pending: 0, pending_acceptance: 0 };
 			for (const task of active) counts[task.status] += 1;
 			const summary = Object.keys(counts).filter(status=>counts[status]).map(status =>
 				h('button',{type:'button',key:status,className:'at-tasklink', onClick:()=>onStatus(status)},counts[status]+' '+t(statusMeta(status).label)));
 			return workbar({className:'at-teampulsehead',label:t('teamPulseTitle'),icon:'chat'},
 					h('span',{className:cx('at-teampulsecount',!summary.length&&!running&&'at-teamquiet')},summary.length?summary:running?t('teamPulseWorking'):t('teamQuiet')),
-					asks.length ? h('button', { type: 'button', className: 'at-tasklink at-askjump', onClick: () => onMatch(asks[0].id) }, withIco('inbox', tf(t, 'askCount', { n: asks.length }))) : null,
+					asks.length ? h('button', { type: 'button', className: 'at-tasklink at-askjump', onClick: () => onAsk(asks[0]) }, withIco('inbox', tf(t, 'askCount', { n: asks.length }))) : null,
 					// P1b：批量取消——Human 无需逐卡点开（用户实证的取消体验痛点）。
 					pendingTasks.length > 0 && onCancelAllPending
 						? h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: () => onCancelAllPending(pendingTasks), disabled: cancelBusy === true, title: t('cancelAllHint') }, cancelBusy ? t('working') : tf(t, 'cancelAllPending', { n: pendingTasks.length }))
@@ -7764,7 +7764,7 @@ window.__ModuleLoader__.load({
 			const attempt = (row) => row.attempt ? h(React.Fragment,null,
 				row.attempt.approach ? h(MessageBody,{t,text:row.attempt.approach}) : null,
 				h('p',null,[row.attempt.before,row.attempt.after].filter(Boolean).join(' → '),' · ',t('attempt_'+row.attempt.verdict),row.attempt.model ? ' · '+row.attempt.model : ''),
-				row.attempt.notes ? h(MessageBody,{t,text:row.attempt.notes}) : null,
+				row.attempt.notes?.length ? h(MessageBody,{t,text:row.attempt.notes.join('\n')}) : null,
 				row.attempt.output ? h('details',null,h('summary',null,t('attemptOutput')),h('pre',null,row.attempt.output)) : null) : null;
 			const author = row => {
 				const id=row.actor?.memberId;
@@ -11352,8 +11352,10 @@ window.__ModuleLoader__.load({
 			/** 收件箱里的一件事，回到对话里说它的那一句。 */
 			async function showAsk(item) {
 				if (item.projectId && item.projectId !== projectId && !await switchProject({ id: item.projectId, name: item.projectName })) return;
+				const line = dataRef.current?.stream.find((row) => row.ask?.id === item.id);
+				if (!line) { showDecisions(item.id); return; }        // 说它的那一句太早，不在这一页里
 				goConversation();
-				setStreamHighlight(dataRef.current?.stream.find((row) => row.ask?.id === item.id)?.id ?? null);
+				setStreamHighlight(line.id);
 				requestAnimationFrame(() => streamRef.current?.querySelector('.at-msg-highlight')?.scrollIntoView({ block: 'center' }));
 			}
 			async function answerDecision(item, answers, note) {
@@ -11807,7 +11809,7 @@ window.__ModuleLoader__.load({
 				const entry = item => h('div', { key: (item.projectId ?? projectId)+':'+item.id, className: cx('at-inboxitem', inboxAge(item), !isInboxPending(item) && 'at-inboxdone') },
 					h('div', { className: 'at-inboxbody' },
 						h('div', { className: 'at-inboxtitle' },
-							item.ref?.core ? t(ASK[item.ref.core]) + (item.ref.proposal ? ' · #' + item.ref.proposal : '')
+							item.ref?.core ? t(ASK[item.ref.core]) + (item.ref.proposal ? ' · ' + tf(t, 'askNumber', { n: item.ref.proposal }) : '')
 							: item.type === 'decision_required'
 								? (item.ref?.title || t('inboxDecisionTitle'))
 								: item.type === 'followed_task_update'
@@ -11824,13 +11826,7 @@ window.__ModuleLoader__.load({
 									question.recommendation ? h('span', { className: 'at-inboxrecommend' }, t('decisionRecommend') + '：' + question.recommendation) : null)))
 							: null,
 						h('div', { className: 'at-inboxmeta' },
-							item.projectName ? item.projectName + ' · ' : '',
-							item.ref?.category
-								? failureHuman(t, item.ref.category) + ' · '
-								: '',
-							item.ref?.memberName ?? (item.ref?.memberId ? item.ref.memberId : ''),
-							' · ',
-							fmtTime(item.createdAt)),
+							[item.projectName, item.ref?.category && failureHuman(t, item.ref.category), item.ref?.memberName ?? item.ref?.memberId, fmtTime(item.createdAt)].filter(Boolean).join(' · ')),
 						item.state !== 'unread' ? h('div', { className: 'at-inboxstate' }, inboxStateLabel(t, item.state)) : null),
 					h('div', { className: 'at-inboxactions' },
 						item.ref?.kind === 'staffing_advice'
@@ -12045,7 +12041,7 @@ window.__ModuleLoader__.load({
 								unseen:streamUnseen,onLatest:()=>{setStreamHighlight(null);jumpToLatest();},onMatch:id=>{
 									setStreamHighlight(id);
 									if(id) requestAnimationFrame(()=>streamRef.current?.querySelector('.at-msg-highlight')?.scrollIntoView({block:'center'}));
-								},onCancelAllPending:core ? null : cancelAllPending,cancelBusy:cancelAllBusy,onStatus:viewQuadrant}),
+								},asks:projectDecisions.filter(item=>item.ref?.core),onAsk:showAsk,onCancelAllPending:core ? null : cancelAllPending,cancelBusy:cancelAllBusy,onStatus:viewQuadrant}),
 							h('div', { className: 'at-stream', role: 'tabpanel', id: 'at-panel-main', 'aria-labelledby': 'at-tab-main', ref: streamRef, onScroll: onStreamScroll },
 							h('div', { className: 'at-streaminner', role: 'log', 'aria-live': 'polite', 'aria-label': t('streamAria') },
 								!blueprintProgress && h(TeamPulse,{t,active:activeCards,running,agents:data.agents,onOpen:openTask,onMember:openMemberView}),
