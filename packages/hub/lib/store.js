@@ -31,7 +31,7 @@ export class Store {
 			if (!prepare(this.#db)) refuse(msg('newer_data', { file }));
 		} catch (error) { this.close(); throw error; }
 	}
-	close() { this.#cache.clear(); if (this.#db?.isOpen) this.#db.close(); this.#lock?.close(); this.#lock = null; }
+	close() { this.#cache.clear(); if (this.#db?.isOpen) this.#db.close(); HELD.delete(this.#lock); this.#lock?.close(); this.#lock = null; }
 
 	#statement(sql) { let row = this.#cache.get(sql); if (!row) this.#cache.set(sql, row = this.#db.prepare(sql)); return row; }
 	all(sql, ...args) { return this.#statement(sql).all(...args).map(unpack); }
@@ -73,8 +73,10 @@ export class Store {
 	}
 }
 
+/** 占着的锁，关掉才放。不在这里记着的话，占锁的人没有别处再提到它，垃圾回收就会把它关掉，锁悄悄地没了。 */
+const HELD = new Set();
 /** 同一时间只让一个程序打开。借用数据库自己的文件锁：程序没了锁就没了，断电也不会留下解不开的锁。 */
 function own(file) {
 	const db = new DatabaseSync(file, { timeout: 0 });
-	try { db.exec('begin exclusive'); return db; } catch (error) { db.close(); throw error.errcode === 5 ? new Refused(msg('in_use')) : error; }
+	try { db.exec('begin exclusive'); HELD.add(db); return db; } catch (error) { db.close(); throw error.errcode === 5 ? new Refused(msg('in_use')) : error; }
 }

@@ -36,6 +36,8 @@ export const opened = (t, file, options) => { const hub = new Hub(file, options)
 /** 在另一个程序里跑一段。body 里有 Hub、args。@returns {Promise<{code, signal, out, err}>} */
 export function elsewhere(body, args = [], { started = () => {} } = {}) {
 	const child = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', `import { writeSync } from 'node:fs'; import { Hub, Refused } from ${JSON.stringify(new URL('../index.js', import.meta.url).href)}; const args = JSON.parse(process.argv[1]); ${body}`, JSON.stringify(args)]), row = { out: '', err: '' };
-	child.stdout.on('data', (text) => { row.out += text; started(child, row); }); child.stderr.on('data', (text) => { row.err += text; });
-	return new Promise((resolve) => child.on('close', (code, signal) => resolve({ ...row, code, signal })));
+	return new Promise((resolve, reject) => {
+		child.stdout.on('data', (text) => { row.out += text; try { started(child, row); } catch (error) { child.kill('SIGKILL'); reject(error); } });        // 检查没过也要停掉它，不然它一直在，测试也就一直不结束
+		child.stderr.on('data', (text) => { row.err += text; }); child.on('close', (code, signal) => resolve({ ...row, code, signal }));
+	});
 }

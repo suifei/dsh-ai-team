@@ -12,11 +12,14 @@ test('八个程序抢 120 条任务，没有一条被领两次', async (t) => {
 	assert.deepEqual(got.map((row) => row.err), names.map(() => '')); const all = got.flatMap((row) => JSON.parse(row.out)); assert.equal(all.length, 120); assert.equal(new Set(all).size, 120); assert.equal(hub.count('issues', { status: 'claimed' }), 120); assert.ok(got.filter((row) => row.out.length > 5).length > 1, '真的是几个程序一起在领');
 });
 
-test('只许一个程序用：第二个进不来，说得出原因；关掉、被杀掉以后马上让出来；没说只许一个的，照样能打开看', async (t) => {
+/** 占着锁、又没有别处再提到它的程序，做过一次垃圾回收。 */
+const HOLDING = "(() => { new Hub(args[0], { exclusive: true }).set('b', 2); })(); (await import('node:v8')).setFlagsFromString('--expose-gc'); (await import('node:vm')).runInNewContext('gc')(); await new Promise((next) => setTimeout(next, 50)); writeSync(1, 'open'); setInterval(() => {}, 1000);";
+
+test('只许一个程序用：第二个进不来，说得出原因；关掉、被杀掉以后马上让出来，不关就一直占着；没说只许一个的，照样能打开看', async (t) => {
 	const file = join(folder(t), 'hub.db'), first = new Hub(file, { exclusive: true }), says = 'another program (or another window) is already running this project. Close it there first.';
 	assert.throws(() => new Hub(file, { exclusive: true }), (error) => error instanceof Refused && error.what.say === 'in_use' && error.message === says); const other = await elsewhere('try { new Hub(args[0], { exclusive: true }); } catch (error) { console.log(error instanceof Refused, error.what.say); }', [file]); assert.equal(other.out.trim(), 'true in_use');
 	first.set('a', 1); const reader = opened(t, file); assert.equal(reader.get('a'), 1); first.close(); first.close(); new Hub(file, { exclusive: true }).close();
-	let killed = false; const dead = await elsewhere("const hub = new Hub(args[0], { exclusive: true }); hub.set('b', 2); writeSync(1, 'open'); setInterval(() => {}, 1000);", [file], { started: (child) => { if (killed) return; killed = true; assert.throws(() => new Hub(file, { exclusive: true }), /already running/); child.kill('SIGKILL'); } });
+	let killed = false; const dead = await elsewhere(HOLDING, [file], { started: (child) => { if (killed) return; killed = true; assert.throws(() => new Hub(file, { exclusive: true }), /already running/); child.kill('SIGKILL'); } });
 	assert.notEqual(dead.signal ?? dead.code, 0); const next = opened(t, file, { exclusive: true }); assert.equal(next.get('b'), 2);
 });
 

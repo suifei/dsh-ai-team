@@ -20,9 +20,9 @@ async function begun(many, r) {
 	const first = await project({ files: { ...BASE, 'src/shared.mjs': 'export const last = 0;\n' }, autostart: false, agents: ['A', 'B'], qas: ['Q1', 'Q2'], leaves: Array.from({ length: many }, (_, k) => leaf(`T${k}`, body(k), { deps: k > 1 && r() < 0.5 ? [`T${Math.floor(r() * k)}`] : [], checks: [`node -e "import('./src/t${k}.mjs').then(m=>process.exit(m.v===${k}?0:1))"`] })) });
 	for (const line of ['先说一句', '再说一句']) first.hub.chat.hear(line); await first.close(); put(first.root, { 'README.md': '人类改了一半，没提交\n', '随手记.txt': '人类的文件\n' }); return first.root;
 }
-/** 跑一次，到第 at 个动作断。@returns 断在哪一步、断的时候任务都是什么状态；做完了是 null */
-async function run(root, seed, at, r) {
-	const child = spawn(process.execPath, [CHILD, root, String(seed), String(at), String(r() < 0.5 ? -1 : Math.floor(r() * 30)), !WINDOWS && r() < 0.5 ? 'all' : 'one'], { stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS }); let said = ''; for (const out of [child.stdout, child.stderr]) out.setEncoding('utf8').on('data', (text) => { said += text; });
+/** 跑一次，到第 at 个动作断；only 是 changes 就只数改了东西的动作。@returns 断在哪一步、断的时候任务都是什么状态；做完了是一共多少个动作 */
+async function run(root, seed, at, r, only = 'all') {
+	const child = spawn(process.execPath, [CHILD, root, String(seed), String(at), String(r() < 0.5 ? -1 : Math.floor(r() * 30)), !WINDOWS && r() < 0.5 ? 'all' : 'one', only], { stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS }); let said = ''; for (const out of [child.stdout, child.stderr]) out.setEncoding('utf8').on('data', (text) => { said += text; });
 	const how = await new Promise((resolve) => { child.once('exit', (code, signal) => resolve(signal ?? code)); }), done = /^做完了，一共 (\d+) 个动作$/m.exec(said), cut = /^断在：(.*)$/m.exec(said)?.[1]; assert.ok(done || cut, `打开就出错（${how}）：${said}`); if (done) return { done: Number(done[1]) };
 	const db = new DatabaseSync(join(root, '.ai-team', 'hub.db'), { readOnly: true }); try { assert.equal(db.prepare('pragma integrity_check').get().integrity_check, 'ok'); return { cut, state: db.prepare("select group_concat(status) s from (select status from issues where status<>'closed' order by id)").get().s ?? '全部关闭' }; } finally { db.close(); }
 }
@@ -43,7 +43,7 @@ async function whole(t, root, many, story) {
 
 for (const seed of seeds) test(`一个项目从头到尾，断了一次又一次 ${seed}`, { timeout: 300_000 }, async (t) => {
 	const r = rng(seed), many = 7, root = await begun(many, r), at = [], states = new Set(); let done = false;
-	for (let n = 0; n < KILLS && !done; n += 1) { const row = await run(root, seed * 100 + n, 1 + Math.floor(r() * 500), r); if (row.done) done = true; else { at.push(`${row.cut}（${row.state}）`); states.add(row.state); } if (r() < 0.5) later(join(root, '.git')); }
+	for (let n = 0; n < KILLS && !done; n += 1) { const row = await run(root, seed * 100 + n, 1 + Math.floor(r() * 250), r, 'changes'); if (row.done) done = true; else { at.push(`${row.cut}（${row.state}）`); states.add(row.state); } if (r() < 0.5) later(join(root, '.git')); }
 	const story = `停过 ${at.length} 次：\n${at.join('\n')}`; if (!done) assert.ok((await run(root, seed, 0, r)).done > 0, story); const { runs, aborted } = await whole(t, root, many, story);
 	assert.ok(new Set(at).size >= Math.min(3, KILLS) && states.size >= Math.min(3, KILLS), `要断在做到不同程度的时候才算验过。${story}`); t.diagnostic(`${story}\n会话 ${runs} 次，其中断在半路 ${aborted} 次`);
 });
