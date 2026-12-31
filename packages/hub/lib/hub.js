@@ -43,11 +43,18 @@ export class Hub {
 	leaf(id) { return this.#store.one('select * from wbs where id=?', id); }
 	/** 计划里的一条任务，发布出来的那一条。 */
 	issueOf(leaf) { return this.#store.one('select * from issues where leaf=? order by id desc limit 1', leaf); }
-	/** 任务里的留言。程序写的那些（auto），用指定的语言写出来；不指定就是给模型看的英文。 */
-	talk(id, language = 'en') { return this.#store.list('comments', { issue: id }).map(({ say, ...row }) => ({ ...row, auto: Boolean(say), body: say ? this.#write(say, language) : row.body })); }
-	/** role：agent、qa、pmo、system（程序）、handoff（交接笔记）。member 是具体的人。what 是人和模型写的文字，或者程序的一句话（名字和参数）。 */
-	say(id, role, what, member = null) {
-		this.#store.tx(() => this.#store.run('insert into comments(issue,role,member,body,say,round,at) values(?,?,?,?,?,?,?)', id, role, member, this.#write(what, 'en'), typeof what === 'string' ? null : JSON.stringify(what), this.issue(id)?.round ?? 0, this.#store.now()));
+	/**
+	 * 一条任务从发布到现在，走过的每一步和说过的每句话，旧的在前。step 是这一步做了什么；只是留言的，step 是 null；没有留话的，body 是空的。
+	 * 程序写的那些（auto），用指定的语言写出来；不指定就是给模型看的英文。
+	 */
+	history(id, language = 'en') { return this.#store.list('comments', { issue: id }).map(({ say, ...row }) => ({ ...row, auto: Boolean(say), body: say ? this.#write(say, language) : row.body })); }
+	/** 只要留言。 */
+	talk(id, language) { return this.history(id, language).filter((row) => row.body !== ''); }
+	/** 留一句话。role：agent、qa、pmo、system（程序）、handoff（交接笔记）。member 是具体的人。what 是人和模型写的文字，或者程序的一句话（名字和参数）。 */
+	say(id, role, what, member = null) { this.#store.tx(() => this.#log(id, null, role, member, what)); }
+	/** 任务往前走一步，都从这里记下来。what 可以没有。 */
+	#log(id, step, role, member, what = '') {
+		this.#store.run('insert into comments(issue,step,role,member,body,say,round,at) values(?,?,?,?,?,?,?,?)', id, step, role, member, this.#write(what, 'en'), typeof what === 'string' ? null : JSON.stringify(what), this.issue(id)?.round ?? 0, this.#store.now());
 	}
 	/** 为什么停着：human 人类叫停了，goal 目标正在修订。两件事各记各的，可以同时有；人类叫停的优先，只有人类能解除。 */
 	get paused() { return this.get('halted') ? 'human' : this.get('revising') ? 'goal' : null; }
@@ -184,11 +191,11 @@ export class Hub {
 			for (const leaf of this.#store.all("select * from wbs where state='planned' order by prio desc,seq")) {
 				if (busy >= cap) break;
 				if (!this.#ready(leaf) || (leaf.kind === 'code' && !works && !leaf.setup)) continue;
-				const at = this.#store.now();
-				ids.push(Number(this.#store.run('insert into issues(leaf,title,detail,accept,checks,kind,scope,written_at,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)',
-					leaf.id, leaf.title, leaf.detail, leaf.accept, JSON.stringify(leaf.checks), leaf.kind, JSON.stringify(leaf.scope), leaf.at, at, at).lastInsertRowid));
+				const at = this.#store.now(), id = Number(this.#store.run('insert into issues(leaf,title,detail,accept,checks,kind,scope,written_at,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)',
+					leaf.id, leaf.title, leaf.detail, leaf.accept, JSON.stringify(leaf.checks), leaf.kind, JSON.stringify(leaf.scope), leaf.at, at, at).lastInsertRowid);
 				this.#store.run("update wbs set state='published' where id=?", leaf.id);
-				busy += 1;
+				this.#log(id, 'published', 'system', null);
+				ids.push(id); busy += 1;
 			}
 		});
 		return ids;
@@ -220,8 +227,8 @@ export class Hub {
 			for (const [id, row] of live) {
 				if (row.action === 'keep') continue;
 				if (!textOf(row.note)) refuse(`Task #${id}: note is missing`);
-				if (row.action === 'void') { this.say(id, 'pmo', msg('task_void', { note: row.note })); this.#close(id, 'void'); }
-				else if (row.action === 'rewrite') { this.#rewrite(id, row.set ?? {}); this.say(id, 'pmo', msg('task_rewritten', { note: row.note })); this.#restart(id); }
+				if (row.action === 'void') { this.#log(id, 'void', 'pmo', null, msg('task_void', { note: row.note })); this.#close(id, 'void'); }
+				else if (row.action === 'rewrite') { this.#rewrite(id, row.set ?? {}); this.#log(id, 'rewritten', 'pmo', null, msg('task_rewritten', { note: row.note })); this.#restart(id); }
 				else refuse(`Task #${id}: action must be keep, rewrite or void`);
 			}
 			this.set('revising', false);
@@ -246,18 +253,18 @@ export class Hub {
 			const issue = this.need(id);
 			if (issue.status !== 'blocked') refuse(`Only stuck tasks can be resolved, and #${id} is ${issue.status}`);
 			if (!textOf(note)) refuse('note is missing');
-			if (action === 'void') { this.#checkWbs(new Set([issue.leaf])); this.say(id, 'pmo', note); this.#close(id, 'void'); return; }
+			if (action === 'void') { this.#checkWbs(new Set([issue.leaf])); this.#log(id, 'void', 'pmo', null, note); this.#close(id, 'void'); return; }
 			if (action === 'recheck') {
 				if (!issue.unjudged) refuse(`#${id} has no result waiting for review. Use reopen or void`);
 				this.#rewrite(id, set);
-				this.say(id, 'pmo', note);
+				this.#log(id, 'recheck', 'pmo', null, note);
 				this.#update(id, { status: 'in_review', reviewer: null });
 				this.events.emit('submitted', id);
 				return;
 			}
 			if (action !== 'reopen') refuse('action must be reopen, recheck or void');
 			this.#rewrite(id, set);
-			this.say(id, 'pmo', note);
+			this.#log(id, 'reopened', 'pmo', null, note);
 			this.#restart(id);
 			if (restart) this.agreements.settle(id, false);       // 代码都丢开了，那份代码里定的事也不作数
 			this.#update(id, { fresh: restart, reopened: issue.reopened + 1 });
@@ -287,6 +294,7 @@ export class Hub {
 				if (room <= 0) break;
 				if (!this.#ready(this.leaf(row.leaf))) continue;
 				this.#update(row.id, { status: 'claimed', owner: agent, lease: this.#store.now() + this.#lease });
+				this.#log(row.id, 'claimed', 'agent', agent);
 				got.push(row.id); room -= 1;
 			}
 			return got;
@@ -307,11 +315,11 @@ export class Hub {
 			if (mode !== 'reply' && (typeof note === 'string' ? !textOf(note) : !note)) refuse('note is missing');
 			if (issue.kind === 'reply') {
 				if (mode !== 'reply' || !textOf(head)) refuse('The answer is empty');
-				this.say(id, 'agent', head, agent);
+				this.#log(id, 'submitted', 'agent', agent, head);
 				head = `reply-${this.count('comments', { issue: id })}`;
 			} else if ((mode !== 'code' && mode !== 'solved') || !/^[0-9a-f]{40,64}$/.test(head ?? '')) refuse('There is no result: no code was changed, and no commit was named that already solves this');
 			this.#update(id, { status: 'in_review', mode, head, reviewer: null });
-			if (note) this.say(id, 'agent', note, agent);
+			if (note) this.#log(id, mode === 'reply' ? null : 'submitted', 'agent', agent, note);
 			this.events.emit('submitted', id);
 		});
 	}
@@ -320,7 +328,7 @@ export class Hub {
 		this.tx(() => {
 			this.#mine(agent, id);
 			if (typeof why === 'string' ? !textOf(why) : !why) refuse('Say why');
-			this.say(id, 'agent', msg('gave_up', { why }), agent);
+			this.#log(id, 'blocked', 'agent', agent, msg('gave_up', { why }));
 			this.#stuck(id);
 		});
 	}
@@ -371,7 +379,7 @@ export class Hub {
 	/** 没审出结论就结束了：放回去，之后再给。 */
 	undispatch(qa, id) { this.tx(() => this.#store.run("update issues set reviewer=null where id=? and reviewer=? and status='in_review'", id, qa)); }
 	/** 审查一直出错，做不下去：交给 PMO。 */
-	unreviewed(id, why) { this.tx(() => { if (this.need(id).status === 'in_review') { this.say(id, 'system', why); this.#stuck(id); } }); }
+	unreviewed(id, why) { this.tx(() => { if (this.need(id).status === 'in_review') { this.#log(id, 'blocked', 'system', null, why); this.#stuck(id); } }); }
 	/**
 	 * 审查结论。head：审的是哪一份，已经不是现在这份的作废。conflict：规则互相矛盾，没法判断对错。
 	 * checks：能复现问题的命令，加进这条任务的检查，改没改好下一轮由程序判定。agreed：对照的是到第几条为止的共识（agreements.live）。
@@ -381,7 +389,7 @@ export class Hub {
 			const issue = this.need(id);
 			if (this.paused) refuse('Work is paused');
 			if (issue.status !== 'in_review' || issue.reviewer !== qa || issue.head !== head) refuse('This verdict is out of date');
-			if (textOf(conflict)) { this.say(id, 'qa', msg('no_verdict', { what: textOf(conflict) }), qa); this.#stuck(id); return; }      // 打回也没用：工程师改成哪一种，都会有一条不符合
+			if (textOf(conflict)) { this.#log(id, 'blocked', 'qa', qa, msg('no_verdict', { what: textOf(conflict) })); this.#stuck(id); return; }      // 打回也没用：工程师改成哪一种，都会有一条不符合
 			if (!pass && (typeof problems === 'string' ? !textOf(problems) : !problems)) refuse('Say what the problems are');
 			this.#update(id, { reviewer: null });
 			if (!pass) {
@@ -389,7 +397,7 @@ export class Hub {
 				this.sendBack(id, problems, true, qa);
 				return;
 			}
-			if (textOf(note)) this.say(id, 'qa', msg('approved', { note: textOf(note) }), qa);
+			this.#log(id, 'approved', 'qa', qa, textOf(note) ? msg('approved', { note: textOf(note) }) : '');
 			if (this.#held(id, agreed)) return;
 			this.#update(id, { agreed });
 			if (issue.mode === 'code') this.#update(id, { status: 'merging' });
@@ -401,7 +409,7 @@ export class Hub {
 		this.tx(() => {
 			const issue = this.need(id), round = issue.round + (count ? 1 : 0);
 			this.#update(id, { round, best: null, best_score: null, base_score: null });
-			this.say(id, count ? 'qa' : 'system', why, qa);
+			this.#log(id, 'returned', count ? 'qa' : 'system', qa, why);
 			this.#update(id, { status: 'changes_requested', lease: this.#store.now() + this.#lease });
 		});
 	}
@@ -410,14 +418,14 @@ export class Hub {
 		const clash = this.agreements.outdated(id), rows = this.agreements.changes(this.issue(id), since);
 		if (clash.length > 0) this.sendBack(id, msg('outdated', { rows: clash }), false);
 		else if (rows.length > 0) {
-			this.say(id, 'system', msg('recheck', { changed: rows.map((row) => msg('agreement_ref', { id: row.kind === CANCEL ? row.replaces : row.id, gone: row.kind === CANCEL })) }));
+			this.#log(id, 'recheck', 'system', null, msg('recheck', { changed: rows.map((row) => msg('agreement_ref', { id: row.kind === CANCEL ? row.replaces : row.id, gone: row.kind === CANCEL })) }));
 			this.#update(id, { status: 'in_review', reviewer: null });
 		}
 		return clash.length + rows.length > 0;
 	}
 	held(id) { return this.tx(() => this.#held(id, this.need(id).agreed)); }
 	/** 已经合进主分支。 */
-	merged(id, sha) { this.tx(() => { this.say(id, 'system', msg('merged', { sha: sha.slice(0, 10) })); this.#close(id, 'done'); }); }
+	merged(id, sha) { this.tx(() => { this.#update(id, { merged: sha }); this.#log(id, 'merged', 'system', null, msg('merged', { sha: sha.slice(0, 10) })); this.#close(id, 'done'); }); }
 	#close(id, result) {
 		this.#update(id, { status: 'closed', result, reviewer: null, closed_at: this.#store.now() });
 		this.#store.run('update wbs set state=? where id=?', result, this.issue(id).leaf);
@@ -438,7 +446,7 @@ export class Hub {
 	sweep() {
 		return this.tx(() => {
 			const rows = this.#store.all(`select id from issues where status in ${BUSY} and lease<?`, this.#store.now()).map((row) => row.id);
-			for (const id of rows) { this.#update(id, { status: 'open', owner: null }); this.say(id, 'system', msg('owner_lost')); }
+			for (const id of rows) { this.#update(id, { status: 'open', owner: null }); this.#log(id, 'released', 'system', null, msg('owner_lost')); }
 			return rows;
 		});
 	}

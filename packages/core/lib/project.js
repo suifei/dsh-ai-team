@@ -12,7 +12,7 @@ import { Engine } from './engine.js';
 import { languageFor, msg, reasonOf, render } from './messages.js';
 import { CREATING, mainBranch } from './questions.js';
 import { create, inspect, preview } from './place.js';
-import { describe } from './score.js';
+import { sessionsOf, storyOf, viewOf } from './view.js';
 
 const NEEDS_REPO = new Set(['no_repo', 'no_commit']), NEEDS_MAIN = new Set(['no_main', 'main_gone']);
 /** 开工前说过、一直没人回应的话，隔了多久就不再当成新的要求。 */
@@ -182,7 +182,7 @@ export class Project {
 		if (!hub.chat.untold()) return;
 		this.#telling = (async () => {
 			for (let row; !this.#closing && (row = hub.chat.untold());) {
-				if (row.kind !== 'delivered') await this.#speak(row.text, { kind: row.kind, setup: false, ...(row.issue ? { issue: row.issue } : {}), ...(row.answers?.length > 0 ? { answers: row.answers } : {}) });
+				if (row.kind !== 'delivered') await this.#speak(row.text, { kind: row.kind, id: row.id, setup: false, ...(row.issue ? { issue: row.issue } : {}), ...(row.answers?.length > 0 ? { answers: row.answers } : {}) });
 				hub.chat.told(row.id);
 			}
 		})().catch(this.#lost).finally(() => { this.#telling = null; });
@@ -193,23 +193,12 @@ export class Project {
 	get load() { return { running: this.ready ? this.#engine.hub.runs.busy : 0, limit: this.#engine?.config.max_sessions ?? null }; }
 	/** human 人类叫停了；goal 目标正在修订；null 没有停。 */
 	get paused() { return this.ready ? this.#engine.hub.paused : this.#halted ? 'human' : null; }
-	/** 目标、任务、留言、共识和谁在忙，文字都用人类的语言写好。每次都是重新读的，改了也没有用。没开工时都是空的。 */
+	/** 目标、任务、留言、共识、谁在忙、什么在等人类，文字都用人类的语言写好。每次都是重新读的，改了也没有用。没开工时都是空的。 */
 	view() {
-		const base = { ready: this.ready, paused: this.paused, goals: [], tasks: [], agreements: [], proposal: null, queue: [], sessions: [] };
-		if (!this.ready) return base;
-		const { hub } = this.#engine, { language } = hub.chat, tasks = [];
-		for (const leaf of hub.list('wbs')) {
-			const issue = hub.issueOf(leaf.id), from = issue ?? leaf;
-			tasks.push({
-				id: leaf.id, number: issue?.id ?? null, goal: leaf.goal, deps: leaf.deps, kind: leaf.kind, setup: leaf.setup === 1, title: from.title, detail: from.detail, accept: from.accept, checks: from.checks, scope: from.scope,
-				status: leaf.state === 'done' || leaf.state === 'void' ? leaf.state : issue?.status ?? 'planned', owner: issue?.owner ?? null, reviewer: issue?.reviewer ?? null, round: issue?.round ?? 0, best: issue?.best_score ? render(describe(issue.best_score), language) : null,
-				created: issue?.created_at ?? null, updated: issue?.updated_at ?? null, closed: issue?.closed_at ?? null,
-				comments: issue ? hub.talk(issue.id, language).map(({ role, member, body, at }) => ({ role, member, text: body, at })) : [],
-			});
-		}
-		const pending = hub.pendingProposal();
-		return { ...base, tasks, goals: hub.list('goals').map(({ id, text, state }) => ({ id, text, state })), proposal: pending ? { id: pending.id, text: pending.text, goals: pending.goals, at: pending.at } : null,
-			queue: hub.chat.unheard().map(({ id, ref, text, files, at, state, now }) => ({ id, ref, text, files: files ?? [], at, state: state === 'taken' ? 'working' : now ? 'now' : 'waiting' })), sessions: hub.runs.latest().map((row) => ({ ...row, running: row.running === 1 })),
-			agreements: hub.agreements.active().map(({ id, kind, text, why, applies, by, at }) => ({ id, kind, text, why, applies, by, at })) };
+		return { ready: this.ready, paused: this.paused, ...(this.ready ? viewOf(this.#engine.hub) : { goals: [], tasks: [], agreements: [], proposal: null, waiting: [], queue: [], sessions: [] }) };
 	}
+	/** 一条任务从头到尾：走过的每一步、每次尝试、开过的会话。id 是计划里的编号，没有这一条是 null。 */
+	task(id) { return this.ready ? storyOf(this.#engine.hub, id) : null; }
+	/** 开过的全部会话和用量，新的在前。 */
+	sessions() { return this.ready ? sessionsOf(this.#engine.hub) : []; }
 }

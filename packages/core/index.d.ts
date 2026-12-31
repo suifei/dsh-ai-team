@@ -142,8 +142,10 @@ export interface History {
 }
 
 export interface About {
-	/** 提案、提问、回复、提醒……setup 是程序当场的回答。 */
+	/** proposal 提案，question 提问，reply 回复，stalled 做不下去，down 模型服务断了……setup 是程序当场的回答，没有存进任务库。 */
 	kind: string;
+	/** 第几条通知。和 view().waiting 里的 id 对得上，看得出哪一句还在等他。setup 的没有。 */
+	id?: number;
 	/** 开工之前的问答。以后作为 History 交回来时要带上这个标记。 */
 	setup: boolean;
 	issue?: number;
@@ -196,31 +198,110 @@ export interface TaskView {
 	scope: string[] | null;
 	status: 'planned' | 'open' | 'claimed' | 'in_review' | 'changes_requested' | 'merging' | 'blocked' | 'done' | 'void';
 	owner: string | null;
+	/** 正在审的人。 */
 	reviewer: string | null;
-	/** 被打回过几次。 */
+	/** 最近一次审查通过，是谁审的。 */
+	approved: string | null;
+	/** 被 QA 打回过几次。 */
 	round: number;
+	/** 照现在的要求试过几次。 */
+	tries: number;
 	/** 最佳成果的说明。 */
 	best: string | null;
+	/** 卡住的原因。没有卡住是 null。 */
+	stuck: string | null;
+	/** 合进主分支的提交；早就解决了的，是解决它的那个提交。交答复的没有。 */
+	commit: string | null;
+	/** 什么时候发布、第一次有人领走、最近一次有动静、关闭。 */
 	created: number | null;
+	claimed: number | null;
 	updated: number | null;
 	closed: number | null;
-	comments: { role: string; member: string | null; text: string; at: number }[];
+	/** 留言，旧的在前。 */
+	comments: TaskStep[];
+}
+
+/**
+ * 任务往前走的一步，或者一句留言（step 是 null）。published 发布；claimed 领走；submitted 交上来；returned 退回去改，role 是 qa 的算打回一次；approved 审查通过；
+ * merged 合进主分支；blocked 做不下去；reopened 重新做；recheck 重新送审；rewritten 要求改了；void 不做了；released 负责人不在了，放回去等人领。
+ */
+export interface TaskStep {
+	step: 'published' | 'claimed' | 'submitted' | 'returned' | 'approved' | 'merged' | 'blocked' | 'reopened' | 'recheck' | 'rewritten' | 'void' | 'released' | null;
+	/** handoff 是留给下一个人的交接笔记，system 是程序。 */
+	role: 'agent' | 'qa' | 'pmo' | 'system' | 'handoff';
+	member: string | null;
+	/** 有的步骤没有留话，是空的。 */
+	text: string;
+	/** 这句话是程序写的。 */
+	auto: boolean;
+	round: number;
+	at: number;
+}
+
+/** 一次尝试：做了什么，检查结果从什么变成什么。 */
+export interface TaskAttempt {
+	/** 照同一份要求的第几次。 */
+	n: number;
+	at: number;
+	model: string | null;
+	approach: string | null;
+	before: string;
+	after: string;
+	/** 检查命令最后打印的内容。 */
+	output: string;
+	/** solved 做成了，better 有进步，same 没有进步，worse 变差，interrupted 断在半路。 */
+	verdict: string;
+	commit: string | null;
+	notes: string[];
+	/** 要求后来改过的，以前的尝试不再作数，是 false。 */
+	current: boolean;
+}
+
+/** 开过的一次会话，和它的用量。 */
+export interface SessionView {
+	/** 宿主给的编号。decide 是问模型的一道选择题，没有会话可看，是 null。 */
+	ref: string | null;
+	member: string;
+	role: 'pmo' | 'agent' | 'qa';
+	kind: 'talk' | 'blocked' | 'integrate' | 'stalled' | 'code' | 'reply' | 'review' | 'decide';
+	/** 为了哪条任务，计划里的编号。PMO 的会话不属于哪条任务。 */
+	task: string | null;
+	model: string | null;
+	at: number;
+	/** 用了多少毫秒。正在跑的，这一项和用量都是 0，结束了才有。 */
+	ms: number;
+	steps: number;
+	input: number;
+	output: number;
+	cached: number;
+	/** running 正在跑，别的和 SessionResult 的 ended 一样。 */
+	outcome: string;
+}
+
+/** 一条任务从头到尾。 */
+export interface TaskStory extends TaskView {
+	history: TaskStep[];
+	attempts: TaskAttempt[];
+	/** 新的在前。 */
+	sessions: SessionView[];
 }
 
 /** 给界面看的。文字都已经写成人类的语言。 */
 export interface ProjectView {
 	ready: boolean;
 	paused: 'human' | 'goal' | null;
-	goals: { id: string; text: string; state: string }[];
+	goals: { id: string; text: string; state: string; at: number | null }[];
 	tasks: TaskView[];
 	/** 全队现在遵守的约定。 */
 	agreements: { id: number; kind: string; text: string; why: string; applies: string[] | null; by: string | null; at: number }[];
-	/** 正等着人类回答的提案。 */
+	/** 正等着人类回答的提案。他说“确认提案 #编号”，就算同意这一份。 */
 	proposal: { id: number; text: string; goals: { id: string; text: string }[]; at: number } | null;
+	/** 等着人类的，旧的在前：没回答的提案和提问，做不下去、要他来定的事（stalled）。id 就是 tell 时 about 里的那个。 */
+	waiting: { id: number; kind: 'proposal' | 'question' | 'stalled'; text: string; issue: number | null; at: number; proposal?: number }[];
 	/** 人类说了、PMO 还没答完的话，按处理的先后。working 正在处理，now 马上送进正在跑的会话，waiting 排着队。 */
 	queue: { id: number; ref: string | null; text: string; files: HostFile[]; at: number; state: 'working' | 'now' | 'waiting' }[];
 	/** 每个成员开过的会话，新的在前。 */
-	sessions: { member: string; ref: string; running: boolean }[];
+	sessions: { member: string; ref: string; at: number; running: boolean }[];
 }
 
 /** 一个项目，从人类把目录交给团队，到关闭。所有方法都可以随时调，核心自己排队；出错会用 tell 告诉人类，不往外抛。 */
@@ -259,6 +340,10 @@ export class Project {
 	/** 现在用哪种语言和人类说话。 */
 	readonly language: string;
 	view(): ProjectView;
+	/** 一条任务从头到尾：走过的每一步、每次尝试、开过的会话。id 是计划里的编号，比如 T1；没有这一条是 null。 */
+	task(id: string): TaskStory | null;
+	/** 开过的全部会话和用量，新的在前。算用了多少，把它们加起来。 */
+	sessions(): SessionView[];
 }
 
 export interface Config {

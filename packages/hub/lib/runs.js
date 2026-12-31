@@ -20,7 +20,7 @@ export class Runs {
 	/** 开过的会话，新的在前，选择题不算。except 是自己这一次。 */
 	all(except = null) { return this.#store.all("select * from runs where kind is not 'decide' and id is not ? order by id desc", except); }
 	/** 每个成员正在跑的会话和最近的一次，新的在前：显示谁在忙，点开看做了什么。 */
-	latest() { return this.#store.all("select member, ref, outcome='running' running from runs where ref is not null and (outcome='running' or id in (select max(id) from runs where ref is not null group by member)) order by id desc"); }
+	latest() { return this.#store.all("select member, ref, at, outcome='running' running from runs where ref is not null and (outcome='running' or id in (select max(id) from runs where ref is not null group by member)) order by id desc"); }
 	/** 正在跑的有几次。 */
 	get busy() { return this.#store.count("select count(*) n from runs where outcome='running'"); }
 	/** 总共用了多少，选择题也算在内。 */

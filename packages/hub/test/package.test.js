@@ -23,11 +23,12 @@ test('类型说明里的方法和字段，和真的一样多；README 里提到�
 	/** 一个 interface 最外面那层的字段。 */
 	const fields = (name) => { const text = DTS.replace(/\/\*\*[\s\S]*?\*\//g, ''), from = text.indexOf('{', text.indexOf(`export interface ${name} {`)); let deep = 0, body = ''; for (const one of text.slice(from)) { if (one === '}') deep -= 1; if (deep === 1) body += one; if (one === '{') deep += 1; if (deep === 0) break; } return unique([...body.matchAll(/(\w+)\??:/g)].map((row) => row[1])); };
 	// 每一类记录有哪些字段
+	const steps = [...new Set([...read('lib/hub.js').matchAll(/#log\((?:row\.)?id, (?:mode === 'reply' \? null : )?'(\w+)'/g)].map((row) => row[1]))].sort();
+	assert.deepEqual([.../^export type Step = (.*);$/m.exec(DTS)[1].matchAll(/'(\w+)'/g)].map((row) => row[1]).sort(), steps, '任务走的每一步，说明里都有');
 	const kinds = members('interface Options').map((row) => row.name); assert.deepEqual(kinds.filter((name) => !read('lib/hub.js').includes(name)), [], '说明里有、实际不认的选项');
 	hub.propose('示例', [{ id: 'G1', text: '目标' }]); hub.confirm(1); hub.saveWbs({ goals: ['G1'], leaves: [LEAF('T1')], confirm: 1 }); hub.myWork('A'); hub.claim('A'); hub.say(1, 'pmo', 'x'); hub.recordAttempt({ issue: 1, epoch: 0, verdict: 'same' }); hub.agreements.record({ kind: 'fact', text: 'x', why: 'y' }); hub.runs.start({ role: 'pmo', member: 'P', kind: 'talk' }); hub.chat.hear('x');
 	for (const [name, row] of Object.entries({ Goal: hub.list('goals')[0], Proposal: hub.list('proposals')[0], Issue: hub.issue(1), Comment: hub.talk(1)[0], Attempt: hub.list('attempts')[0], Run: hub.list('runs')[0], Agreement: hub.agreements.get(1), Message: hub.list('chat')[0], Notice: hub.list('notices')[0], Line: hub.chat.screen()[0] })) {
-		const said = fields(name);
-		assert.deepEqual(said, Object.keys(row).filter((key) => !['place', 'turn', 'seq'].includes(key)).sort(), name);
+		assert.deepEqual(fields(name), Object.keys(row).sort(), name);
 	}
 	for (const [, name] of README.matchAll(/`hub\.(\w+)/g)) assert.ok(name in hub, `README 里的 hub.${name} 没有`); for (const [, name] of README.matchAll(/`(?:agreements\.)(\w+)/g)) assert.ok(name in hub.agreements, name); for (const [, name] of README.matchAll(/^\| `(\w+)` \|/gm)) assert.ok(name === 'status' || DTS.includes(`'${name}'`), name);
 });

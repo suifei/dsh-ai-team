@@ -99,10 +99,17 @@ export interface Issue {
 	/** 最近一次有动静：状态变了、交了、审了 */
 	updated_at: number;
 	closed_at: number | null;
+	/** 合进主分支以后的提交号。交的是答复，或者早就解决了的，没有 */
+	merged: string | null;
 }
 
-/** 任务里的一条留言。auto：是程序写的 */
-export interface Comment { id: number; issue: number; role: 'agent' | 'qa' | 'pmo' | 'system' | 'handoff'; member: string | null; body: string; auto: boolean; round: number; at: number }
+/**
+ * 任务往前走的一步。published 发布；claimed 领走；submitted 交上来；returned 退回去改，role 是 qa 的算打回一次；approved 审查通过；merged 合进主分支；
+ * blocked 做不下去；reopened 重新做；recheck 重新送审；rewritten 要求改了；void 不做了；released 负责人不在了，放回去等人领
+ */
+export type Step = 'published' | 'claimed' | 'submitted' | 'returned' | 'approved' | 'merged' | 'blocked' | 'reopened' | 'recheck' | 'rewritten' | 'void' | 'released';
+/** 任务里的一条留言，或者走过的一步。只是留言的，step 是 null；没有留话的，body 是空的。auto：是程序写的 */
+export interface Comment { id: number; issue: number; step: Step | null; role: 'agent' | 'qa' | 'pmo' | 'system' | 'handoff'; member: string | null; body: string; auto: boolean; round: number; at: number }
 export interface Attempt { id: number; issue: number; epoch: number; n: number; tier: number; model: string | null; approach: string | null; verdict: string; before: unknown; after: unknown; sha: string | null; note: unknown[] | null; at: number }
 export interface Run { id: number; issue: number | null; epoch: number; role: string; member: string; model: string | null; kind: string; steps: number; input: number; output: number; cached: number; ms: number; outcome: string; at: number; ref: string | null; text: string | null }
 
@@ -134,7 +141,7 @@ export interface Agreement {
 /** 对话里的一句。kind 有值的不是谁说的话，是提案、提问和别的通知 */
 export interface Line { id: number; who: 'human' | 'pmo' | 'team' | 'system' | 'program'; text: string; at: number; files: unknown[] | null; kind: string | null; state: string | null; /** 正等着回答 */ fresh: number }
 /** 排着队的、处理过的一句 */
-export interface Message { id: number; who: string; text: string; state: 'new' | 'taken' | 'done' | 'withdrawn'; at: number; taken: number | null; files: unknown[] | null; /** 不排队，马上送 */ now: number; /** 点了头的是哪份提案 */ offer: number | null; ref: string | null }
+export interface Message { id: number; who: string; text: string; state: 'new' | 'taken' | 'done' | 'withdrawn'; at: number; /** 什么时候轮到的 */ taken: number | null; /** 轮到的时候，对话已经到哪一句 */ turn: number | null; files: unknown[] | null; /** 不排队，马上送 */ now: number; /** 点了头的是哪份提案 */ offer: number | null; ref: string | null }
 export interface Notice { id: number; kind: string; text: string; issue: number | null; sent: number; at: number; /** 答的是哪几句：你给的编号，没有就是对话里的编号 */ answers: (string | number)[] | null }
 
 /** 能用 list、count 查的几类记录 */
@@ -201,6 +208,8 @@ export interface Chat {
 	/** 还没送到的第一条。送到他眼前以后叫 told，才轮到下一条 */
 	untold(): Notice | undefined;
 	told(id: number): void;
+	/** 这几类通知里，人类还没回过话的：他最后一次开口以后才有的 */
+	unanswered(...kinds: string[]): Notice[];
 	/** 给模型看的对话：排着队的还看不到。limit 只要最后几条 */
 	conversation(limit?: number): Line[];
 	/** 人类眼前的对话：说了就在 */
@@ -219,7 +228,7 @@ export interface Runs {
 	/** 新的在前。except 是自己这一次 */
 	all(except?: number | null): Run[];
 	/** 每个成员正在跑的和最近的一次 */
-	latest(): { member: string; ref: string; running: number }[];
+	latest(): { member: string; ref: string; at: number; running: number }[];
 	/** 正在跑的有几次 */
 	readonly busy: number;
 	usage(): { sessions: number; input: number; output: number; cached: number };
@@ -338,7 +347,9 @@ export class Hub {
 	/** 关闭下面的任务都有了结果、至少做成一条的目标，返回是哪几个 */
 	closeGoals(): Goal[];
 
-	/** 任务里的留言，用指定的语言。默认 en */
+	/** 一条任务从发布到现在，走过的每一步和说过的每句话，旧的在前。程序写的用指定的语言，默认 en */
+	history(id: number, language?: string): Comment[];
+	/** 只要留言：history 里有话的那些 */
 	talk(id: number, language?: string): Comment[];
 	say(id: number, role: Comment['role'], what: Text, member?: string | null): void;
 }

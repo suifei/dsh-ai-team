@@ -13,6 +13,12 @@ test('按先后一句一句处理：交出去的才在给模型看的对话里�
 	assert.deepEqual(chat.conversation().map((row) => [row.who, row.text, Boolean(row.fresh)]), [['human', '一', false], ['pmo', '答一', false], ['human', '二', true]], '第二句是第一句答完才轮到的'); assert.deepEqual(texts(chat.screen()), ['一', '二', '三', '答一']); assert.deepEqual(texts(chat.conversation(2)), ['答一', '二'], '只要最后几条');
 });
 
+test('轮到、答完、再轮到下一句，都在同一毫秒里：问和答照样不会颠倒', () => {
+	const { chat } = new Hub(':memory:', { now: () => 1000 }); for (const text of ['一', '二', '三']) chat.hear(text);
+	for (const text of ['一', '二', '三']) { const rows = chat.hand([chat.queue()[0]]); chat.reply(`答${text}`, rows); chat.heard(rows); }
+	chat.hear('停', 'done'); chat.reply('停了'); assert.deepEqual(texts(chat.conversation()), ['一', '答一', '二', '答二', '三', '答三', '停', '停了']); assert.deepEqual(texts(chat.screen()), ['一', '二', '三', '答一', '答二', '答三', '停', '停了']);
+});
+
 test('挑一句立即发送，排到最前面；已经轮到的、撤回了的挑不了。没轮到的能撤回，点了头的撤不回', () => {
 	const { chat } = fresh(); for (const text of ['一', '二', '三']) chat.hear(text); chat.hear('四', 'new', [], { now: true }); assert.deepEqual(texts(chat.queue()), ['四', '一', '二', '三']); assert.equal(chat.sendNow(3), true); assert.deepEqual(texts(chat.queue()), ['三', '四', '一', '二']);
 	chat.hand([chat.queue()[0]]); assert.equal(chat.sendNow(3), false); assert.equal(chat.withdraw(3), false); assert.equal(chat.withdraw(1), true); assert.equal(chat.withdraw(1), false); assert.equal(chat.sendNow(1), false); assert.equal(chat.sendNow(99), false); assert.deepEqual(texts(chat.queue()), ['四', '二']); assert.deepEqual(texts(chat.screen()), ['二', '三', '四'], '撤回的不再显示');

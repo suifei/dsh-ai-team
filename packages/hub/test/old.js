@@ -31,6 +31,9 @@ alter table issues add column agreed integer; alter table issues add column unju
 create table consensus(id integer primary key, kind text not null, text text not null, why text not null, applies text not null default '[]', by text not null, said integer,
 	issue integer, run integer, replaces integer, state text not null, live integer, at integer not null);`;
 
+/** 第 1 版的样子：没有记每一步，没有记合进去的是哪个提交、轮到一句话的时候对话到哪了。把现在的库退回去。 */
+export const V1 = `delete from comments where body=''; alter table comments drop column step; alter table issues drop column merged; alter table chat drop column turn; pragma user_version=1`;
+
 const NOW = Date.now(), score = (failed) => JSON.stringify({ pass: failed === 0, stage: 2, failed, total: 2, names: [], output: '' });
 /** 做到一半的项目：一条做完，一条正在做，一条等审查，一条没发布，人类刚说过话。 */
 export function fill(db, { head, branches, commands }) {

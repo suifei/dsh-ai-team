@@ -27,13 +27,13 @@ export class Chat {
 	/** 还没答完的：正在处理的在前，排着队的在后。 */
 	unheard() { return this.#store.all("select * from chat where state in ('new','taken') order by state desc, now desc, id"); }
 	/** 交给 PMO。对话里从这时候起才看得到它。 */
-	hand(rows) { if (rows.length > 0) this.#store.tx(() => { for (const { id } of rows) this.#store.run("update chat set state='taken', taken=? where id=? and state='new'", this.#store.now(), id); }); return rows; }
+	hand(rows) { if (rows.length > 0) this.#store.tx(() => { const { last } = this; for (const { id } of rows) this.#store.run("update chat set state='taken', taken=?, turn=? where id=? and state='new'", this.#store.now(), last, id); }); return rows; }
 	/** 答过了。 */
 	heard(rows) { this.#store.tx(() => { for (const { id } of rows) this.#store.run("update chat set state='done' where id=? and state='taken'", id); }); }
 	/** 会话没做完，放回去，排在最前面。 */
-	unhand(rows) { this.#store.tx(() => { for (const { id } of rows) this.#store.run("update chat set state='new', taken=null, now=1 where id=? and state='taken'", id); }); }
+	unhand(rows) { this.#store.tx(() => { for (const { id } of rows) this.#store.run("update chat set state='new', taken=null, turn=null, now=1 where id=? and state='taken'", id); }); }
 	/** 这句话是点头：接着就照提案做，排在最前面。 */
-	proceed(id, offer) { this.#store.tx(() => this.#store.run("update chat set state='new', taken=null, now=1, offer=? where id=?", offer, id)); }
+	proceed(id, offer) { this.#store.tx(() => this.#store.run("update chat set state='new', taken=null, turn=null, now=1, offer=? where id=?", offer, id)); }
 	/** 人类挑了排着队的一句，要它马上送出去。@returns {boolean} 已经轮到了、撤回了，就是 false */
 	sendNow(id) { return this.#store.tx(() => this.#store.run("update chat set now=1 where id=? and state='new'", id).changes > 0); }
 	/** 人类撤回还没轮到的一句。点了头的收不回来：提案已经生效了。 */
@@ -48,16 +48,20 @@ export class Chat {
 	notice(kind, what, issue = null, answers = null) { this.#store.tx(() => this.#store.run('insert into notices(kind,text,issue,at,answers) values(?,?,?,?,?)', kind, this.#write(what, this.language), issue, this.#store.now(), answers && pack('answers', answers))); }
 	untold() { return this.#store.one('select * from notices where sent=0 order by id limit 1'); }
 	told(id) { this.#store.tx(() => this.#store.run('update notices set sent=1 where id=?', id)); }
+	/** 这几类通知里，人类还没回过话的：他最后一次开口以后才有的。 */
+	unanswered(...kinds) {
+		return this.#store.all(`select * from notices where kind in (${kinds.map(() => '?').join(',')}) and at>=(select coalesce(max(at),0) from chat where who='human' and state<>'withdrawn') order by id`, ...kinds);
+	}
 
 	// ---------------------------------------------------------------- 整个对话
 	/** 双方说的话，加上提案、提问和程序的提醒。后几样不在 chat 里，不合进来的话，PMO 看得到人类的回答，看不到自己问过什么。 */
 	#lines(time, turn, where, limit) {
-		return this.#store.all(`select * from (select id, who, text, at, files, null kind, null state, state='taken' and offer is null fresh, ${time} place, ${turn} turn, 0 seq from chat where ${where}
+		return this.#store.all(`select id, who, text, at, files, kind, state, fresh from (select id, who, text, at, files, null kind, null state, state='taken' and offer is null fresh, ${time} place, ${turn} turn, 0 seq from chat where ${where}
 			union all select id, 'pmo', text, at, null, 'proposal', state, 0, at, 0, 1 from proposals
 			union all select id, 'program', text, at, null, kind, null, 0, at, 0, 2 from notices where kind not in (${this.#quiet.map(() => '?').join(',')})) order by place desc, turn desc, seq, id desc limit ?`, ...this.#quiet, limit).reverse();
 	}
 	/** 给模型看的整个对话。还在排队的看不到，轮到了才出现，排在当时的位置；at 仍然是说的时间。fresh：正等着回答。 */
-	conversation(limit = -1) { return this.#lines('coalesce(taken, at)', 'taken is not null', "state in ('taken','done')", limit); }       // 上一句刚答完就轮到下一句，可能在同一毫秒里
+	conversation(limit = -1) { return this.#lines('coalesce(taken, at)', 'coalesce(turn + 0.5, id)', "state in ('taken','done')", limit); }       // 上一句答完、轮到下一句、答完，可能都在同一毫秒里：照轮到它的时候对话已经到哪一句来排
 	/** 人类眼前的对话：说了就在，不管轮到没有。 */
-	screen(limit = -1) { return this.#lines('at', '0', "state<>'withdrawn'", limit); }
+	screen(limit = -1) { return this.#lines('at', 'id', "state<>'withdrawn'", limit); }
 }

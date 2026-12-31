@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hub, Refused } from '../index.js';
 import { elsewhere, folder, opened } from './kit.js';
-import { AGREED, LATER, V069, write } from './old.js';
+import { AGREED, LATER, V069, V1, write } from './old.js';
+import { play, wrong } from './story.js';
 
 const old = (t, schema, more) => { const file = join(folder(t), 'hub.db'); write(file, schema, more); return file; }, look = (file, work) => { const db = new DatabaseSync(file); try { return work(db); } finally { db.close(); } };
 const zh = (lines) => lines.some((one) => /\p{Script=Han}/u.test(one)) ? 'zh' : 'en';
@@ -37,6 +38,23 @@ test('以前没有记的时间推得出来：目标是提案的时间，要求�
 	assert.deepEqual(hub.list('goals').map((row) => [row.id, row.at]), [['G1', 3], ['G2', null]]); assert.deepEqual(hub.list('issues').map((row) => [row.id, row.written_at]), [[1, 5], [2, 8], [3, 5]]); assert.deepEqual(hub.list('wbs').map((row) => [row.id, row.at]), [['T1', 5], ['T2', 8], ['T3', 5], ['T4', null]]); assert.deepEqual(hub.list('proposals').map((row) => row.settled), [null, null]); assert.ok(hub.commands); assert.equal(hub.since('commands'), null);
 });
 
+test('以前只有留言，没有记每一步：认得出来的补上，发布、领取的时间从别处推出来，插在当时的位置；认不出来的空着', (t) => {
+	const said = (issue, who, body, at, member = null) => `insert into comments(issue,who,member,body,round,at) values(${issue},'${who}',${member ? `'${member}'` : 'null'},'${body}',0,${at})`, run = (issue, member, epoch, at) => `insert into runs(issue,epoch,role,member,kind,steps,input,output,ms,outcome,at) values(${issue},${epoch},'agent','${member}','code',1,1,1,1,'done',${at})`;
+	const hub = opened(t, old(t, LATER, ['delete from comments', 'update issues set created_at=10', run(1, 'A', 0, 20), run(1, 'A', 0, 25), said(1, 'A', '写好了', 30), said(1, 'QA', '少一个测试', 40, '白砚'), said(1, 'A', '补上了', 50), said(1, '系统', '已合并到主分支，提交 0123456789', 60),
+		said(2, 'A', '放弃：缺接口', 30), said(2, 'PMO', '接口补上了', 40), said(2, '系统', '负责人失联，任务退回待领取', 50), run(2, 'A', 0, 20), run(2, 'B', 1, 45), said(3, 'QA', '规则互相矛盾，没法判断对错：两处不一样', 30, '白砚'), said(3, 'PMO', '目标调整，任务终止：不要了', 40)].join('; ')));
+	const steps = (id) => hub.history(id).map((row) => [row.step, row.member, row.at]);
+	assert.deepEqual(steps(1), [['published', null, 10], ['claimed', 'A', 20], ['submitted', 'A', 30], ['returned', '白砚', 40], ['submitted', 'A', 50], ['merged', null, 60]]); assert.equal(hub.issue(1).merged, '0123456789');
+	assert.deepEqual(steps(2), [['published', null, 10], ['claimed', 'A', 20], ['blocked', 'A', 30], [null, null, 40], ['claimed', 'B', 45], ['released', null, 50]]); assert.deepEqual(steps(3), [['published', null, 10], ['blocked', '白砚', 30], ['void', null, 40]]); assert.equal(hub.issue(2).merged, null);
+});
+
+test('上一版做完的一个项目：升级以后，每条任务的经过和没升级过的一样；只有当时没留话的说不出来', (t) => {
+	let now = 1000; const file = join(folder(t), 'hub.db'), first = new Hub(file, { now: () => (now += 1) }); play(first); assert.deepEqual(wrong(first), []); const tasks = first.list('issues').map((row) => row.id);
+	const story = (hub) => tasks.map((id) => hub.history(id).map((row) => [row.step, row.role, row.member, row.body])), talk = (hub) => hub.chat.conversation().map((row) => [row.who, row.text]), was = [story(first), talk(first), tasks.map((id) => first.issue(id).merged?.slice(0, 10) ?? null)]; first.close();
+	look(file, (db) => db.exec(V1)); assert.equal(look(file, (db) => db.prepare('pragma user_version').get().user_version), 1); const hub = opened(t, file); assert.deepEqual(wrong(hub), []);
+	const known = (rows) => rows.map((list) => list.filter((row) => !(row[0] === 'approved' && row[3] === '')).map((row) => row[1] === 'pmo' ? [null, ...row.slice(1)] : row)); assert.deepEqual([story(hub), talk(hub), tasks.map((id) => hub.issue(id).merged)], [known(was[0]), was[1], was[2]]);
+	assert.ok(was[0].flat().some((row) => row[0] === 'approved') && was[0].flat().some((row) => row[0] === 'reopened'), '这两种都碰到过');
+});
+
 for (const [was, paused] of [['人类叫停', 'human'], ['目标调整', 'goal']]) test(`老项目停着（${was}）：升级以后还停着，也知道是谁停的`, (t) => {
 	const hub = opened(t, old(t, LATER, `insert into kv values('paused','"${was}"')`)); assert.equal(hub.paused, paused); assert.deepEqual(hub.claim('A'), []);
 	if (paused === 'human') hub.resume({ byHuman: true }); else hub.resume({ changes: [2, 3].map((issue) => ({ issue, action: 'keep' })) }); assert.equal(hub.paused, null);
@@ -56,5 +74,5 @@ test('任务库是更新的版本写的：说清楚要先升级程序，一个�
 
 test('几个程序同时打开同一个老库：只升级一次，谁都不出错，内容不重不漏', async (t) => {
 	const file = old(t, LATER, AGREED), rows = await Promise.all(Array.from({ length: 6 }, () => elsewhere('const hub = new Hub(args[0]); console.log(JSON.stringify([hub.count("agreements"), hub.count("comments"), hub.list("attempts").length])); hub.close();', [file])));
-	assert.deepEqual(rows.map((row) => [row.code, row.err, row.out.trim()]), rows.map(() => [0, '', '[5,5,1]']));
+	assert.deepEqual(rows.map((row) => [row.code, row.err, row.out.trim()]), rows.map(() => [0, '', '[5,8,1]']));
 });

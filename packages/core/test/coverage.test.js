@@ -27,9 +27,9 @@ const ROWS = {
 const KEYS = { commands_detail: m('项目命令的试跑结果'), flaky: [m('同时跑会失败的命令')], human_files: { [m('人类放的文件')]: { mark: 'x', use: 'use', note: m('文件的用途') } }, outside: m('不是系统合并的提交') };
 /** 不是内容，只给程序调度用。 */
 const INTERNAL = {
-	状态: ['agreements.state', 'comments.role', 'goals.state', 'wbs.state', 'wbs.kind', 'issues.status', 'issues.result', 'issues.kind', 'issues.mode', 'proposals.state', 'attempts.verdict', 'runs.role', 'runs.kind', 'runs.outcome', 'notices.kind', 'chat.state'],
+	状态: ['agreements.state', 'comments.role', 'comments.step', 'goals.state', 'wbs.state', 'wbs.kind', 'issues.status', 'issues.result', 'issues.kind', 'issues.mode', 'proposals.state', 'attempts.verdict', 'runs.role', 'runs.kind', 'runs.outcome', 'notices.kind', 'chat.state'],
 	'关联，展开后看得到对方的原文': ['wbs.goal', 'issues.leaf', 'runs.ref'],
-	'成绩和提交号，展示时换成文字': ['issues.best', 'issues.best_score', 'issues.base_score', 'issues.head', 'attempts.before', 'attempts.after', 'attempts.sha'],
+	'成绩和提交号，展示时换成文字': ['issues.best', 'issues.best_score', 'issues.base_score', 'issues.head', 'issues.merged', 'attempts.before', 'attempts.after', 'attempts.sha'],
 	'发布前的原稿，发布后以 issues 为准': ['wbs.title', 'wbs.detail', 'wbs.accept', 'wbs.checks', 'wbs.scope'],
 	'谁在审、谁在线、用哪个模型': ['issues.reviewer', 'agents.name', 'runs.model'],
 	调度队列: ['events.type', 'events.state', 'kv.k', 'kv.v'],

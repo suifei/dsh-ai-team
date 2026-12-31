@@ -20,7 +20,7 @@ function split(source, mark) {
 }
 /** { a: string; b?(): void } → Map(名字 → { optional, type })。方法的类型记成 function。 */
 const fields = (body) => new Map(split(body, ';').flatMap((row) => { const [, name, optional, rest] = /^(?:readonly\s+)?(\w+)(\??)\s*([\s\S]*)$/.exec(row) ?? []; return name && name !== 'constructor' ? [[name, { optional: optional === '?', type: rest.startsWith(':') ? rest.slice(1).trim() : 'function' }]] : []; }));
-const block = (name) => { const from = new RegExp(`export (?:interface|class) ${name}\\b[^{]*\\{`).exec(DTS); assert.ok(from, name); let depth = 1, at = from.index + from[0].length; const start = at; while (depth > 0) { if (DTS[at] === '{') depth += 1; if (DTS[at] === '}') depth -= 1; at += 1; } return fields(DTS.slice(start, at - 1)); };
+const block = (name) => { const from = new RegExp(`export (?:interface|class) ${name}\\b(?: extends (\\w+))?[^{]*\\{`).exec(DTS); assert.ok(from, name); let depth = 1, at = from.index + from[0].length; const start = at; while (depth > 0) { if (DTS[at] === '{') depth += 1; if (DTS[at] === '}') depth -= 1; at += 1; } return new Map([...(from[1] ? block(from[1]) : []), ...fields(DTS.slice(start, at - 1))]); };
 const OPEN = new Set(['Model', 'HostFile']);                                  // 宿主自己可以加字段的
 
 /** 值是不是这个类型。返回哪里不对，对就返回空。 */
@@ -53,6 +53,7 @@ test('会话、工具、界面：真跑一个项目，每个对象都和声明�
 	const until = async (check) => { for (let n = 0; n < 1500; n += 1) { const bad = trace.find((row) => row.error); if (bad) throw bad.error; if (check(project.view())) return fits(project.view(), 'ProjectView'); await new Promise((done) => { setTimeout(done, 20); }); } assert.fail(JSON.stringify(project.view())); };
 	fits(project.view(), 'ProjectView'); assert.equal(await project.open(), true); fits(project.view(), 'ProjectView');
 	await project.say('做一点事', { files: [{ type: 'image', name: 'a.png', id: 7 }] }); await until((view) => view.proposal !== null); await project.say('确认'); await until((view) => view.tasks.some((row) => row.status === 'in_review')); await until((view) => view.tasks.length === 3 && view.tasks.every((row) => row.status === 'done'));
+	for (const { id } of project.view().tasks) fits(project.task(id), 'TaskStory'); assert.equal(project.task('没有'), null); const sessions = project.sessions(); assert.ok(sessions.length > 6); for (const row of sessions) fits(row, 'SessionView');
 	const both = [project.say('再来一点', { ref: '甲' }), project.say('排着的')]; await Promise.all(both); fits(project.view(), 'ProjectView'); assert.deepEqual(project.view().queue.map((row) => row.ref), ['甲', null]); await until((view) => view.proposal !== null && view.agreements.length > 0 && view.sessions.length === 3);
 	assert.deepEqual([...new Set(specs.map((spec) => spec.kind))].sort(), ['code', 'decide', 'integrate', 'reply', 'review', 'talk']); for (const spec of specs) fits(spec, 'SessionSpec'); for (const result of results) fits(result, 'SessionResult');
 	for (const about of abouts) fits(about, 'About'); assert.ok(abouts.some((about) => about.answers?.includes('甲')));
