@@ -1,5 +1,5 @@
 /** 运行项目命令。普通命令可以同时跑；独占命令等别的都结束再跑，用来区分“真的坏了”和“同时跑互相影响”。 */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { count } from './messages.js';
 
@@ -12,20 +12,27 @@ const LINGER = 1000;
 const LEAKS = /^(GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|PREFIX|CONFIG|CONFIG_PARAMETERS)|NODE_TEST_CONTEXT|NODE_V8_COVERAGE)$/;
 export const cleanEnv = (more) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !LEAKS.test(key))), ...more });
 
+const WINDOWS = process.platform === 'win32', NOBODY = 'ai-team-no-such-command'; let unknown;
+/**
+ * 命令不存在，sh 以 127 结束；cmd.exe 以 1 结束，和测试没过分不开，只是会说一句“不是内部或外部命令”。哪种语言的 Windows 说得都不一样，
+ * 所以拿一个肯定没有的名字问它一次，记下那句话，再看输出里有没有。
+ */
+function missing(output) { if (!WINDOWS) return false; unknown ??= spawnSync(NOBODY, { shell: true, windowsHide: true, encoding: 'utf8' }).stderr?.split(NOBODY)[1]?.trim() ?? ''; return unknown !== '' && output.includes(unknown); }
+
 /** 连同它起的进程一起停。命令自己结束以后也要停一次：测试忘了关的服务会占着端口，还会拿旧代码去回答下一次检查。真正的守护进程自己另成一组，不受影响。 */
 function stop(child) {
 	try {
-		if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
+		if (!WINDOWS) process.kill(-child.pid, 'SIGKILL');
 		else if (child.exitCode === null) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
 	} catch { /* 已经没有了 */ }
 }
 
-/** @returns {Promise<{ ok: boolean, code: number|null, output: string, timedOut: boolean, ms: number }>} */
+/** @returns {Promise<{ ok: boolean, code: number|null, output: string, timedOut: boolean, ms: number }>} code 是 127：命令不存在，哪种系统都一样 */
 export function sh(cwd, command, { env = {}, timeoutMs = 30 * 60_000, signal } = {}) {
 	const started = Date.now();
 	return new Promise((resolve) => {
 		let head = '', tail = '', cut = 0, timedOut = false, settled = false, child;
-		try { child = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== 'win32', env: cleanEnv(env), stdio: ['ignore', 'pipe', 'pipe'] }); }
+		try { child = spawn(command, { cwd, shell: true, windowsHide: true, detached: !WINDOWS, env: cleanEnv(env), stdio: ['ignore', 'pipe', 'pipe'] }); }
 		catch (error) { resolve({ ok: false, code: null, output: error.message, timedOut, ms: 0 }); return; }      // 起不来的原因，有的当场抛出，有的走下面的 error
 		const take = (chunk) => {
 			const room = KEEP - head.length;
@@ -43,7 +50,7 @@ export function sh(cwd, command, { env = {}, timeoutMs = 30 * 60_000, signal } =
 			signal?.removeEventListener('abort', abort);
 			stop(child);
 			const said = `${head}${cut > 0 ? `\n… (${count(cut, 'character')} left out) …\n` : ''}${tail}`;
-			resolve({ ok: code === 0, code, output: [said, note].filter(Boolean).join('\n'), timedOut, ms: Date.now() - started });
+			resolve({ ok: code === 0, code: code && missing(said) ? 127 : code, output: [said, note].filter(Boolean).join('\n'), timedOut, ms: Date.now() - started });
 		};
 		const over = (code, by) => finish(code, timedOut ? `The command did not finish within ${count(Math.round(timeoutMs / 60_000), 'minute')} and was stopped.` : by && !signal?.aborted ? `The command was ended by the signal ${by}.` : '');
 		child.on('error', (error) => finish(null, existsSync(cwd) ? error.message : `The folder ${cwd} does not exist.`));
@@ -54,7 +61,7 @@ export function sh(cwd, command, { env = {}, timeoutMs = 30 * 60_000, signal } =
 }
 
 /** 命令交给哪个解释器跑。写命令的人要知道，两边的写法不一样。 */
-export const SHELL = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
+export const SHELL = WINDOWS ? 'cmd.exe' : '/bin/sh';
 
 /** 共享 / 独占锁。有人等独占时，新来的共享请求排在后面，避免独占一直等不到。 */
 export class Gate {

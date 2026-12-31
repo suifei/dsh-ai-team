@@ -27,13 +27,18 @@ test('结果只看退出码；两路输出都收', UNIX, async () => {
 	assert.deepEqual({ ...await sh(dir, 'echo a; kill -9 $$'), ms: 0 }, { ok: false, code: null, output: 'a\n\nThe command was ended by the signal SIGKILL.', timedOut: false, ms: 0 }, '内存不够被系统杀掉的，得说一声，不然只看到空空的失败');
 });
 
+test('命令不存在，哪种系统上都是 127；命令在、没做成的，是它自己的退出码', async () => {
+	for (const command of ['ai-team-没有这个命令', 'ai-team-no-such --version', `${node('process.exit(0)')} && ai-team-no-such`]) { const row = await sh(folder(), command); assert.deepEqual([row.ok, row.code], [false, 127], command); assert.match(row.output, /ai-team-/); }
+	assert.equal((await sh(folder(), node('process.exit(1)'))).code, 1); assert.equal((await sh(folder(), node('process.exit(3)'))).code, 3);
+});
+
 test('git 和测试框架留在环境里的变量不带进去，别的照带', () => {
 	const names = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'NODE_TEST_CONTEXT', 'NODE_V8_COVERAGE'], kept = ['GIT_AUTHOR_NAME', 'GIT_CONFIG_COUNT', 'GIT_SSH_COMMAND', 'MY_GIT_DIR', 'NODE_OPTIONS_X'];
 	const before = { ...process.env };
 	try {
 		for (const name of [...names, ...kept]) process.env[name] = 'x';
 		const env = cleanEnv({ GIT_INDEX_FILE: '自己指定的', LC_ALL: 'C' });
-		assert.deepEqual(names.filter((name) => name in cleanEnv()), []); assert.deepEqual(names.filter((name) => name in env), ['GIT_INDEX_FILE']); assert.deepEqual(kept.filter((name) => env[name] === 'x'), kept); assert.deepEqual([env.GIT_INDEX_FILE, env.LC_ALL, env.PATH], ['自己指定的', 'C', process.env.PATH]);
+		assert.deepEqual(names.filter((name) => name in cleanEnv()), []); assert.deepEqual(names.filter((name) => name in env), ['GIT_INDEX_FILE']); assert.deepEqual(kept.filter((name) => env[name] === 'x'), kept); assert.deepEqual([env.GIT_INDEX_FILE, env.LC_ALL, Object.entries(env).find(([name]) => name.toUpperCase() === 'PATH')[1]], ['自己指定的', 'C', process.env.PATH]);       // Windows 上叫 Path
 	} finally { for (const name of [...names, ...kept]) if (name in before) process.env[name] = before[name]; else delete process.env[name]; }
 });
 
