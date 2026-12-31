@@ -36,14 +36,14 @@ function split(text, windows) {
 const BEFORE = /^(sudo|doas|env|command|exec|time|timeout|nohup|nice|xargs|if|elif|while|until|then|do|else|export|local|readonly|declare|typeset|[!{]|-.*|\d+[smh]?|[A-Za-z_]\w*=[\s\S]*)$/;
 const SHELL = /^((ba|z|da|k)?sh|eval|trap)$/, PROGRAM = /^(node|nodejs|deno|bun|tsx|ts-node|python[\d.]*|ruby|perl|php)(\.exe)?$/;
 /** 这些命令写到的路径都会改。写成相对路径的数字、权限也算进来，它们都落在自己的目录里，不碍事。 */
-const ALL = new Set('rm rmdir unlink shred touch mkdir truncate tee mv chmod chown chgrp chflags remove-item set-content add-content clear-content out-file new-item move-item rename-item'.split(' '));
+const ALL = new Set('rm rmdir unlink shred touch mkdir truncate tee mv chmod chown chgrp chflags remove-item set-content add-content clear-content out-file new-item move-item rename-item del erase rd md move ren'.split(' '));
 /** 这些只改最后一个。 */
-const LAST = new Set('cp ln install rsync ditto copy-item'.split(' '));
+const LAST = new Set('cp ln install rsync ditto copy-item copy xcopy robocopy'.split(' '));
 /** 跟在这些选项后面的，不是要改的文件。 */
 const VALUE = { sed: /^-[a-zA-Z]*[ef]$/, perl: /^-[a-zA-Z]*[eE]$/, touch: /^-r$/, truncate: /^-r$/ };
 
-function filesOf(name, args) {
-	const files = args.filter((word, n) => word !== '' && !word.startsWith('-') && !VALUE[name]?.test(args[n - 1]));
+function filesOf(name, args, windows) {
+	const files = args.filter((word, n) => word !== '' && !word.startsWith('-') && !(windows && /^\/[a-z]{1,3}(:|$)/i.test(word)) && !VALUE[name]?.test(args[n - 1]));      // Windows 上的 /s /q 是选项
 	if (ALL.has(name)) return files;
 	if (LAST.has(name)) return files.length > 1 ? files.slice(-1) : [];
 	if (name === 'dd') return files.filter((word) => word.startsWith('of=')).map((word) => word.slice(3));
@@ -85,7 +85,7 @@ export function written(text, dir, { program = false, windows = process.platform
 		if (one === ')') { base = bases.pop(); continue; }
 		const first = one.words.findIndex((word) => !BEFORE.test(word)), at = first < 0 ? one.words.length : first, name = basename(one.words[at] ?? '').toLowerCase(), args = one.words.slice(at + 1);
 		for (const word of one.words.slice(0, at)) { const [, key, to] = /^([A-Za-z_]\w*)=([\s\S]*)$/.exec(word) ?? []; if (key) known.set(key, value(to)); }
-		one.to.forEach(add); filesOf(name, args).forEach(add);
+		one.to.forEach(add); filesOf(name, args, windows).forEach(add);
 		if (/^(cd|pushd|popd|set-location)$/.test(name)) { const to = args.find((word) => word !== '--'); base = name === 'popd' || to === '-' ? undefined : place(to ?? '~'); }
 		if (one.words.some((word) => PROGRAM.test(basename(word)))) [...one.words, ...one.bodies].forEach(read);
 		if (SHELL.test(name)) for (const inner of [...args.filter((word) => /\s/.test(word)), ...one.bodies]) out.push(...written(inner, base, { windows, names: known }));

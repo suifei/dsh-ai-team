@@ -1,11 +1,11 @@
 /** 一条命令明写着要改哪些文件：写得明白的都要认出来，拿不准的一律不报。 */
 import assert from 'node:assert/strict';
 import { homedir, tmpdir } from 'node:os';
-import { join, win32 } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { test } from 'node:test';
 import { written } from '../lib/writes.js';
 
-const HOME = homedir(), TMP = tmpdir(), at = (text, more) => [...new Set(written(text, '/work/p', { windows: false, ...more }))];
+const HOME = posix.resolve('/work/p', homedir()), TMP = posix.resolve('/work/p', tmpdir()), at = (text, more) => [...new Set(written(text, '/work/p', { windows: false, ...more }))];
 
 test('命令：直接写着的路径、同一条命令里赋过值的变量、换过的目录，都认得', () => {
 	for (const [text, ...want] of [
@@ -47,7 +47,8 @@ test('命令里带的程序：写文件的调用，路径写着或者刚赋给�
 test('不知道在哪个目录里跑，只认绝对路径；Windows 的写法', () => {
 	assert.deepEqual(written('rm a /b; cd c; rm d; cd /e; rm f', undefined, { windows: false }), ['/b', '/e/f']);
 	const win = (text) => written(text, 'D:\\work\\p', { windows: true });
-	for (const [text, ...want] of [['echo x > C:\\a\\b', 'C:\\a\\b'], ['rm "C:\\a b\\c"', 'C:\\a b\\c'], ['Remove-Item C:\\a', 'C:\\a'], ['cd C:\\a; rm b', 'C:\\a\\b'], ['rm ..\\x', 'D:\\work\\x'], ['node -e "fs.rmSync(\'C:/a/b\')"', 'C:\\a\\b'], ['Set-Content $env:USERPROFILE\\x 1', win32.resolve('D:\\work\\p', HOME, 'x'), 'D:\\work\\p\\1']]) assert.deepEqual(win(text), want, text);
+	for (const [text, ...want] of [['echo x > C:\\a\\b', 'C:\\a\\b'], ['rm "C:\\a b\\c"', 'C:\\a b\\c'], ['Remove-Item C:\\a', 'C:\\a'], ['cd C:\\a; rm b', 'C:\\a\\b'], ['rm ..\\x', 'D:\\work\\x'], ['node -e "fs.rmSync(\'C:/a/b\')"', 'C:\\a\\b'], ['Set-Content $env:USERPROFILE\\x 1', win32.resolve('D:\\work\\p', homedir(), 'x'), 'D:\\work\\p\\1'],
+		['del /q C:\\a\\b', 'C:\\a\\b'], ['rd /s /q ..\\x', 'D:\\work\\x'], ['copy a.txt C:\\a', 'C:\\a'], ['move /y C:\\a b', 'C:\\a', 'D:\\work\\p\\b'], ['echo x | Out-File -FilePath C:\\a', 'C:\\a'], ['type C:\\a'], ['echo x > $null']]) assert.deepEqual(win(text), want, text);
 });
 
 /** 自己用掉了多少 CPU 时间，毫秒。不看钟：机器忙的时候，钟走得再久也不是它慢。 */
