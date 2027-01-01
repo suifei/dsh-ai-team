@@ -26,7 +26,11 @@ async function setup(t) {
 	const url = `http://127.0.0.1:${server.address().port}`, body = (method) => method === 'POST' ? { body: '{}' } : {};
 	return { keys, seen, short, call: async (path, method = 'POST') => (await fetch(url + path, { method, ...body(method) })).text(),
 		/** 直接从指定的入口发：24 版和 26 版的 fetch 各用一个，跑在哪个版本上都要两个全测到。 */
-		send: (key, path, method = 'POST') => new Promise((resolve, reject) => globalThis[key].dispatch({ origin: url, path, method, ...body(method) }, { onRequestStart() {}, onResponseStart() {}, onResponseData() {}, onResponseEnd: () => resolve(), onResponseError: (_control, error) => reject(error) })) };
+		send: (key, path, method = 'POST') => new Promise((resolve, reject) => globalThis[key].dispatch({ origin: url, path, method, ...body(method) }, {
+			// Node 22 自带的连接器使用旧回调；新版本使用 onResponse*。两套都要真正等到响应结束。
+			onConnect() {}, onHeaders() { return true; }, onData() { return true; }, onComplete: () => resolve(), onError: reject,
+			onRequestStart() {}, onResponseStart() {}, onResponseData() {}, onResponseEnd: () => resolve(), onResponseError: (_control, error) => reject(error),
+		})) };
 }
 
 test('模型请求等得住：迟迟不回应、回应到一半不出声，都不会被网络层断开', async (t) => {

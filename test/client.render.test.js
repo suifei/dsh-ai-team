@@ -4827,3 +4827,16 @@ test('接管项目：主对话与收件箱都有这一次的选项，点哪一�
 	await click(byClass(render(),'at-ask')[0], '直接开工'); find(render(),'at-pending').props.onClick(); await tick(); await click(byClass(render(),'at-inboxitem')[0], '提交');
 	assert.deepEqual(commands.map(({ type, payload }) => [type, payload.itemId, payload.answers[0].value]), [['decision.answer',id,'直接开工'],['decision.answer',id,'提交']]);
 });
+
+test('本机项目：成员招回不再激活旧会话，新增成员录入个性，规则页指明本机配置', async () => {
+	const { render, commands, find, tick, update } = await dispatchHarness({ setup: coreProject, post: () => ({ ok:true, json:async()=>({ok:true,member:{id:'m-new'}}) }) });
+	const pick = id => { find(render(),'at-find-open').props.onClick(); find(render(),'at-find-results').children.flat().find(row=>row?.props?.['data-find-id']===id).props.onClick(); };
+	assert.match(find(render(), 'Composer').props.t('coreComposer'), /负责人/);
+	pick('action:members'); const members = () => find(render(),'ProjectMembersPage').props; await members().onRecruit({id:'old'});
+	assert.deepEqual(commands.map(row=>row.type), ['member.rejoin']); members().onAdd();
+	const form = () => byType(render(), 'form').find(one=>one.props?.['aria-label'] && byClass(one,'at-addtabs').length);
+	byType(find(form(),'at-addtabs'),'button')[1].props.onClick(); update(byType(find(form(),'at-fieldrow'),'input')[0].props,'小图');
+	update(byType(form(),'textarea')[0].props,'先画草图'); form().props.onSubmit({preventDefault(){}}); for(let n=0;n<6;n++){await tick();render();}
+	assert.equal(commands.find(row=>row.type==='member.add')?.payload.personality, '先画草图'); assert.ok(!commands.some(row=>row.type==='member.activate'));
+	pick('team:prompts'); assert.match(textOf(render()), /\.ai-team\/config.yaml/); assert.match(textOf(render()), /\.ai-team\/TEAM.md/);
+});

@@ -155,3 +155,11 @@ test('/ai-team 概览 is a read-only command action that needs no workspace or m
   const without = sessionTeamCommand({ diag: { append: () => {} } });
   assert.equal((await without.handler({ rawInput: '概览' })).kind, 'error');
 });
+
+test('本机概览：未发布的编号、实际卡住的任务和调度方式与看板一致', () => {
+  const local = { ...bootstrap, core: {}, tasks: [{ ...tasks[1], work: { state: 'blocked' } }, { ...tasks[2], number: 'T4', work: { state: 'planned' } }] };
+  const snapshot = wenyuanOverviewSnapshot({ service: { bootstrap: () => local } });
+  assert.equal(snapshot.blocked, 2); for (const text of [formatWenyuanOverview(snapshot), JSON.stringify(wenyuanOverviewCard(snapshot))]) {
+    assert.match(text, /#T4/); assert.match(text, /计划中/); assert.match(text, /卡住/); assert.doesNotMatch(text, /自动调度/);
+  }
+});

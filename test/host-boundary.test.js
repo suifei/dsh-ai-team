@@ -885,6 +885,14 @@ test('native roster drafts keep changes in one project', async () => {
 				assert.equal(response.status, 200, JSON.stringify(response.body));
 				return response.body;
 			};
+			// 本机任务仍先预览；确认只转给负责人，不能绕过用户确认的目标写卡。
+			const taskDraft = await previewId('任务 导出 | 墨痕 | 保留表头 | 测中文；测空表');
+			assert.equal((await appState()).tasks.length, 0);
+			const delivered = await invoke(`确认 ${taskDraft}`); assert.match(delivered.text, /交给负责人/);
+			assert.deepEqual(await invoke(`确认 ${taskDraft}`), delivered);
+			const afterDraft = await appState(); assert.equal(afterDraft.tasks.length, 0);
+			const sent = afterDraft.stream.filter(row=>row.kind==='human_message' && row.body.includes('保留表头'));
+			assert.equal(sent.length, 1); assert.match(sent[0].body, /墨痕[\s\S]*测中文；测空表/);
 			const roster = await invoke('编制');
 			assert.match(roster.text, /整理文档/);
 			assert.match(roster.text, /mem_writer/);

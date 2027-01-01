@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { auditSubmission, claimsFromEvidence, requiredGateIssues, validateClaims } from '../lib/host/submission-audit.js';
@@ -217,4 +217,17 @@ test('file comparison handles staged changes, deletion, untracked files and lite
 	const res = await auditSubmission({ base, files: ['change.txt', 'add[1].txt', 'add1.txt'] }, { workspace: dir });
 	assert.deepEqual(res.files.map(f => f.changed), [true, true, false]);
 	for (const claims of [{ base: 'HEAD', files: ['a'] }, { base, files: ['../a'] }, { base, files: ['C:/a'] }, { gates, exitCode: '0' }, {}, { gates: [...gates, gates[0]], exitCode: 0 }]) assert.throws(() => validateClaims(claims));
+});
+
+test('核对证据使用文件系统里的真实路径：根目录别名可以，仓库的子目录不行', async t => {
+	const { dir, base } = workspace(t), parent = mkdtempSync(join(tmpdir(), 'audit-path-')), alias = join(parent, 'work');
+	t.after(() => rmSync(parent, { recursive: true, force: true }));
+	symlinkSync(dir, alias, process.platform === 'win32' ? 'junction' : 'dir');
+	writeFileSync(join(dir, 'change.txt'), 'updated\n'); mkdirSync(join(dir, 'sub'));
+	for (const workspace of [dir, alias, realpathSync.native(dir)]) {
+		const res = await auditSubmission({ base, files: ['change.txt'] }, { workspace });
+		assert.deepEqual(res.issues, []); assert.equal(res.files[0].changed, true);
+	}
+	const wrong = await auditSubmission({ base, files: ['change.txt'] }, { workspace: join(dir, 'sub') });
+	assert.match(wrong.issues[0], /无法核对 Git 基准或工作区/);
 });

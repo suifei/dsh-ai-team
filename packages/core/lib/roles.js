@@ -97,8 +97,11 @@ export function pmoTools(kit, { dir, signal, tell }) {
 			return `${row.ok ? 'Succeeded' : `Failed with exit code ${row.code}`}\n${row.output}`;
 		} },
 		{ name: 'propose', final: true, description: 'Make a proposal to the human. Required before goals are added or changed and before the direction changes. If there are several options, put only the one you recommend into goals: that is the one carried out when the human agrees. If they prefer another one they will say so, and you propose again.', parameters: params({ text: text('The options, your recommendation, and what it costs'), goals: list('The goals in this proposal, word for word. Leave it empty if it is not about goals', GOAL) }), run: (args) => {
-			const id = hub.propose(args.text, args.goals);
-			hub.chat.notice('proposal', msg('proposal', { id, text: args.text, goals: args.goals }));
+			const id = hub.tx(() => {
+				const proposal = hub.propose(args.text, args.goals);
+				hub.chat.notice('proposal', msg('proposal', { id: proposal, text: args.text, goals: args.goals }));
+				return proposal;
+			});
 			return `Proposal #${id} has been sent to the human together with a note on how to agree. The program tells you when they do. You can finish now; do not repeat the proposal in your reply, and do not ask them to choose something and agree in the same sentence.`;
 		} },
 		{ name: 'accept_proposal', final: true, description: 'The human has accepted the proposal that is waiting, but not with a plain yes, so the program left it to you. Use this only if they accept it as it stands. If they want something different, make a new proposal.', parameters: params({ said: integer('The chat line in which the human accepts it. For chat 37, fill in 37') }), run: async ({ said }) => { const id = await kit.accept(said, signal); return { text: `Proposal #${id} is confirmed. You will be called again to carry it out.`, end: 'done' }; } },

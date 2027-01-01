@@ -66,7 +66,7 @@ test('host refuses a profile without danger-full-access', async () => {
 	}
 });
 
-test('host mounts the workbench routes on a real default-project ledger', async () => {
+test('host mounts the workbench routes on a real default-project ledger', async (t) => {
 	const routes = [];
 	const memberSessions = new Map();
 	// 激活计数：跨 ctx.get('subagents') 调用共享（每次激活 = 新 childId）。
@@ -92,6 +92,12 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 	const disposedHandles = [];
 	let toolRegistration = null;
 	const root = await mkdtemp(join(tmpdir(), 'ai-team-host-'));
+	// 建仓库的前置条件；测试不能借用机器主人的提交身份。
+	const previousGit = process.env.GIT_CONFIG_GLOBAL;
+	const config = join(root, 'gitconfig');
+	await writeFile(config, '[user]\nname = Test\nemail = test@example.invalid\n');
+	process.env.GIT_CONFIG_GLOBAL = config;
+	t.after(() => { if (previousGit === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = previousGit; });
 	await mkdir(join(root, 'skills'));
 	await writeFile(join(root, 'skills', 'selected-pack.md'), '读取参考资料的原始指令，不应出现在激活提示里。', 'utf8');
 	await writeFile(join(root, 'skills', 'human-only-pack.md'), '仅供 Human 的原始正文，不应出现在激活提示里。', 'utf8');

@@ -111,9 +111,11 @@ export class Team {
 			try { this.save(); } catch (error) { this.log({ ev: 'core.team.fail', message: error.message }); return; }      // 写不了也不耽误干活，用的是程序里的默认内容
 		}
 		if (seen === latest && (!ours || wrote === latest)) return;
-		hub.tx(() => hub.set('team', { wrote: ours ? latest : wrote, seen: latest }));
-		if (now === null && seen === undefined) hub.chat.notice('team', msg('rules_created', { file: this.file }));
-		else if (!ours && seen !== undefined) hub.chat.notice('team', msg('rules_updated', { file: this.file }));
+		hub.tx(() => {
+			hub.set('team', { wrote: ours ? latest : wrote, seen: latest });
+			if (now === null && seen === undefined) hub.chat.notice('team', msg('rules_created', { file: this.file }));
+			else if (!ours && seen !== undefined) hub.chat.notice('team', msg('rules_updated', { file: this.file }));
+		});
 	}
 
 	/** 最后一次改是什么时候，毫秒。看不到就是 null。 */

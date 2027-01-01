@@ -121,6 +121,11 @@ window.__ModuleLoader__.load({
 			queueRemove: '删除', queueRemoveHint: '不要这条了，团队不会看到它', queueLate: '这条已经轮到了，正在处理。',
 			turn_working: '正在处理', turn_now: '已插话，下一步就看到',
 			taskForwarded: '已交给负责人，由他写验收标准、发布任务。',
+			coreComposer: '告诉负责人你想做什么。@ 成员表示建议人选，可粘贴或拖入附件。',
+			coreRules: '本机项目设置', coreRulesIntro: '每个本机项目有自己的设置。打开项目目录，编辑下面两个文件。',
+			coreRulesTeam: '团队守则。全员共享，保存后生效。项目本身的编码规范仍写在 AGENTS.md。',
+			coreRulesConfig: '可选。main 指定主分支，max_sessions 设置并发上限；roles 下的 pmo、agent、qa 可用 prompt 补充各自指令。修改后重启 DSH 生效。',
+			coreRouting: '成员有任务时才开会话。可以在成员历史中查看已结束的会话。', corePersonality: '个性和工作方式（可选）', corePersonalityHint: '每次工作都会参考，例如：改界面前先核对键盘操作。',
 			work_left: '升级前没做完', work_earlier: '未移入新计划', workLeftHint: '当前无人处理。要继续，请在对话里告诉负责人。', work_planned: '计划中', work_blocked: '卡住了', work_changes_requested: '返工中', work_merging: '正在合并',
 			workStuck: '卡在哪', workMeant: '留给 {name}', workTries: '已试 {n} 次', workReturns: '退回过 {n} 次', workBest: '最好的一次：{best}',
 			workDetail: '要做什么', workAccept: '验收标准', workChecks: '验收命令', workMerged: '已合进主分支，提交 {commit}',
@@ -970,6 +975,11 @@ window.__ModuleLoader__.load({
 			queueRemove: 'Delete', queueRemoveHint: 'Drop this message. The team never sees it', queueLate: 'This message is already being worked on.',
 			turn_working: 'Working on it', turn_now: 'Sent to the session at work, seen at its next step',
 			taskForwarded: 'Passed to the project lead, who writes the acceptance criteria and publishes the task.',
+			coreComposer: 'Tell the lead what you need. Mention a preferred member with @, or paste or drop attachments.',
+			coreRules: 'Local project settings', coreRulesIntro: 'Each local project has its own settings. Edit these files in the project folder.',
+			coreRulesTeam: 'Shared team rules. Changes apply when saved. Keep coding conventions in AGENTS.md.',
+			coreRulesConfig: 'Optional. Use main for the main branch and max_sessions for concurrency. Under roles, pmo, agent and qa can each have a prompt. Restart DSH after editing.',
+			coreRouting: 'Members start a session when they have a task. Completed sessions remain in member history.', corePersonality: 'Personality and working style (optional)', corePersonalityHint: 'Used in every session. Example: check keyboard access before changing the interface.',
 			work_left: 'Unfinished before upgrade', work_earlier: 'Not in the new plan', workLeftHint: 'Nobody is working on this. Ask the lead to continue in the conversation.', work_planned: 'Planned', work_blocked: 'Stuck', work_changes_requested: 'Reworking', work_merging: 'Merging',
 			workStuck: 'What is in the way', workMeant: 'kept for {name}', workTries: 'Attempts: {n}', workReturns: 'Sent back: {n}', workBest: 'Best so far: {best}',
 			workDetail: 'What to do', workAccept: 'Acceptance criteria', workChecks: 'Acceptance commands', workMerged: 'Merged into the main branch, commit {commit}',
@@ -4147,7 +4157,7 @@ window.__ModuleLoader__.load({
 						item.turn ? h('span', { className: 'at-turn', role: 'status' }, t('turn_' + item.turn)) : null,
 						human && item.delivery === 'workspace' ? h('button', { className: 'at-workspacebtn', type: 'button', onClick: onWorkspace }, t('workspaceChoose')) : null,
 						// 成员对话在工作区内打开，保留主对话的阅读位置。
-						agent && onChat ? h('button', { className: 'at-workspacebtn', type: 'button', title: t('routingHint'), onClick: () => onChat(agent) }, t('agentChat')) : null,
+						agent && onChat ? h('button', { className: 'at-workspacebtn', type: 'button', title: t(data?.core ? 'coreRouting' : 'routingHint'), onClick: () => onChat(agent) }, t('agentChat')) : null,
 						onExplain && item.body?.trim() ? h('button', { type:'button', className:'at-workspacebtn at-side-explain',
 							title:t('sideExplainHint'), onMouseDown:event=>event.preventDefault(),
 							onClick:event=>{
@@ -6732,7 +6742,7 @@ window.__ModuleLoader__.load({
 			}
 			add('place','tab:inbox',t('inbox'),'inbox',t('findPlace'),onInbox);
 			for (const [key,label,icon] of TEAM_TABS) add('place','team:'+key,t(label),icon,t('teamManagement'),()=>onFindTeam(key),t('teamManagement'));
-			add('place','team:prompts',t('teamPrompts'),'pen',t('teamManagement'),onPrompts,t('teamManagement'));
+			add('place','team:prompts',t(data?.core?'coreRules':'teamPrompts'),'pen',t('teamManagement'),onPrompts,t('teamManagement'));
 			for (const project of data.projects) if (project.id && project.name && !project.archived) {
 				add('project','project:'+project.id,project.name,'folder',t(project.id===projectId?'findHere':'projects'),()=>onProject(project));
 			}
@@ -7958,7 +7968,7 @@ window.__ModuleLoader__.load({
 				})));
 		}
 
-		function Composer({ t, mode, queue, busy, activePlan, recipient, draft, definition, qaChecklist, disabled, blocked, qaRequired, onQaRequired, onDefinition, onQaChecklist, onMode, mentions = !!onMode, onDraft, onSend, inputRef, agents, attachments, onAttach, onRemoveAttachment, prediction, onPrediction }) {
+		function Composer({ t, mode, core, queue, busy, activePlan, recipient, draft, definition, qaChecklist, disabled, blocked, qaRequired, onQaRequired, onDefinition, onQaChecklist, onMode, mentions = !!onMode, onDraft, onSend, inputRef, agents, attachments, onAttach, onRemoveAttachment, prediction, onPrediction }) {
 			const pending = Array.isArray(attachments) ? attachments : [];
 			const discuss = mode !== 'task';
 			const quick = mode === 'quick';
@@ -8022,7 +8032,7 @@ window.__ModuleLoader__.load({
 							rows: 2,
 							disabled,
 							autoFocus: direct,
-							placeholder: direct ? tf(t,'messagePlaceholder',{name:recipient}) : hint || t(quick?'quickPrompt':mode === 'task'?'taskPlaceholder':'composer'),
+							placeholder: direct ? tf(t,'messagePlaceholder',{name:recipient}) : hint || t(quick?'quickPrompt':mode === 'task'?'taskPlaceholder':core?'coreComposer':'composer'),
 							'aria-label': direct ? tf(t,'agentOpen',{name:recipient}) : t(quick?'quickTask':'composerAria'),
 							'data-modal-autofocus':quick || undefined,
 							'aria-describedby': keyboardHint,
@@ -10953,6 +10963,7 @@ window.__ModuleLoader__.load({
 				const defaults = modelCatalog?.defaultModel ?? data?.runtime?.defaultModel ?? {};
 				setMName(draft.name);
 				setMRole(draft.role);
+				if (core) setMPrompt(draft.personality ?? '');
 				setMProvider(draft.provider || defaults.provider || '');
 				setMModel(draft.model || defaults.model || '');
 				setMEffort(draft.reasoningEffort || defaults.reasoningEffort || '');
@@ -10966,7 +10977,7 @@ window.__ModuleLoader__.load({
 				const draft = copyMemberDraft(source, (data?.agents ?? []).map((agent) => agent.name));
 				setMName(draft.name);
 				setMRole(draft.role);
-				setMPrompt('');
+				setMPrompt(core ? draft.personality ?? '' : '');
 				setMProvider(draft.provider);
 				setMModel(draft.model);
 				setMEffort(draft.reasoningEffort);
@@ -11012,8 +11023,8 @@ window.__ModuleLoader__.load({
 						name: mName.trim(),
 						role: mRole.trim(),
 						kind: 'agent',
-						status: 'provisioning',
-						...(mCopy?.personality ? { personality: mCopy.personality } : {}),
+						status: core ? 'idle' : 'provisioning',
+						...(core ? { personality: mPrompt.trim() } : mCopy?.personality ? { personality: mCopy.personality } : {}),
 						...(mCopy?.talent?.id ? { talent: mCopy.talent.id, talentVersion: mCopy.talent.version } : {}),
 						...(mCopy?.duty ? { duty: mCopy.duty } : {}),
 						...(mAvatar ? { avatar: mAvatar } : {}),
@@ -11036,7 +11047,7 @@ window.__ModuleLoader__.load({
 					for (const skill of mCopy?.skills ?? []) {
 						await runCommand('member.skill', { memberId, name: skill });
 					}
-					await runCommand('member.activate', {
+					if (!core) await runCommand('member.activate', {
 						memberId,
 						prompt: mPrompt.trim() || (mOwner
 							? '你是 Project owner。等待 Human 的 Main stream 消息；收到后用 team 工具 create 开卡并推进。不要修改无关文件。'
@@ -11281,7 +11292,7 @@ window.__ModuleLoader__.load({
 					const result = await runCommand('member.leave', { memberId: profileAgent.id, reason: 'workbench leave' });
 					const unfinished = result.unfinishedTasks ?? [];
 					let handed = 0;
-					if (pSuccessor && unfinished.length > 0) {
+					if (!core && pSuccessor && unfinished.length > 0) {
 						const taken = await runCommand('member.takeover', {
 							fromMemberId: profileAgent.id,
 							toMemberId: pSuccessor,
@@ -11301,7 +11312,7 @@ window.__ModuleLoader__.load({
 			async function recruit(agent) {
 				try {
 					await runCommand('member.rejoin', { memberId: agent.id, reason: 'workbench recruit' });
-					await runCommand('member.activate', {
+					if (!core) await runCommand('member.activate', {
 						memberId: agent.id,
 						prompt: '你从人才库回到团队。先读 tasks/inbox；若有遗留工作，由 Human/新 owner 决定是否接手。不要修改无关文件。',
 					});
@@ -12102,7 +12113,10 @@ window.__ModuleLoader__.load({
 					inboxUnread > 0 ? h('button', { className: 'at-pending', type: 'button', onClick: switchInbox,
 						'aria-label': tf(t, 'inboxUnread', { n: inboxUnread }) }, t('inboxNew') + ' · ' + unread) : null),
 				h(ToastStack, { t, toasts, onClose: (id) => setToasts((prev) => prev.filter((toast) => toast.id !== id)) }),
-				editingPrompts ? h(PromptEditor,{t,onClose:()=>setEditingPrompts(false)}) : null,
+				editingPrompts ? core ? h(Modal, { open:true, title:t('coreRules'), description:t('coreRulesIntro'), closeLabel:t('close'), onClose:()=>setEditingPrompts(false), className:'at-workbench-dialog' },
+					h('h3',null,h('code',null,'.ai-team/TEAM.md')),h('p',null,t('coreRulesTeam')),
+					h('h3',null,h('code',null,'.ai-team/config.yaml')),h('p',null,t('coreRulesConfig')))
+					: h(PromptEditor,{t,onClose:()=>setEditingPrompts(false)}) : null,
 				findOpen ? h(QuickFind,{...leftProps,key:projectId,onClose:()=>setFindOpen(false)}) : null,
 				teamProject && quickFor===projectId && scope==='project' ? h(QuickDispatch,{
 					key:projectId,t,project:teamProject,owner:quickOwner,onOwner:()=>openProfile(quickOwner),tasks,stream:data.stream,queue:data.queue,talking:data.talking,blocked:quickBlock,activePlan:!!data.planOptions?.active,
@@ -12140,7 +12154,7 @@ window.__ModuleLoader__.load({
 								tabs:inTeam ? h(React.Fragment,null,
 									h(WorkspaceTabs,{t,team:true,active:scope,onSelect:openManagementPage}),
 									h('button',{type:'button',className:'at-btn at-btn-small at-team-prompts','aria-haspopup':'dialog',
-										title:t('promptScope'),onClick:openPrompts},h(Ico,{name:'pen',size:13}),t('teamPrompts')))
+										title:t(core?'coreRulesIntro':'promptScope'),onClick:openPrompts},h(Ico,{name:'pen',size:13}),t(core?'coreRules':'teamPrompts')))
 								: scope==='project' && project ? h(WorkspaceTabs,{t,active:tab,count:boardTaskCount,collaboration:data.collaboration,participant:data.participant,onSelect:next=>{
 										if (next==='center') setCenterFilter(null);
 										selectTab(next);
@@ -12215,7 +12229,7 @@ window.__ModuleLoader__.load({
 							onQaRequired: setQaTask,
 							onDefinition: setTaskDefinition,
 							onQaChecklist: setQaChecklistText,
-							onMode: blueprintProgress || core ? null : setMode,
+							core, onMode: blueprintProgress || core ? null : setMode,
 							mentions: !blueprintProgress,
 							prediction: data.nextInput,
 							onPrediction: (p,adopted)=>setPredictionUsed({predictionId:p.id,predictionAdopted:adopted}),
@@ -12328,11 +12342,11 @@ window.__ModuleLoader__.load({
 								h('label', { className: 'at-field' }, h('span', null, t('memberRole')),
 									inputControl({ value: mRole, onChange: (event) => setMRole(event.target.value) }))),
 							h(AvatarPicker, { key: 'av', t, value: mAvatar, seed: avatarSeed(mName), onChange: setMAvatar }),
-							h('label', { key: 'prompt', className: 'at-field' }, h('span', null, t('memberPrompt')),
+							h('label', { key: 'prompt', className: 'at-field' }, h('span', null, t(core ? 'corePersonality' : 'memberPrompt')),
 								areaControl({
 									value: mPrompt,
 									onChange: (event) => setMPrompt(event.target.value),
-									placeholder: t('memberPromptHint'),
+									placeholder: t(core ? 'corePersonalityHint' : 'memberPromptHint'),
 								})),
 							h('div', { key: 'model', className: 'at-fieldgrid3' }, h(ModelFields, {
 								t,
@@ -12365,7 +12379,7 @@ window.__ModuleLoader__.load({
 							h('div', { className: 'at-profile-tools' },
 								h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', disabled: pBusy, onClick: () => profilePage('chat') }, withIco('chat', t('agentChat'), 14)),
 								h('button', { className: 'at-btn at-btn-small', type: 'button', disabled: pBusy, onClick: () => profilePage('tasks') }, withIco('board', t('memberTasks'), 14)),
-								agentStatusKey(profileAgent) === 'failed' ? h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', onClick: retryProfile, disabled: pBusy }, withIco('sync', t(Object.keys(profileConfigPatch()).length ? 'retryWithModel' : 'retryTask'), 12)) : null,
+								!core && agentStatusKey(profileAgent) === 'failed' ? h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', onClick: retryProfile, disabled: pBusy }, withIco('sync', t(Object.keys(profileConfigPatch()).length ? 'retryWithModel' : 'retryTask'), 12)) : null,
 								h('span', { className:'at-modalmeta' }, tf(t, 'memberProfileMeta', {
 									status:t(AGENT_STATUS[agentStatusKey(profileAgent)] ?? 'agentIdle'),
 									version:profileAgent.profileVersion ?? 1, distill:profileAgent.distillVersion ?? 0,
@@ -12447,7 +12461,7 @@ window.__ModuleLoader__.load({
 									h('button', { className: 'at-btn at-btn-small', type: 'button', onClick: addTypedSkill, disabled: pBusy || !pSkill.trim() }, withIco('plus', t('addSkill'), 12))),
 							] : null,
 							pTab === 'collab' ? [
-								h('label', { key: 'succ', className: 'at-field' }, h('span', null, t('successor')),
+								!core && h('label', { key: 'succ', className: 'at-field' }, h('span', null, t('successor')),
 									selectControl({
 										value: pSuccessor,
 										onChange: (event) => setPSuccessor(event.target.value),
@@ -12458,10 +12472,10 @@ window.__ModuleLoader__.load({
 								h('div',{key:'manage',className:'at-profile-tools',role:'group','aria-label':t('memberSettings')},
 									h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: () => { const source = profileAgent; setProfileAgent(null); openCopyAgent(source); }, disabled: pBusy }, withIco('copy', t('memberCopy'), 12)),
 									h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: () => { const source = profileAgent; setProfileAgent(null); void openSaveAsTalent(source); }, disabled: pBusy }, withIco('store', t('memberSaveAsTalent'), 12)),
-									profileAgent.sessionId ? h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', title: t('reseatConfirm'), onClick: reseatProfile, disabled: pBusy }, withIco('undo', t('reseatSession'), 12)) : null,
+									!core && profileAgent.sessionId ? h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', title: t('reseatConfirm'), onClick: reseatProfile, disabled: pBusy }, withIco('undo', t('reseatSession'), 12)) : null,
 									h('button', { className: 'at-btn at-btn-small at-btn-warn', type: 'button', onClick: distillProfile, disabled: pBusy }, withIco('spark', t('redistill'), 12)),
 									h('button', { className: 'at-btn at-btn-small at-btn-danger', type: 'button', onClick: leaveProfile, disabled: pBusy }, withIco('block', t('leaveTeam'), 12))),
-								h('div', { key: 'hint', className: 'at-modalmeta' }, t('routingHint')),
+								h('div', { key: 'hint', className: 'at-modalmeta' }, t(core ? 'coreRouting' : 'routingHint')),
 							] : null)) : null,
 					workspaceOpen ? h(ModalBack, { busy: workspaceBusy, onClose: () => setWorkspaceOpen(false) },
 						h('form', {
