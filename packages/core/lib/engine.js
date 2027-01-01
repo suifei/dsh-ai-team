@@ -37,6 +37,7 @@ export class Engine {
 	#errors = new Map();
 	#ruleNews = [];         // 看到过的改动，会话记着自己听到第几次
 	#timer = null;
+	#scan = null;               // 轮询不是模型任务。停工时也要等它的 git 进程退出，才能释放工作目录。
 	#queued = false;
 	#ticking = false;
 	#stopped = true;
@@ -113,10 +114,16 @@ export class Engine {
 		if (!this.#stopped) return;
 		this.#stopped = false;
 		const every = Math.min(this.config.poll_seconds * 1000, this.config.lease_minutes * 20_000);
-		let looking = false;                                                  // 上一次还没看完就不再看：git 卡住的时候，一次一次叠上去会越来越慢
-		const look = async () => {
-			if (looking) return; looking = true;
-			try { await this.#seeMain(); await this.#watchRules(); await this.#catchUp(); } catch (error) { if (!this.#stopped) this.#fail('main', error); } finally { looking = false; }
+		const look = () => {
+			if (this.#stopped || this.#scan) return;
+			this.#scan = (async () => {
+				try {
+					await this.#seeMain();
+					if (!this.#stopped) await this.#watchRules();
+					if (!this.#stopped) await this.#catchUp();
+				} catch (error) { if (!this.#stopped) this.#fail('main', error); }
+				finally { this.#scan = null; }
+			})();
 		};
 		this.#timer = setInterval(() => { void look(); this.kick(); }, every);
 		this.#timer.unref?.();
@@ -129,6 +136,7 @@ export class Engine {
 		clearInterval(this.#timer);
 		this.#timer = null;
 		for (const job of this.#jobs.values()) job.controller.abort();
+		if (this.#scan) await this.#scan;
 		while (this.#jobs.size > 0) await Promise.allSettled([...this.#jobs.values()].map((job) => job.promise));
 	}
 	async stop() {

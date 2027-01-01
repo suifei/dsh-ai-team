@@ -83,3 +83,13 @@ test('还没改东西时看差异，说清楚没有改动；交出去的就是�
 	t.after(p.close); await p.until(() => p.st('a') === 'closed');
 	assert.match(seen.empty, /^No changes/); assert.match(seen.diff, /\+export const a = 1;/); assert.equal(seen.same, true); assert.match(p.main('src/a.mjs'), /补一句说明/);
 });
+
+for (const operation of ['head', 'catchUp']) test(`停工或关闭必须等已开始的后台仓库检查释放目录：${operation}`, async t => {
+	const p = await project({autostart:false,goals:[],commands:null}), {repo}=p.engine;
+	const entered=Promise.withResolvers(), release=Promise.withResolvers(), original=repo[operation].bind(repo), order=[];
+	repo[operation]=async (...args)=>{ entered.resolve();await release.promise;const result=await original(...args);order.push('released');return result; };
+	t.after(async()=>{release.resolve();await p.close();});p.engine.start();await entered.promise;
+	const stopped=(operation==='head'?p.engine.rest():p.engine.stop()).then(()=>order.push('stopped'));
+	await new Promise(done=>setImmediate(done));const before=[...order];release.resolve();await stopped;
+	assert.deepEqual(before,[],'仓库检查尚在进行时，不能告诉宿主已经停好了');assert.deepEqual(order,['released','stopped']);
+});
