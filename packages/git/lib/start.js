@@ -34,19 +34,24 @@ export async function ignore(dir, home, name = '.gitignore') {
 export async function inspect(root, { main: known, list = false, ...options } = {}) {
 	const { label } = settings(options), git = new Git(), no = (code, why, more = {}) => ({ ready: false, code, why, ...more });
 	if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) return no('no_folder', `The folder ${root} does not exist`);
-	try { await git.run(root, ['--version']); } catch { return no('no_git', 'git is not installed'); }
-	const top = await git.run(root, ['rev-parse', '--show-toplevel'], { ok: false }), at = real(root);
+	// 三个只读检查互不依赖。用实际命令的启动结果判断有没有 git，不另起进程问版本。
+	const [top, author, committer] = await Promise.all([
+		git.run(root, ['rev-parse', '--show-toplevel'], { ok: false }),
+		git.is(root, 'var', 'GIT_AUTHOR_IDENT'), git.is(root, 'var', 'GIT_COMMITTER_IDENT'),
+	]);
+	if (top.code === -1 && top.stderr === 'git is not installed') return no('no_git', 'git is not installed');
+	const at = real(root);
 	if (top.code !== 0) {
 		if (!/^fatal: not a git repository \(/m.test(top.stderr)) return no('unusable', `git cannot use this repository: ${top.stderr.replace(/^fatal: /, '').trim()}`);      // 仓库明明在，git 不肯用：坏了，或者是别的用户建的。不能再建一个
 		if ([real(homedir()), dirname(at)].includes(at)) return no('too_wide', `${root} is too much for one repository`);      // 整个用户目录、整个磁盘不能建成仓库
 	}
-	if (!await git.is(root, 'var', 'GIT_AUTHOR_IDENT') || !await git.is(root, 'var', 'GIT_COMMITTER_IDENT')) return no('no_identity', 'git does not know who commits: user.name and user.email are not set');
+	if (!author || !committer) return no('no_identity', 'git does not know who commits: user.name and user.email are not set');
 	if (top.code !== 0) return no('no_repo', `${root} is not a git repository`);
 	const branches = (await git.out(root, 'for-each-ref', '--format=%(refname:strip=2)', 'refs/heads')).split('\n').filter((name) => name && !name.startsWith(`${label}/`));
 	if (branches.length === 0 && !await git.is(root, 'rev-parse', '-q', '--verify', 'HEAD')) return no('no_commit', 'The repository has no commits yet');
 	if (real(top.stdout.trim()) !== at) return no('not_top', `${root} is inside another repository, ${top.stdout.trim()}`, { top: top.stdout.trim() });
 	if (known && !branches.includes(known)) return no('main_gone', `There is no branch ${known}`, { branches });
-	const main = known || await mainOf(git, root, branches); if (main === null) return no('no_main', 'It is not clear which branch is the main branch', { branches });
+	const main = known || (branches.length === 1 ? branches[0] : await mainOf(git, root, branches)); if (main === null) return no('no_main', 'It is not clear which branch is the main branch', { branches });
 	const elsewhere = await openIn(git, root, main);                                  // 主分支在那边开着，从这边更新，那边的文件就全成了旧的
 	return elsewhere ? no('main_elsewhere', `The branch ${main} is open in another folder, ${elsewhere}`, { main, at: elsewhere, branches }) : { ready: true, main, ...(list ? { branches } : {}) };
 }
@@ -55,7 +60,7 @@ async function mainOf(git, root, branches) {
 	const remote = (await git.run(root, ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], { ok: false })).stdout.trim();
 	if (remote) { const name = remote.slice(remote.indexOf('/') + 1); if (branches.includes(name)) return name; }
 	const named = branches.filter((name) => name === 'main' || name === 'master');
-	return named.length === 1 ? named[0] : branches.length === 1 ? branches[0] : null;
+	return named.length === 1 ? named[0] : null;
 }
 /** 这个分支是不是在别的目录里开着：人类自己也会给一个仓库开几个目录。 */
 async function openIn(git, root, branch) {

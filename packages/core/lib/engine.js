@@ -59,8 +59,9 @@ export class Engine {
 	 * language：人类还没说过话时，用哪种语言和他说话。说过话以后，看他用的是哪种。
 	 * changed()：任务库有变化，界面该重新读了。
 	 */
-	static async open({ root, main, home, session, library = {}, vectors = null, offLimits = [], roster, config, language, now = Date.now, log = () => {}, held = () => false, limit = () => null, changed = () => {} }) {
-		const probe = await inspect(root, main || undefined);
+	static async open({ root, main, home, session, library = {}, vectors = null, offLimits = [], roster, config, language, now = Date.now, log = () => {}, held = () => false, limit = () => null, changed = () => {} }, ready) {
+		// Project 已按同一目录和指定分支做过完整检查，交接时不要再把每条 git 命令跑一遍。
+		const probe = ready?.ready && ready.main === main ? ready : await inspect(root, main || undefined);
 		if (!probe.ready) throw Object.assign(new Problem(probe.what), { code: probe.code });
 		const rules = config ?? loadConfig(root, home), repo = open(root, main ?? probe.main, { cleared: (row) => log({ ev: 'core.git.lock', ...row }) });
 		let hub, engine;

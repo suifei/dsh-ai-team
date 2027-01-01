@@ -82,7 +82,7 @@ export class Project {
 			return;
 		}
 		this.#asked = null;
-		const engine = await Engine.open({ root, main: probe.main, home, config, language, session, roster, library, vectors, offLimits, held, limit, now, log, changed: () => { changed(); queueMicrotask(() => this.#deliver()); } });
+		const engine = await Engine.open({ root, main: probe.main, home, config, language, session, roster, library, vectors, offLimits, held, limit, now, log, changed: () => { changed(); queueMicrotask(() => this.#deliver()); } }, probe);
 		if (this.#closing) { await engine.stop(); return; }
 		try {
 			// 接管标记和准备期间收到的要求必须同时落盘；上一次未写完就退出，宿主会按原编号重新给。
