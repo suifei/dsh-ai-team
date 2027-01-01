@@ -6,7 +6,6 @@
  */
 import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
-import { decide as pick } from '#intent';
 import { chooseMain, loadConfig } from './config.js';
 import { decide, HOLD } from './decide.js';
 import { Engine } from './engine.js';
@@ -16,6 +15,8 @@ import { create } from './place.js';
 import { bringIn, NEEDS_MAIN, NEEDS_REPO, prepare } from './takeover.js';
 import { sessionsOf, storyOf, viewOf } from './view.js';
 
+// 引用、转述、代码块不能授权仓库操作。必须在意图库去掉标点之前检查原话。
+const quoted = (text) => /^\s*(?:>|\p{Quotation_Mark}|`|~~~|&gt;|\*\*|__)/imu.test(text.normalize('NFKC'));
 const importing = (step) => step?.code === 'commit' || step?.code === 'merge';
 /** 开工前说过、一直没人回应的话，隔了多久就不再当成新的要求。 */
 const RECENT = 24 * 3600_000;
@@ -104,16 +105,36 @@ export class Project {
 		const id = -randomInt(1, 2 ** 47), text = [detail, step.what].filter(Boolean).map((what) => render(what, this.language)).join('\n\n');
 		const waiting = { id, kind: 'setup', text, issue: null, at: this.#host.now(), options: step.options };
 		this.#asked = { ...step, waiting }; this.#host.changed();
-		this.#speak(text, { kind: 'setup', setup: true, id }).catch(this.#lost);
+		this.#speak(text, { kind: 'setup', setup: true, id, options: [...step.options] }).catch(this.#lost);
 	}
 
 	/** 第一次接管：以前的对话带进来当背景；没人回应过的话，还有创建项目时写的目标，交给 PMO；本来停着的保持停着。 */
 	#adopt(engine, main) {
 		const { hub } = engine, known = [...this.#early, ...this.#coming], own = (row) => known.some((one) => one.ref && row.ref ? one.ref === row.ref : one.text === row.text);
 		const { rows = [], goal = '', leftovers = [], stopped = false, lastNumber = 0, branch } = this.#host.history();
+		// 第一次接管和已经接管后再选主分支都可能被打断。只去掉当时问题的真实答复，不能交叉套用别的问题的词表。
+		const handled = new Set(hub.get('setup_answers') ?? []), original = handled.size, duringSetup = new Set();
+		let options = null;
+		const talk = rows.filter(row => {
+			if (row.setup) {
+				// 旧宿主只标出开工问答，没有选项。只认明确的建仓操作和实际选定的分支名。
+				options = row.options ?? options ?? [main, render(msg('option_create'), 'zh'), render(msg('option_create'), 'en')];
+				return false;
+			}
+			if (row.who !== 'human') { options = null; return true; }
+			if (row.replay) return true;
+			if (row.ref && handled.has(row.ref)) return false;
+			if (options) duringSetup.add(row);
+			if (!row.files?.length && (this.#settled.has(row.ref ?? row.text) || (!own(row) && options?.includes(row.text.trim())))) {
+				if (row.ref) handled.add(row.ref);
+				return false;
+			}
+			return true;
+		});
+		if (handled.size !== original) hub.set('setup_answers', [...handled]);
 		if (hub.get('adopted')) {
 			// 宿主先记账，再调 say。中间退出过，按宿主编号补齐还没接住的，不按正文猜。
-			const retry = rows.filter(row => row.who === 'human' && row.replay && row.ref && !own(row));
+			const retry = talk.filter(row => row.who === 'human' && (row.replay || row.pending) && row.ref && !own(row));
 			if (retry.length) {
 				const seen = new Set(hub.list('chat', { who:'human' }).map(row => row.ref));
 				for (const row of retry) if (!seen.has(row.ref)) { engine.say(row.text, row.files ?? [], '', { ref: row.ref }); seen.add(row.ref); }
@@ -122,14 +143,6 @@ export class Project {
 		}
 		const earlier = this.#host.library?.earlier?.() ?? [], unfinished = earlier.filter((row) => row.state === 'open').map((row) => `#${row.number} ${row.title}`);
 		hub.numberFrom(1 + earlier.reduce((n, row) => Math.max(n, row.number), lastNumber));
-		// 建仓库、选主分支的一问一答，程序已经处理完，不是给 PMO 的话。只认程序问过之后的回答：平时说的“好”要留着
-		let asked = false; const duringSetup = new Set();
-		const talk = rows.filter((row) => {
-			if (row.setup) { asked = true; return false; }
-			if (row.who !== 'human') { asked = false; return true; }
-			if (asked) duringSetup.add(row);
-			return !(asked && !row.files?.length && (this.#settled.has(row.ref ?? row.text) || ['commit', 'merge', 'skip'].includes(pick(row.text, IMPORTING).pick) || pick(row.text, CREATING).pick === 'create' || pick(row.text, mainBranch([main])).pick === main));
-		});
 		// 开工前重启过，内存里的话会丢：最后几句还没人回应的补回来。宿主已经直接送来的不算，免得说两遍
 		const lastReply = talk.findLastIndex((row) => row.who !== 'human');
 		const waiting = talk.filter((row, at) => row.who === 'human' && !own(row) && (duringSetup.has(row) ||
@@ -184,7 +197,7 @@ export class Project {
 		const { root, home } = this.#host, before = this.#asked, code = before?.code;
 		if (!before?.options.includes(row.text.trim())) this.#heard.unshift(row.text);
 		const settled = () => this.#settled.add(row.ref ?? row.text);
-		if (!before || row.files.length || row.asked !== before.waiting.id) this.#early.push(row);
+		if (!before || row.files.length || quoted(row.text) || row.asked !== before.waiting.id) this.#early.push(row);
 		else if (importing(before)) {
 			// 词表会去掉引号等标点，只能理解意思；授权必须是单独的操作词。
 			const word = row.text.trim().toLowerCase();
@@ -205,7 +218,7 @@ export class Project {
 					}
 				}
 			} else if (!exact && (!choice || choice === 'other')) this.#early.push(row);
-			else settled();
+			else { this.#answer(msg('next_import')); return 'setup'; }
 		} else if (NEEDS_MAIN.has(code)) {
 			const main = before.options.includes(row.text.trim()) ? row.text.trim() : await this.#ask('main', mainBranch(before.options), row.text);
 			if (before.options.includes(main)) { settled(); chooseMain(root, main); this.#asked = null; this.#answer(msg('main_is', { name: main, file: join(root, '.ai-team', 'config.yaml') })); }

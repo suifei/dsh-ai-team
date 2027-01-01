@@ -35,7 +35,7 @@ const INTERNAL = {
 	调度队列: ['events.type', 'events.state', 'kv.k', 'kv.v'],
 	宿主自己的编号: ['chat.ref', 'notices.answers'],
 };
-const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'asked', 'outage', 'main_tests', 'halted', 'revising', 'language', 'integrate_tries', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
+const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'asked', 'outage', 'main_tests', 'halted', 'revising', 'language', 'integrate_tries', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'setup_answers', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
 const STEPS = [{ at: 1, kind: `called ${m('会话里调的工具')}`, text: m('工具参数') }, { at: 2, kind: 'result', text: m('工具结果') }, { at: 3, kind: 'said', text: m('会话里说的话') }];
 
 const rowsOf = (table) => [ROWS[table] ?? []].flat();

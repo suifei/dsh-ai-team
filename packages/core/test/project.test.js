@@ -239,3 +239,26 @@ test('旧任务不吞掉准备期间的新要求：重启恢复宿主编号、�
 		assert.deepEqual(d.project.view().queue.map(r=>[r.ref,r.text,r.files]),[['new1','新要求',files],['new2','新要求',[]]]);
 	}
 });
+
+test('首次建仓：引用和代码块不是授权，即便模型误判为同意也不修改文件', async t => {
+	const {home,root}=folder(t),d=desk(t,{home,root,decide:()=> 'create'});await d.project.open();
+	for(const text of ['> 创建仓库','“创建仓库”','`git init`','```\ncreate repository\n```','「创建仓库」','> create repository']) {
+		await d.project.say(text);assert.equal(existsSync(join(root,'.git')),false,text);assert.equal(d.project.ready,false);
+	}
+	assert.equal(d.trace.choices?.length??0,0);await d.project.say('创建仓库');assert.equal(d.project.ready,true);
+});
+
+test('已经接管后重新选分支：重启补收待办而不重放选分支操作，按原编号去重', async t => {
+	const {home}=folder(t),root=repo(),rows=[],d=desk(t,{home,root,held:()=>true,history:()=>({rows})});await d.project.open();
+	put(root,{'.ai-team/config.yaml':'main: absent\n'}); await d.restart();assert.equal(d.project.ready,false);
+	const at=Date.now();rows.push({who:'team',text:'选择分支',at,setup:true,options:['main']},{who:'human',text:'增加 CSV 导出',at,pending:true,ref:'new'});
+	await d.project.say('增加 CSV 导出',{ref:'new'});await d.restart();rows.push({who:'human',text:'main',at,pending:true,ref:'choice'});await d.project.say('main',{ref:'choice'});
+	for(let n=0;n<2;n++) {assert.deepEqual(d.project.view().queue.map(r=>[r.ref,r.text]),[['new','增加 CSV 导出']]);await d.restart();}
+});
+
+test('等待提交时说接着做，不能在重启后套用建仓授权词表丢掉这句指令', async t => {
+	const {home}=folder(t),root=repo(),at=Date.now();put(root,{draft:'draft'});
+	const rows=[{who:'team',text:'提交吗',at,setup:true,options:['提交','直接开工']},{who:'human',text:'接着做',at,ref:'keep',pending:true}];
+	const d=desk(t,{home,root,library:{earlier},history:()=>({rows}),held:()=>true});await d.project.open();await d.project.say('直接开工');
+	assert.deepEqual(d.project.view().queue.map(row=>row.text),['接着做']);
+});
