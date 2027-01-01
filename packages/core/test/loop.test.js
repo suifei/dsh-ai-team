@@ -414,3 +414,25 @@ test('会话里不能用 git，不能碰任务目录以外的项目文件', asyn
 	await p.until(() => p.st('a') === 'closed');
 	assert.deepEqual(got, [true, true, true, true, true, false, false, false, true, true, false, true]);
 });
+
+test('答复写完但未交单：重启后可核对并明确交原稿，不能借别的会话或把退回的原文再交一次', async t => {
+	const draft = `开始\n${'证据和判断。'.repeat(39000)}\n最后一行`, copied=[], reviews=[]; let turns=0;
+	const p = await project({ autostart:false,leaves:[leaf('table',null,{kind:'reply'})],agent:async s=>{
+		turns++;
+		if(turns===1){s.step();return draft;}
+		if(turns===2){
+			assert.match(s.brief,/Unsubmitted draft from session/); assert.doesNotMatch(s.brief,/(?:证据和判断。){2000}/); assert.match(s.brief,/The full text, \d+ characters, is in .*draft-/);
+			const previous = p.hub.list('runs',{role:'agent'})[0]; assert.equal(previous.text,draft);
+			assert.match(await s.call('submit_draft',{session:previous.id+1}),/not the offered draft/);
+			await s.call('submit_draft',{session:previous.id});
+		}
+		assert.ok(!s.tools.some(tool=>tool.name==='submit_draft'),'打回后必须重新回答');await s.call('answer',{text:'补过的答复'});
+	},qa:async s=>{
+		reviews.push(s.brief);const submitted=p.hub.history(s.issue).filter(r=>r.step==='submitted').at(-1);copied.push(submitted.body);
+		if(reviews.length===1)await s.call('verdict',{pass:false,problems:[{where:'line 2',now:'缺说明',expect:'加说明',verify:'核查原文'}]});await approve(s);
+	}});t.after(p.close);p.engine.start();await p.until(()=>p.logs.some(r=>r.ev==='core.job.fail'));
+	assert.equal(p.st('table'),'claimed');assert.equal(reviews.length,0,'文字不是交付');
+	// 下一次会话刚开始就断电：仅有运行登记，不等于已产出新版本。
+	p.hub.runs.start({issue:1,role:'agent',kind:'reply',member:'A'});await p.reopen();await p.until(()=>p.st('table')==='closed');
+	assert.deepEqual(copied,[draft,'补过的答复']);assert.equal(reviews.length,2);assert.equal(p.hub.issue(1).round,1);
+});

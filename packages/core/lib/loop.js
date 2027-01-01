@@ -7,7 +7,7 @@
  * 每次尝试都是新会话，开场内容长度固定，不会越滚越长。最佳成果在任务库里，重启后接着来。
  */
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { choice, params, text } from './args.js';
+import { choice, integer, params, text } from './args.js';
 import { count, msg, Problem, render } from './messages.js';
 import { agentBrief, attemptsOf, HANDOFF, replyBrief } from './prompts.js';
 import { logText } from './place.js';
@@ -194,6 +194,17 @@ async function code(kit, agent, id, signal) {
 	}
 }
 
+/** 上次把答复写在最后一句里，没用工具交单。只给同一执行人查看本版的最近一份，不替它交，也不复用已退回的内容。 */
+function unsubmitted(hub, issue, member) {
+	const where = { issue: issue.id, epoch: issue.epoch };
+	const last = hub.list('attempts', where).at(-1);
+	if (!last?.note?.some(note => note?.say === 'no_answer')) return null;
+	const run = hub.list('runs', where).findLast(row => !['aborted', 'down'].includes(row.outcome));
+	if (!run || run.kind !== 'reply' || run.member !== member || run.outcome !== 'done' || !run.text || last.at < run.at || last.approach !== clip(run.text, 300)) return null;
+	if (hub.list('comments', { issue: issue.id, step: ['returned', 'submitted', 'rewritten', 'reopened'] }).some(row => row.at >= run.at)) return null;
+	return run;
+}
+
 /** 非编程任务：产物是写进任务的答复，没有分支和合并。 */
 async function answer(kit, agent, id, signal) {
 	const { hub, repo } = kit, epoch = hub.need(id).epoch;
@@ -201,11 +212,16 @@ async function answer(kit, agent, id, signal) {
 		const issue = mine(hub, agent, id, epoch);
 		if (signal.aborted || !issue) return 'stale';
 		if (hub.paused) return 'paused';
-		const said = {}, model = agent.models[Math.min(issue.tier, agent.models.length - 1)];
+		const said = {}, draft = unsubmitted(hub, issue, agent.name), model = agent.models[Math.min(issue.tier, agent.models.length - 1)];
 		const session = await repo.temp(null, ({ dir }) => kit.session({
 			role: 'agent', member: agent.name, kind: 'reply', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: [...READ_TOOLS, 'web_search', 'web_fetch'], guard: kit.guard(dir, { readOnly: true }),
-			since: hub.agreements.live, brief: replyBrief({ hub, issue, save: kit.save }), signal, handoff: HANDOFF,
+			since: hub.agreements.live, brief: replyBrief({ hub, issue, draft, save: kit.save }), signal, handoff: HANDOFF,
 			tools: [
+				...(draft ? [{ name: 'submit_draft', final: true, description: 'Hand in the entire saved draft after checking it against the current requirements. It still needs QA review.',
+					parameters: params({ session: integer('The session number of the draft offered in the brief') }), run: ({ session }) => {
+						if (session !== draft.id || mine(hub, agent, id, epoch)?.round !== issue.round) return 'This is not the offered draft. Use answer to hand in a new answer.';
+						said.text = draft.text; return { text: 'Received', end: 'done' };
+					} }] : []),
 				{ name: 'answer', final: true, description: 'Hand in the answer to this task.', parameters: params({ text: text('The complete answer') }), run: (args) => { said.text = args.text; return { text: 'Received', end: 'done' }; } },
 				{ name: 'give_up', final: true, description: 'You cannot go on. Say why and what is missing.', parameters: params({ reason: text('Why, and what it would take to go on') }), run: (args) => { said.gaveUp = args.reason; return { text: 'Received', end: 'done' }; } },
 			],
