@@ -11,7 +11,10 @@ export async function prepare({ root, library, history }, main, language, skippe
 	const ask = (code, what, options = [], proof = null) => ({ code, what, options, key: JSON.stringify([code, what, proof]) });
 	if (!probe.ready) {
 		const { code, what: why, branches } = probe;
-		if (NEEDS_REPO.has(code)) return ask(code, msg('offer_create', { why, files: await preview(root) }), [label('option_create')]);
+		if (NEEDS_REPO.has(code)) {
+			const expected = await preview(root, true);
+			return { ...ask(code, msg('offer_create', { why, files: Object.keys(expected) }), [label('option_create')], expected), expected };
+		}
 		return NEEDS_MAIN.has(code) ? ask(code, msg('offer_main', { why, branches }), branches) : ask(code, msg('offer_fix', { why }));
 	}
 	if (!first) return probe;
@@ -24,7 +27,7 @@ export async function prepare({ root, library, history }, main, language, skippe
 		const dirty = await repo.dirty(), files = Object.keys(dirty);
 		if (files.length) {
 			const step = ask('commit', msg('offer_commit', { main: probe.main, files }), [label('option_commit'), label('option_skip')], [from, dirty]);
-			if (!skipped.has(step.key)) return { ...step, repo, from };
+			if (!skipped.has(step.key)) return { ...step, repo, from, files: dirty };
 		}
 	}
 	if (branch && probe.branches.includes(branch)) {
@@ -38,9 +41,9 @@ export async function prepare({ root, library, history }, main, language, skippe
 }
 
 /** 临时目录里试合并。文件有冲突、主分支已经变了，都不改主分支。 */
-export async function bringIn({ code, repo, from, sha }) {
+export async function bringIn({ code, repo, from, sha, files }) {
 	if (code === 'commit') {
-		const { left } = await repo.take('Save work from before the upgrade');
+		const { left } = await repo.take('Save work from before the upgrade', { from, files });
 		return left.length ? msg('not_saved', { files: left.map((row) => row.file) }) : null;
 	}
 	return repo.temp(from, async (trial) => {

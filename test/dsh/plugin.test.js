@@ -227,3 +227,12 @@ test('界面上写的常驻指令和偏好：每个角色的会话都带着；�
 	for (const role of ['pmo', 'agent', 'qa']) { const { system } = d.all.find((row) => row.role === role); assert.match(system, /^# Team rules[\s\S]*# Standing instructions and preferences from the human[\s\S]*- \([\d:. -]{23}\) 回复一律用中文\n- \([\d:. -]{23}\) 先出能跑的版本[\s\S]*# Your role/, `${role}：带着，也写明是什么时候定的`); assert.doesNotMatch(system, /旧接口说明/); }
 	assert.equal(now.stream.filter((row) => /团队守则写好了/.test(row.body ?? '')).length, 1); assert.ok(existsSync(join(d.root, '.ai-team', 'TEAM.md')));
 });
+
+test('本机项目不提供旧调度独占的试跑入口，旧客户端创建前就收到明确说明', async t => {
+	const d=await desk(t,{pmo:async()=> '收到'}), count=(await d.state()).projects.length;
+	for (const type of ['project.blueprint.preview','project.create']) {
+		const res=await call(d.host,'POST','projects/prj_main/commands',{ type,payload:{name:'试跑',goal:'整理文档',workspacePath:d.root,blueprint:{}} });
+		assert.equal(res.status,409);assert.match(res.body.error.message,/试跑.*主对话/);
+	}
+	assert.equal((await d.state()).projects.length,count);
+});

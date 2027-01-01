@@ -62,11 +62,14 @@ export function around(text, asked, room) {
 /** 太长的一段切成几块，尽量在空行、换行的地方切。from、to 是第几行到第几行。 */
 export function cut(text, most = 1500) {
 	const all = text.split(/\r?\n/); if (text.length <= most * 4 / 3) return [{ text, from: 1, to: all.length }];
-	const piece = new RegExp(`.{1,${most}}`, 'gsu'), lines = all.flatMap((line, n) => (line.match(piece) ?? ['']).map((part) => ({ n: n + 1, line: part }))), rows = []; let now = [], size = 0;
+	// 正则按 Unicode 码点切，计数也必须按码点。否则含有表情的满块会超过 most，清空再试仍然放不下。
+	const piece = new RegExp(`.{1,${most}}`, 'gsu');
+	const lines = all.flatMap((line, n) => (line.match(piece) ?? ['']).map((part) => ({ n: n + 1, line: part, width: [...part].length })));
+	const rows = []; let now = [], size = 0;
 	const close = () => { rows.push(now); now = []; size = 0; };
 	for (const row of lines) {
-		while (size + row.line.length > most) { const blank = now.findLastIndex((one) => one.line.trim() === ''); if (blank > now.length / 2) { const rest = now.splice(blank); close(); now = rest; size = rest.reduce((sum, one) => sum + one.line.length + 1, 0); } else close(); }
-		now.push(row); size += row.line.length + 1;
+		while (now.length > 0 && size + row.width > most) { const blank = now.findLastIndex((one) => one.line.trim() === ''); if (blank > now.length / 2) { const rest = now.splice(blank); close(); now = rest; size = rest.reduce((sum, one) => sum + one.width + 1, 0); } else close(); }
+		now.push(row); size += row.width + 1;
 	}
 	close();
 	return rows.map((part) => ({ text: part.map((row) => row.line).join('\n'), from: part[0].n, to: part.at(-1).n }));

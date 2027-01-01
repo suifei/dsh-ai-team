@@ -122,7 +122,7 @@ window.__ModuleLoader__.load({
 			turn_working: '正在处理', turn_now: '已插话，下一步就看到',
 			taskForwarded: '已交给负责人，由他写验收标准、发布任务。',
 			coreComposer: '告诉负责人你想做什么。@ 成员表示建议人选，可粘贴或拖入附件。',
-			coreRules: '本机项目设置', coreRulesIntro: '每个本机项目有自己的设置。打开项目目录，编辑下面两个文件。',
+			previousPilot: '升级前的试跑蓝图已保留。请在主对话中说明要继续的样稿和验收要求，确认团队中有独立验收成员。', coreRules: '本机项目设置', coreRulesIntro: '每个本机项目有自己的设置。打开项目目录，编辑下面两个文件。',
 			coreRulesTeam: '团队守则。全员共享，保存后生效。项目本身的编码规范仍写在 AGENTS.md。',
 			coreRulesConfig: '可选。main 指定主分支，max_sessions 设置并发上限；roles 下的 pmo、agent、qa 可用 prompt 补充各自指令。修改后重启 DSH 生效。',
 			coreRouting: '成员有任务时才开会话。可以在成员历史中查看已结束的会话。', corePersonality: '个性和工作方式（可选）', corePersonalityHint: '每次工作都会参考，例如：改界面前先核对键盘操作。',
@@ -976,7 +976,7 @@ window.__ModuleLoader__.load({
 			turn_working: 'Working on it', turn_now: 'Sent to the session at work, seen at its next step',
 			taskForwarded: 'Passed to the project lead, who writes the acceptance criteria and publishes the task.',
 			coreComposer: 'Tell the lead what you need. Mention a preferred member with @, or paste or drop attachments.',
-			coreRules: 'Local project settings', coreRulesIntro: 'Each local project has its own settings. Edit these files in the project folder.',
+			previousPilot: 'The earlier pilot is preserved. Tell the lead which sample and checks to continue, and make sure the team has an independent reviewer.', coreRules: 'Local project settings', coreRulesIntro: 'Each local project has its own settings. Edit these files in the project folder.',
 			coreRulesTeam: 'Shared team rules. Changes apply when saved. Keep coding conventions in AGENTS.md.',
 			coreRulesConfig: 'Optional. Use main for the main branch and max_sessions for concurrency. Under roles, pmo, agent and qa can each have a prompt. Restart DSH after editing.',
 			coreRouting: 'Members start a session when they have a task. Completed sessions remain in member history.', corePersonality: 'Personality and working style (optional)', corePersonalityHint: 'Used in every session. Example: check keyboard access before changing the interface.',
@@ -1887,7 +1887,10 @@ window.__ModuleLoader__.load({
 		}
 
 		// 钻取复用宿主的分类结果，旧宿主只有预览时只关联已知卡片。
+		const BOARD_LANES = ['pending','in_progress','pending_acceptance','done'];
+		const onBoard = task => !task.tombstone && BOARD_LANES.includes(task.status);
 		function boardTasks(tasks, filter, quadrants) {
+			tasks = tasks.filter(onBoard);
 			if (filter === 'all') return tasks;
 			if (Object.hasOwn(STATUS, filter)) return tasks.filter(task => task.status === filter);
 			const block = quadrants?.[filter];
@@ -6643,7 +6646,7 @@ window.__ModuleLoader__.load({
 					names.get(task.assigneeId),names.get(task.ownerId)].join(' ').toLowerCase().includes(needle))
 				.sort(recentFirst);
 			const filterName = filter === 'all' ? '' : t(STATUS[filter]?.label ?? QUADRANTS.find((quadrant) => quadrant.key === filter)?.name ?? 'q4Title');
-			const lanes = ['pending','in_progress','pending_acceptance','done'].map(status=>({status,items:filtered.filter(task=>task.status===status)}));
+			const lanes = BOARD_LANES.map(status=>({status,items:filtered.filter(task=>task.status===status)}));
 			const board = {
 				lane:choice?.filter===filter && choice.needle===needle ? choice.status : lanes.find(row=>row.items.length)?.status ?? 'pending',
 				agents: new Map(agents.map(agent=>[agent.id,agent])), byId:new Map(tasks.map(task=>[task.id,task])), onMember, onEvidence,
@@ -10163,7 +10166,7 @@ window.__ModuleLoader__.load({
 				...projectRecord,
 				workspacePath: projectRecord.workspacePath || (data.project?.id === projectRecord.id ? data.project.workspacePath ?? '' : ''),
 			};
-			const blueprintProgress = data.project?.id === project?.id ? data.blueprint ?? null : null;
+			const blueprintProgress = !data.core && data.project?.id === project?.id ? data.blueprint ?? null : null;
 			const canSetReview = project && data.project?.id === project.id && !data.collaboration && !blueprintProgress && !project.archived;
 			const autoReview = data.project?.autoReview === true;
 			const mode = blueprintProgress ? 'discuss' : draftMode;
@@ -10173,7 +10176,7 @@ window.__ModuleLoader__.load({
 				&& item.ref?.blueprintDecision === true && item.ref.taskId === blueprintProgress.taskId
 				&& (item.state === 'unread' || item.state === 'read')) : [];
 			const blueprintDecision = blueprintDecisions.find((item) => item.ref.humanOnly) ?? blueprintDecisions[0];
-			const boardTaskCount = tasks.filter((task) => ['pending', 'in_progress', 'pending_acceptance', 'done'].includes(task.status)).length;
+			const boardTaskCount = tasks.filter(onBoard).length;
 			const selectedTask = tasks.find((task) => task.id === selected) ?? (!selected ? tasks[0] : null) ?? null;
 			// 退回、重提可能合并成一次刷新。渲染和提交只认本版勾选，不等 effect 重置。
 			const reviewKey = JSON.stringify([projectId, selectedTask?.id, selectedTask?.revision]);
@@ -12193,6 +12196,8 @@ window.__ModuleLoader__.load({
 									{ icon:'archive', label:t('archiveProject'), hint:t('archiveHint'), onClick:archiveCurrentProject },
 								].filter(action=>data.participant ? action.icon==='archive' : core ? !['spark','layers','check','loop'].includes(action.icon) : !data.collaboration || ['flow','check','archive'].includes(action.icon)),
 							})),
+						core && data.blueprint && scope === 'project' && !memberViewAgent ? h('details', {className:'at-previous-pilot'},
+							h('summary',null,t('previousPilot')), h('pre',{className:'at-blueprint-doc'}, data.blueprint.markdown ?? '')) : null,
 						blueprintProgress && scope === 'project' && !memberViewAgent ? h(BlueprintProcess, {
 							t, progress: blueprintProgress, task: blueprintTask, agents: data.agents, stopped: runStopped,
 							pmoAuto: project.pmoAuto !== false, decision: blueprintDecision,
@@ -12527,7 +12532,7 @@ window.__ModuleLoader__.load({
 										h('small',null,t('projectMore')),h(Ico,{name:'chevron',size:12}))),
 								teamLoadError ? h('div',{className:'at-modalerror',role:'alert'},teamLoadError) : null,
 								h('div',{className:'at-project-start'},projectStartActions())) : h(React.Fragment,null,
-							blueprintPreview ? h('pre', { className: 'at-blueprint-doc' }, blueprintPreview.markdown) : h('div', { className: 'at-mode at-addtabs', role: 'group', 'aria-label': t('projectTeam') },
+							!blueprintOptions.length ? null : blueprintPreview ? h('pre', { className: 'at-blueprint-doc' }, blueprintPreview.markdown) : h('div', { className: 'at-mode at-addtabs', role: 'group', 'aria-label': t('projectTeam') },
 								h('button', { type: 'button', disabled: nBusy, 'aria-pressed': !nBlueprintMode, onClick: () => { setNBlueprintMode(false); setNError(''); } }, withIco('users', t('blueprintPreset'))),
 								h('button', { type: 'button', disabled: nBusy, 'aria-pressed': nBlueprintMode, onClick: () => { setNBlueprintMode(true); setNError(''); } }, withIco('flow', t('blueprintMode')))),
 							blueprintPreview ? null : h('div', { className: 'at-split' },

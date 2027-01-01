@@ -42,6 +42,18 @@ const add = (db, rows) => { for (const [table, column, type] of rows) if (!colum
 const OLD_STEPS = [['approved', 'approved', '审查通过'], ['no_verdict', 'blocked', '规则互相矛盾'], ['gave_up', 'blocked', '放弃'], ['merged', 'merged', '已合并到主分支'], ['task_void', 'void', '目标调整，任务终止'], ['task_rewritten', 'rewritten', '要求已按新目标修改'],
 	['owner_lost', 'released', '负责人失联'], ['recheck', 'recheck', '审查之后共识有变化'], ['outdated', 'returned', '共识']];
 const OLD_AGREEMENTS = 'kind text not null, text text not null, why text not null, applies text not null default \'[]\', by text not null, said integer, issue integer, run integer, replaces integer, state text not null, live integer, at integer not null';
+/** 最早一批版本 1 的库已有英文角色，但还没有队列、消息编号和时间列。保留后期版本已写的时间。 */
+function backfill(db) {
+	db.exec(`
+		update goals set at = (select max(p.at) from proposals p, json_each(p.goals) g where p.state = 'confirmed' and json_extract(g.value, '$.id') = goals.id) where at is null;
+		update issues set written_at = coalesce((select max(c.at) from comments c where c.issue = issues.id and c.role = 'pmo' and issues.epoch > 0), created_at) where written_at is null;
+		update wbs set at = (select written_at from issues where leaf = wbs.id order by id desc limit 1) where at is null;
+		insert or replace into kv(k, v) select 'halted', 'true' from kv where k = 'paused' and v = '"人类叫停"';
+		insert or replace into kv(k, v) select 'revising', 'true' from kv where k = 'paused' and v = '"目标调整"';
+		delete from kv where k = 'paused';
+		update chat set state = 'new', offer = (select cast(v as integer) from kv where k = 'confirmed') where id = (select id from chat where who = 'human' order by state = 'done' desc, id desc limit 1) and exists(select 1 from kv where k = 'confirmed' and v <> 'null');
+		delete from kv where k = 'confirmed';`);
+}
 const STEPS = [(db) => {
 	add(db, OLD_COLUMNS);
 	for (const column of ['tries', 'stall']) if (columns(db, 'issues').includes(column)) db.exec(`alter table issues drop column ${column}`);
@@ -55,16 +67,10 @@ const STEPS = [(db) => {
 		insert into agreements(id,kind,text,why,applies,by,said,issue,run,replaces,state,live,at) select id, case kind when '需求' then 'requirement' when '设计' then 'design' when '约定' then 'convention' when '事实' then 'fact' when '取消' then 'cancel' else kind end,
 			text, why, applies, case when said is not null then 'human' when issue is null then 'pmo' else by end, said, issue, run, replaces, state, live, at from consensus;
 		drop table consensus;
-		update goals set at = (select max(p.at) from proposals p, json_each(p.goals) g where p.state = 'confirmed' and json_extract(g.value, '$.id') = goals.id);
-		update issues set written_at = coalesce((select max(c.at) from comments c where c.issue = issues.id and c.role = 'pmo' and issues.epoch > 0), created_at);
-		update wbs set at = (select written_at from issues where leaf = wbs.id order by id desc limit 1);
-		update attempts set note = json_array(note) where note is not null;
-		insert or replace into kv(k, v) select 'halted', 'true' from kv where k = 'paused' and v = '"人类叫停"';
-		insert or replace into kv(k, v) select 'revising', 'true' from kv where k = 'paused' and v = '"目标调整"';
-		delete from kv where k = 'paused';
-		update chat set state = 'new', offer = (select cast(v as integer) from kv where k = 'confirmed') where id = (select id from chat where who = 'human' order by state = 'done' desc, id desc limit 1) and exists(select 1 from kv where k = 'confirmed' and v <> 'null');
-		delete from kv where k = 'confirmed';`);
+		update attempts set note = json_array(note) where note is not null;`);
 }, (db) => {
+	add(db, OLD_COLUMNS);
+	backfill(db);
 	add(db, [['comments', 'step', 'text'], ['chat', 'turn', 'integer'], ['issues', 'merged', 'text']]);
 	db.exec('update chat set turn = (select max(one.id) from chat one where one.at <= chat.taken) where taken is not null');
 	for (const row of db.prepare('select id, issue, role, body, say from comments order by id').all()) {

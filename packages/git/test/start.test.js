@@ -56,3 +56,20 @@ test('名字：能当文件名、能当分支名的才收，在哪个系统上�
 	assert.throws(() => new Repo(tree.root, { main: 'main', home: '../外面' }), TypeError); assert.throws(() => new Repo(tree.root, { main: 'main', label: 'a/b' }), TypeError); await assert.rejects(Repo.inspect(tree.root, { label: '-x' }), TypeError);
 	const copy = await tree.open('甲乙'); assert.ok(copy.dir.endsWith(join('.team', 'wt', '任务-甲乙'))); assert.equal(git(tree.root, 'branch', '--list', '任务/*').trim().replace(/^\+ /, ''), '任务/甲乙'); await tree.keep('甲乙', '1-1', await copy.head()); assert.equal(git(tree.root, 'for-each-ref', '--format=%(refname)', 'refs/team/'), 'refs/team/任务-甲乙/1-1'); await assert.rejects(tree.keep('甲乙', 'a/../b', 'HEAD'), TypeError); await tree.close('甲乙'); assert.equal(git(tree.root, 'for-each-ref', '--format=%(refname)'), 'refs/heads/main');
 });
+
+test('已有空仓库：首次提交不能盖掉部分暂存内容，不能带入强制暂存的内部文件', async () => {
+	for (const file of ['draft', '.workbench/private']) {
+		const root = folder(); git(root, 'init', '-q', '-b', 'main'); put(root, { [file]: 'staged' }); git(root, 'add', '-f', file);
+		if (file === 'draft') put(root, { draft: 'edited' });
+		const index = git(root, 'ls-files', '-s'); await assert.rejects(Repo.create(root), /index|staged/);
+		assert.equal(git(root, 'ls-files', '-s'), index); assert.equal(git(root, 'show', `:${file}`), 'staged'); assert.equal(read(root, '.gitignore'), null);
+	}
+});
+
+test('建仓前同名文件内容改变、上次没列出的文件出现，旧清单失效；不把 .gitignore 写到链接之外', async t => {
+	const root = folder(); put(root, { x:'one' }); const expected = await Repo.preview(root, { fingerprints:true }); put(root, { x:'two' });
+	await assert.rejects(Repo.create(root, { expected }), /changed/); assert.equal(existsSync(join(root,'.git')), false);
+	put(root, { x:'one', more:'other' }); await assert.rejects(Repo.create(root, { expected }), /changed/);
+	const outside = folder(); put(outside,{ other:'private' }); try { symlinkSync(join(outside,'other'),join(root,'.gitignore')); } catch { t.diagnostic('没有创建文件链接的权限'); return; }
+	await assert.rejects(Repo.create(root), /symbolic link/); assert.equal(read(outside,'other'),'private');
+});

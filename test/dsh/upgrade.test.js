@@ -44,3 +44,27 @@ test('开工前问题在主对话和收件箱中指向同一条，新的清单�
 	assert.equal(host.answer(runtime, item.id, '提交'), '提交'); put(root, { 'draft.md': 'after' }); await project.say('提交'); assert.equal(host.answer(runtime, item.id, '提交'), null);
 	assert.equal(git(root,'rev-list','--count','HEAD'),'1'); await project.say('直接开工'); assert.equal(project.ready, true); assert.equal(project.view().waiting.length, 0);
 });
+
+test('定时跟进与旧决策：只写过主对话、核心未接住时不能签收；重试沿用同一条消息，入队一次', async t => {
+	for (const reason of ['scheduled_followup','decision_answer']) {
+		const { host, project, runtime } = await old(t), { ledger } = runtime, key=`${reason}:prj_main:one`, plan={ key, reason, memberId:'mem_lead', ...(reason==='scheduled_followup' ? {timerId:'one'} : {decisionId:'one'}) };
+		await project.open(); const posted=await ledger.append({type:'stream/posted',actor:{kind:'human',memberId:'mem_human'},projectId:runtime.id,correlationId:key,payload:{kind:'human_message',authorId:'mem_human',body:'原定跟进',coreFollowup:true}});
+		const say=project.say.bind(project), receipts=()=>ledger.events.filter(r=>r.type==='wake/delivered'&&r.payload.planKey===key);
+		project.say=async()=> 'failed'; await host.due(runtime,plan); assert.equal(receipts().length,0);
+		project.say=say; await host.due(runtime,plan); await host.due(runtime,plan); assert.equal(receipts().length,1);
+		assert.deepEqual(project.view().queue.map(r=>[r.text,r.ref]),[['原定跟进',posted.id]]);
+	}
+});
+
+test('人类发言刚入账本、尚未入核心队列时断电：重启按事件编号补入，已答过或已撤回的不重发', async t => {
+	const { runtime, project, host } = await old(t), { ledger } = runtime; await project.open();
+	const post = (body) => ledger.append({type:'stream/posted',actor:{kind:'human',memberId:'mem_human'},projectId:runtime.id,payload:{kind:'human_message',authorId:'mem_human',coreInput:'live',body}});
+	const first = await post('相同的要求'); await project.rest(); assert.equal(project.view().queue.length,1);
+	assert.equal(await host.withdraw(runtime,project.view().queue[0].id),true);
+	ledger.onEvent=null;
+	const second=await post('相同的要求'); const third=await post('保留这个顺序'); assert.notEqual(first.id,second.id);
+	for(let n=0;n<2;n++) {
+		await host.close(runtime.id); await host.ensure(runtime);
+		const next=host.get(runtime.id); await next.rest(); assert.deepEqual(next.view().queue.map(row=>row.ref),[second.id,third.id]);
+	}
+});

@@ -87,9 +87,9 @@ export class Repo {
 	/** 能不能在这里干活。main：已经知道主分支叫什么。list：能开工时也列出所有可选分支 */
 	static inspect(root: string, options?: Naming & { main?: string; list?: boolean }): Promise<Inspection>;
 	/** 建仓库以前，先看首次提交会有哪些文件。不动项目里的任何东西 */
-	static preview(root: string, options?: Naming): Promise<string[]>;
+	static preview<F extends boolean = false>(root: string, options?: Naming & { fingerprints?: F }): Promise<F extends true ? Record<string, string> : string[]>;
 	/** 建仓库，把现有的文件提交一次。已经有提交的，什么都不动。main：主分支叫什么，默认 main */
-	static create(root: string, options?: Naming & { main?: string }): Promise<void>;
+	static create(root: string, options?: Naming & { main?: string; expected?: Record<string, string> }): Promise<void>;
 
 	/** root：inspect 说能用的目录 */
 	constructor(root: string, options: Options);
@@ -131,7 +131,7 @@ export class Repo {
 	 * 把人类目录里没提交的，按现在的样子提交到主分支。先给他看 dirty()，他同意了再用。忽略名单里的不算。
 	 * 他开着别的分支、合并做到一半的时候会报错，什么都不动。sha：新的提交，没有什么要提交的是 null；left：收不进来的，和 Copy.left 一样
 	 */
-	take(message: string): Promise<{ sha: string | null; left: { file: string; why: 'repository' | 'unreadable' }[] }>;
+	take(message: string, expected?: { from: string; files: Record<string, string> }): Promise<{ sha: string | null; left: { file: string; why: 'repository' | 'unreadable' }[] }>;
 
 	/** 现在是哪个提交。不写就是主分支 */
 	head(ref?: string): Promise<string>;

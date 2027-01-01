@@ -30,9 +30,9 @@
 
 ## 快速开始
 
-在可信工作区使用。插件会将安装所在 profile 的沙箱设为 `danger-full-access`，审批策略设为 `never`。
+**只在可信工作区使用。** 安装补丁将所在 profile 设为 `danger-full-access`、审批 `never`，会影响同一 profile 的其他会话。任务工作树隔离的是代码改动，不是系统权限。项目命令可能继承宿主环境。请先用独立的 `DSH_HOME` 试用，不要让不可信的项目接触凭据。
 
-文渊阁要求 DSH `0.2.1-rc.2` 或更新版本。正式版和预览版使用同一条最低版本规则。在原安装配置中直接更新文渊阁，即可继续使用已有项目和会话。
+插件声明要求 DSH `0.2.1-rc.2` 或更新版本，以及 Node.js 22.19 或更高版本。宿主的 Node.js 要求可能更高。**本机项目需要可用的 Git 和提交身份。** 已在使用旧版的，先看[从旧版升级](./GUIDE.md#从旧版升级)，再更新插件。天网项目仍沿用原流程。
 
 **桌面版**　先打开一次 DSH 初始化 `desktop`，完全退出后，用桌面版自带的 `dsh` 安装，再打开桌面应用。
 
@@ -47,7 +47,7 @@ dsh plugin --profile web add "@suifei/dsh-ai-team"
 dsh --profile web --no-open --port 33271
 ```
 
-点侧栏 **文渊阁**，选择工作目录并创建项目。第一张卡先写明要交付什么、谁来验收，以及用什么证据判断完成。
+点侧栏 **文渊阁 → 新建项目**，写清要做什么、怎样算做成，选择独立的项目目录。不是 Git 仓库时，先核对文件清单，再点 **创建仓库**。已有仓库的请核对主分支，团队的工作会合入这个本地分支。
 
 点 **文渊阁** 旁的版本号可[检查更新](./GUIDE.md#检查文渊阁更新)、查看新版说明。在支持直接更新的 DSH 里，由所有者[确认安装范围](https://suifei.github.io/dsh-ai-team/gallery.html#71)后安装。
 
@@ -60,38 +60,23 @@ dsh --profile web --no-open --port 33271
 
 > 把包邮门槛改成 80 元。用两笔订单验证，79 元收 8 元运费，80 元免运费。
 
-点 **＋ 派任务** 发出这句话。主理人分工，执行人提交改动，验收人核对两笔订单。点总览里的数字，就能回到任务卡查看文件、讨论和验收记录。
+在主对话或 **＋ 派任务** 发出这句话。负责人先提方案。核对目标后点 **确认提案**，执行成员才开始工作。验收成员核对两笔订单；团队在临时副本中试合并、跑检查，成功后更新本地主分支。点任务中心的编号，可以回看每次尝试、退回理由和合并提交。
 
 只想问问「为什么要测 79 元和 80 元？」可以在主对话里选中这句话，点 **旁聊解释**。回答只出现在[旁聊](https://suifei.github.io/dsh-ai-team/workspace.html)里，不会打断团队或新建任务。
 
 在 [DSH 主会话](https://suifei.github.io/dsh-ai-team/gallery.html#67)和子代理会话里，点标题栏的 **旁聊** 气泡即可提问。[右侧内嵌的子会话](https://suifei.github.io/dsh-ai-team/gallery.html#68)在顶部点 **旁聊**。只读子会话也能先选中文字再提问。每个会话的旁聊独立，刷新页面后清空。
 
-调整本项目的人员，点 **当前协作 → 管理成员**。查看跨项目人员、准备新项目预设或更改全局提示词，打开侧栏的 **[团队管理](https://suifei.github.io/dsh-ai-team/teams.html)**。
+调整本项目的人员，点 **当前协作 → 管理成员**。本机项目的岗位、个性、备忘和技能随每次会话加载。团队的规则放在 `.ai-team/TEAM.md`，并发和角色配置放在 `.ai-team/config.yaml`。详见[本机项目手册](./GUIDE.md#本机项目从提案到交付)。
 
 [![新版工作区总览，查看最近交付、待你处理的事项和任务依赖](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.7/site/screens/overview.png)](https://suifei.github.io/dsh-ai-team/gallery.html#10)
 
-[快速派任务](https://suifei.github.io/dsh-ai-team/dispatch.html) · [工作流画布](https://suifei.github.io/dsh-ai-team/workflow.html) · [并行验收](https://suifei.github.io/dsh-ai-team/reviews.html) · [成员对话](https://suifei.github.io/dsh-ai-team/teams.html) · [下一步建议](https://suifei.github.io/dsh-ai-team/next-step.html) · [用量与耗时](https://suifei.github.io/dsh-ai-team/cost.html)
-
-**自动补位复验。** QA 自己交单且没有另一位合格 QA 时，文渊阁会派给未参与执行的评审员，沿用原证据和验收清单。任务详情会显示实际接手的人。
-
-<details>
-<summary>查看自动补位复验的任务详情</summary>
-
-[![任务详情显示后备评审自动接手，原交单和验收清单仍在同一张卡上](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.7/site/screens/qa-standby.png)](https://suifei.github.io/dsh-ai-team/gallery.html#52)
-
-<sub>隔离的 DSH 0.4.0-rc.1 实测，使用演示数据和受控模型。</sub>
-
-</details>
-
 ## 执行中也能调整分工
 
-点 **派任务**，把新的要求发给主理人，或加入待办。主理人可以把尚未开工、写入范围互不重叠的步骤改成并行，保留原来的依赖和验收要求。
+**再交办一件事**：直接发送。消息按顺序排队，上一条处理完才轮到下一条。**修正正在处理的要求**：在输入框上方找到那一条，点 **插话发送**。负责人会在当前会话的下一步看到它。没有轮到的消息还能编辑或删除。
 
-| [执行中追加要求](https://suifei.github.io/dsh-ai-team/dispatch.html) | [项目操作 → Git 自动验收](https://suifei.github.io/dsh-ai-team/reviews.html) |
-| --- | --- |
-| [![清单执行中追加任务](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.7/site/screens/dispatch-active.png)](https://suifei.github.io/dsh-ai-team/gallery.html#59) | [![Git 自动验收](https://raw.githubusercontent.com/suifei/dsh-ai-team/v0.6.7/site/screens/git-auto-review.png)](https://suifei.github.io/dsh-ai-team/gallery.html#55) |
+**指定人选**：写明“请知微检查键盘操作”。负责人可以留给指定成员；点名本身不会改写任务状态。要暂停整个项目，说“停”，恢复说“继续”。
 
-**Git 自动验收** 适用于本机普通项目的新工作树任务。独立成员复验、合入检查都通过，才合入本地团队集成分支。默认补上的 `git diff --cached --check` 只检查空白错误，请按项目设置测试或构建命令。
+**核对交付**：单条任务通过审查不等于整个目标已交付。留意主对话里的集成结果，尤其要核对有无未跑的测试、改动范围和旧版遗留成果。
 
 ## 天网 · 和异地同事一起交付
 

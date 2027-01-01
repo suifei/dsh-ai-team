@@ -7,11 +7,12 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Copy } from './copy.js';
 import { remove } from './files.js';
 import { Folder } from './folder.js';
 import { BATCH, Git, MB, split } from './git.js';
-import { create, escaped, ignore, inspect, preview, real, settings, valid } from './start.js';
+import { create, escaped, ignore, inspect, preview, real, saveReviewed, settings, valid } from './start.js';
 
 /** 一次只做一件。 */
 function serial() { let last = Promise.resolve(); return (work) => { const now = last.then(work); last = now.catch(() => {}); return now; }; }
@@ -189,7 +190,7 @@ export class Repo {
 	 * 把人类目录里没提交的，按现在的样子提交到主分支，先问过他再用。他开着别的分支、合并做到一半的时候不行：那不是主分支该有的内容。
 	 * @returns {Promise<{ sha: string | null, left: { file: string, why: string }[] }>} sha：新的提交，没有什么要提交的是 null。left：收不进来的
 	 */
-	take(message) {
+	take(message, expected) {
 		return this.#lock(async () => {
 			const here = await this.here(); if (here !== this.main) throw new Error(`The folder ${this.root} has ${here ? `the branch ${here}` : 'no branch'} open, not ${this.main}`);
 			for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) if (await this.#git.is(this.root, 'rev-parse', '-q', '--verify', name)) throw new Error(`${this.root} is in the middle of a merge. Finish or abort it first`);
@@ -200,6 +201,12 @@ export class Repo {
 			for (const row of changes) {
 				const file = row.slice(3);
 				if (file === this.home || file.startsWith(`${this.home}/`) || (row[0] !== ' ' && row[1] !== ' ' && row[0] !== '?')) throw new Error(`Check the index before committing: ${file} has staged changes that cannot be safely included`);
+			}
+			if (expected) {
+				const { from, files } = expected;
+				if (await this.head() !== from || !isDeepStrictEqual(await this.#folder.dirty(`${this.home}/`), files)) throw new Error('The files or branch have changed. Review them again');
+				const left = Object.entries(files).filter(([, mark]) => mark === 'other' || mark === 'unreadable').map(([file, mark]) => ({ file, why: mark === 'other' ? 'repository' : mark }));
+				return { sha: await saveReviewed(this.#git, this.root, this.#main, from, files, message), left };
 			}
 			const left = await this.#git.add(this.root, this.home);
 			if (await this.#git.is(this.root, 'diff', '--cached', '--quiet', '--no-ext-diff')) return { sha: null, left };

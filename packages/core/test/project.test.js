@@ -219,3 +219,23 @@ test('模型把“只提交其中两个文件”误判为提交，或者用户�
 	await d.project.open(); await d.project.say('只提交其中两个文件'); assert.equal(d.project.ready, false); assert.equal(git(root, 'rev-list', '--count', 'HEAD'), '1');
 	put(root, { draft: 'v2' }); await Promise.all([d.project.say('提交'), d.project.say('提交')]); assert.equal(d.project.ready, false); assert.equal(git(root, 'rev-list', '--count', 'HEAD'), '1');
 });
+
+test('带引号、引用前缀或限制条件的提交与合并不是授权，原样点按钮才办理', async t => {
+	const {home}=folder(t);
+	for(const action of ['提交','合并']) {
+		const root=repo(), branch='previous'; if(action==='提交') put(root,{file:'uncommitted'});
+		else { git(root,'checkout','-qb',branch); git(root,'commit','-qm','previous','--allow-empty'); git(root,'checkout','-q','main'); }
+		const d=desk(t,{root,home,library:{earlier},history:()=>({branch}),decide:()=>action==='提交'?'commit':'merge'}); const before=git(root,'rev-parse','HEAD'); await d.project.open();
+		for(const text of [`“${action}”`,`> ${action}`,`\`${action}\``,`${action}前先等一下`]) { await d.project.say(text); assert.equal(git(root,'rev-parse','HEAD'),before,text); assert.equal(d.project.ready,false); }
+		await d.project.say(action); assert.equal(d.project.ready,true); assert.notEqual(git(root,'rev-parse','HEAD'),before);
+	}
+});
+
+test('旧任务不吞掉准备期间的新要求：重启恢复宿主编号、顺序和附件，接管过程只入队一次', async t => {
+	const { home }=folder(t),at=Date.now(),files=[{type:'file',name:'a.txt'}];
+	for(const tasks of [previous.slice(0,1),previous]) {
+		const root=repo(); put(root,{draft:'old'});const rows=[{who:'human',at,text:'已派过的旧任务',ref:'old'}, {who:'team',at,text:'是否提交',setup:true}, {who:'human',at,text:'新要求',ref:'new1',files},{who:'team',at,text:'已记下',setup:true},{who:'human',at,text:'新要求',ref:'new2'}];
+		const d=desk(t,{root,home,library:{earlier:()=>tasks},history:()=>({rows}),held:()=>true});await d.project.open();await d.project.say('直接开工'); await d.restart();
+		assert.deepEqual(d.project.view().queue.map(r=>[r.ref,r.text,r.files]),[['new1','新要求',files],['new2','新要求',[]]]);
+	}
+});

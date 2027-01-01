@@ -11,3 +11,10 @@ test('任务的编号和团队说的一样：发布了用任务中心的编号�
 	const shuffled = [3, 0, 2, 1].map((at) => Object.values(tasks)[at]), { goals } = goalProgress({ tasks, members: {}, stream: [] }, { createdAt: 0 }, shuffled);
 	assert.deepEqual(goals.map(({ title, taskIds, currentId }) => [title, taskIds, currentId]), [['一', ['core_T1', 'core_T2'], 'core_T2'], ['二', ['core_T3', 'core_T4'], 'core_T3']]);
 });
+
+test('接手旧项目后，目标进度只跟踪当前计划，不把旧版已结束、未迁入的目标算进去', () => {
+	const card = (id, number, status, goal) => ({id,number,status,goalPath:{firstNumber:number,id:goal,title:goal},blockedBy:[],updatedAt:10});
+	const tasks=[card('old',1,'done','旧版'),card('other',5,'cancelled','旧版没做完'),card('core_T5',10,'in_progress','G1')];
+	const state={core:{},tasks:Object.fromEntries(tasks.map(row=>[row.id,row])),members:{},stream:[]}; state.tasks.core_T5.core=true;
+	const result=goalProgress(state,{createdAt:1},tasks); assert.deepEqual(result.goals.map(g=>g.id),['G1']);assert.equal(result.completed,0); assert.equal(result.focus,'core_T5');
+});

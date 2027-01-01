@@ -33,7 +33,7 @@ export class Chat {
 	/** 会话没做完，放回去，排在最前面。 */
 	unhand(rows) { this.#store.tx(() => { for (const { id } of rows) this.#store.run("update chat set state='new', taken=null, turn=null, now=1 where id=? and state='taken'", id); }); }
 	/** 这句话是点头：接着就照提案做，排在最前面。 */
-	proceed(id, offer) { this.#store.tx(() => this.#store.run("update chat set state='new', taken=null, turn=null, now=1, offer=? where id=?", offer, id)); }
+	proceed(id, offer) { this.#store.tx(() => this.#store.run("update chat set state='new', taken=null, turn=null, now=1, offer=? where id=? and state in ('new','taken') and offer is null", offer, id)); }
 	/** 人类挑了排着队的一句，要它马上送出去。@returns {boolean} 已经轮到了、撤回了，就是 false */
 	sendNow(id) { return this.#store.tx(() => this.#store.run("update chat set now=1 where id=? and state='new'", id).changes > 0); }
 	/** 人类撤回还没轮到的一句。点了头的收不回来：提案已经生效了。 */

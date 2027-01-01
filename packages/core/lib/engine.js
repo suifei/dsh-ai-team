@@ -499,9 +499,14 @@ export class Engine {
 		if (!pending) no('No proposal is waiting for an answer');
 		if (row?.who !== 'human') no(row ? `chat ${said} was not said by the human` : `There is no chat ${said}`);
 		if (row.at < pending.at) no(`The human said that before they saw proposal #${pending.id}`);
+		const eligible = () => hub.list('chat', { id: said, state: 'taken', offer: null }).length === 1;
+		if (!eligible()) no(`chat ${said} has not been given to this session or has been withdrawn`);
 		if (!await this.#agreed(row, pending.id, signal)) no(`chat ${said} does not contain a yes. Ask the human to reply “confirm” if they agree`);
 		if (hub.pendingProposal()?.id !== pending.id) no(`Proposal #${pending.id} is no longer waiting for an answer`);
-		hub.tx(() => { hub.confirm(pending.id); hub.chat.proceed(said, pending.id); });
+		hub.tx(() => {
+			if (signal?.aborted || !eligible()) no(`chat ${said} is no longer being handled by this session`);
+			hub.confirm(pending.id); hub.chat.proceed(said, pending.id);
+		});
 		return pending.id;
 	}
 	/** 这句话里有没有答应这份提案。先照词认，再问模型，多长都问；问不到模型，开头说了“好、行”就算。点名的是别的提案，不算。 */

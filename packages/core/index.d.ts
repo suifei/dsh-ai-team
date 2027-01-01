@@ -137,8 +137,8 @@ export interface Library {
 
 /** 第一次接管一个已经在用的项目时，以前的情况。 */
 export interface History {
-	/** 以前的对话，旧的在前。setup 标出 tell 时 about.setup 为 true 的那些。 */
-	rows?: { who: 'human' | 'team'; text: string; files?: HostFile[]; at: number; setup?: boolean; ref?: string }[];
+	/** 以前的对话，旧的在前。setup 标出 tell 时 about.setup 为 true 的那些。pending 表示已经明确交给新团队、仍须排队的人类请求。replay 表示运行中已在宿主落账，重启时按 ref 核对是否漏收。 */
+	rows?: { who: 'human' | 'team'; text: string; files?: HostFile[]; at: number; setup?: boolean; ref?: string; pending?: boolean; replay?: boolean }[];
 	/** 创建项目时写的目标。 */
 	goal?: string;
 	/** 以前验收过的成果存放在哪个本地分支。 */

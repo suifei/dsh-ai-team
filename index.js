@@ -54,7 +54,7 @@ import { classifyLlmFailure, memberAttemptLimit, nextRequestAttempt, retryDecisi
 import { memberIdentity, unfinishedTasksFor } from './lib/domain/member-profile.js';
 import { ownerIdentity } from './lib/domain/owner-voice.js';
 import { sameModelRoute, modelAlert } from './lib/domain/member-config.js';
-import { blocksBlueprintTask, blueprintFingerprint, blueprintUseCases, buildTeamBlueprint, renderTeamBlueprint } from './lib/domain/team-blueprint.js';
+import { blocksBlueprintTask } from './lib/domain/team-blueprint.js';
 import { skillsOf } from './lib/dsh/member-about.js';
 import { findSkill, findSkillText, loadSkillContext } from './lib/runtime/skill-loader.js';
 import { skillKindForMember } from './lib/runtime/core-skill.js';
@@ -1546,7 +1546,7 @@ export function apply(ctx, config = {}) {
 			const { state } = runtime.service, core = usesCore(runtime);
 			if (core && !coreHost.get(runtime.id)?.ready) return;                // 还没开工，先不说
 			if (disposed || (!state.timers && !state.outbox && !Object.keys(state.pendingDecisionReplies ?? {}).length)) return;
-			if (state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) return;
+			if (!core && state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) return;
 			if (backgroundBusy.has(runtime.id)) {
 				// An interrupted sweep may already have seen the project stopped.
 				if (resumed) backgroundBusy.set(runtime.id, true);
@@ -4132,7 +4132,7 @@ export function apply(ctx, config = {}) {
 					}
 					// 团队列表（新建项目选团队、组队面板）；defaultTeam 是插件设置里的默认团队。
 					if (req.method === 'GET' && url.pathname === '/ai-team/api/teams') {
-						return send(res, { teams: listTeams(talentCatalog(diag)), defaultTeam: config?.teamPreset || DEFAULT_TEAM, blueprintUseCases });
+						return send(res, { teams: listTeams(talentCatalog(diag)), defaultTeam: config?.teamPreset || DEFAULT_TEAM, blueprintUseCases: [] });
 					}
 					// 组队：从人才里挑人建一个用户团队（只写用户根；新建撞名加序号，改写需 overwrite）。
 					if (req.method === 'POST' && url.pathname === '/ai-team/api/teams') {
@@ -4913,29 +4913,9 @@ export function apply(ctx, config = {}) {
 						if (body.type === 'project.create' || body.type === 'project.blueprint.preview') {
 							const input = projectInput(body.payload);
 							const { name, goal, workspacePath } = input;
-							const preview = body.type === 'project.blueprint.preview';
-							const blueprint = preview || body.payload?.blueprint !== undefined ? buildTeamBlueprint({ ...body.payload?.blueprint, goal }) : null;
-							if (blueprint) {
-								const id = preview ? ids.project() : body.payload?.blueprintId;
-								if (typeof id !== 'string' || !/^prj_[0-9A-HJKMNP-TV-Z]{22}$/.test(id)) {
-									return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: '请先预览试跑蓝图' } }, 400);
-								}
-								const fingerprint = blueprintFingerprint({ id, name, workspacePath, blueprint });
-								if (preview) {
-									diag.append({ ev: 'blueprint.previewed', id, useCase: blueprint.selected.kind, candidates: blueprint.candidates.filter((entry) => entry.work).length });
-									return send(res, { ok: true, id, fingerprint, markdown: renderTeamBlueprint(blueprint) });
-								}
-								if (body.payload?.blueprintFingerprint !== fingerprint) {
-									return send(res, { error: { code: 'E_CONFLICT', message: '答案有更新，请重新预览并确认蓝图' } }, 409);
-								}
-								const existing = projectRuntime(id)?.service.state.projects?.[id];
-								if (existing) {
-									const existingFingerprint = blueprintFingerprint({ id, name: existing.name, workspacePath: existing.workspacePath, blueprint: existing.blueprint });
-									if (fingerprint !== existingFingerprint) return send(res, { error: { code: 'E_CONFLICT', message: '蓝图对应的项目已存在' } }, 409);
-									return send(res, { ok: true, project: existing });
-								}
-								const next = await createOnce(id, fingerprint, () => activateProject(id, { ...input, blueprint }));
-								return send(res, { ok: true, project: next.service.state.projects[id] });
+							// 此入口创建的都是本机项目，不能生成一个后续步骤全由旧调度器处理的试跑项目。
+							if (body.type === 'project.blueprint.preview' || body.payload?.blueprint !== undefined) {
+								return send(res, { error: { code: 'E_INVALID_STATE', message: '本机项目不再使用旧版试跑流程。请创建普通项目，在主对话里说明样稿和验收要求。' } }, 409);
 							}
 							const team = typeof body.payload?.team === 'string' ? body.payload.team.trim() : '';
 							const key = typeof body.correlationId === 'string' && body.correlationId.trim() ? sha256Hex(body.correlationId) : null;

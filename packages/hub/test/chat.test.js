@@ -51,3 +51,7 @@ test('程序的话用人类的语言写：看他最近说的二十句；句子�
 	chat.hear('用中文'); chat.reply({ say: 'greeting' }); assert.equal(hub.list('chat').at(-1).text, 'zh:greeting:'); chat.reply('模型写的原样给'); assert.equal(hub.list('chat').at(-1).text, '模型写的原样给');
 	const { hub: work } = center(); work.myWork('A'); work.claim('A'); work.block('A', 1, '缺接口'); assert.deepEqual([work.talk(1)[0].body, work.talk(1, 'zh')[0].body, work.talk(1, 'fr')[0].body], ['Gave up: 缺接口', '放弃：缺接口', 'Gave up: 缺接口'], '没有的语言用英文');
 });
+
+test('已经撤回或处理过的消息不能通过确认动作重新入队', () => {
+	const { chat } = fresh();const id=chat.hear('旧的同意');chat.withdraw(id);chat.proceed(id, 3);chat.proceed(chat.hear('说过的', 'done'), 3);assert.deepEqual(chat.queue(),[]);
+});

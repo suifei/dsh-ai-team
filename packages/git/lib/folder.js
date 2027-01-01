@@ -1,6 +1,6 @@
 /** 人类自己的目录：主分支有了新内容，跟着更新；他没提交的，一律不碰。 */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, lstatSync, readlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { erase, kindOf, parents, replace, stamp } from './files.js';
 import { split } from './git.js';
@@ -77,9 +77,9 @@ export class Folder {
 }
 
 /** 内容变没变，看这个就知道。 */
-function markOf(path) {
+export function markOf(path) {
 	try {
-		const at = statSync(path); if (!at.isFile()) return 'other';
+		const at = lstatSync(path); if (at.isSymbolicLink()) return `link:${readlinkSync(path)}`; if (!at.isFile()) return 'other';
 		return at.size > BIG ? `${at.size} ${at.mtimeMs}` : createHash('sha1').update(readFileSync(path)).digest('hex');
 	} catch (error) { return error.code === 'ENOENT' || error.code === 'ENOTDIR' ? 'deleted' : 'unreadable'; }
 }

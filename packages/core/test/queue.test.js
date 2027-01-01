@@ -156,3 +156,14 @@ test('以前的话只带最近 30 句，正在答的这句总在里面', async (
 	const clock = { extra: 0, now: () => Date.now() + clock.extra }, p = await chatting(t, [], { clock }); for (let n = 1; n <= 20; n += 1) { p.say(`第 ${n} 句`); await p.calm(); clock.extra += 1000; }
 	const { brief } = talks(p).at(-1); assert.match(brief, /9 earlier lines left out here/); assert.match(brief, /human, not answered yet: 第 20 句/); assert.equal(asking(p).at(-1).length, 1);
 });
+
+test('确认只能依据已经交到当前会话的消息，不能猜排队的编号或用已撤回的同意', async t => {
+	let tried=0; const p=await chatting(t,[async s=>{await s.call('propose',PLAN);return '请确认';},async s=>{
+		for(const withdraw of [false,true]) {
+			const id=p.hub.chat.hear('同意'); if(withdraw)assert.equal(p.hub.chat.withdraw(id),true);
+			assert.match(await s.call('accept_proposal',{said:id}),/not been given|withdrawn/); tried++;
+			if(!withdraw)assert.equal(p.hub.chat.withdraw(id),true);
+		}
+		return '没有执行';
+	}]);p.say('先做方案');await p.calm();p.say('再解释一下');await p.calm();assert.equal(tried,2);assert.equal(p.hub.pendingProposal()?.id,1);assert.equal(p.hub.count('chat',{state:'withdrawn'}),2);
+});

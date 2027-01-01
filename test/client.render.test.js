@@ -4840,3 +4840,11 @@ test('本机项目：成员招回不再激活旧会话，新增成员录入个�
 	assert.equal(commands.find(row=>row.type==='member.add')?.payload.personality, '先画草图'); assert.ok(!commands.some(row=>row.type==='member.activate'));
 	pick('team:prompts'); assert.match(textOf(render()), /\.ai-team\/config.yaml/); assert.match(textOf(render()), /\.ai-team\/TEAM.md/);
 });
+
+test('看板数字只算四列里的任务：已取消和没有接着做的旧任务只留在任务中心', async () => {
+	const {render,find,tick,update}=await dispatchHarness({setup(data){coreProject(data);data.tasks.push({...data.tasks[0],number:9,id:'old',title:'升级前的旧任务',work:{state:'earlier'},status:'cancelled'});}});
+	const tab = name => byType(render(),'button').find(one=>one.props['data-tab']===name).props.onClick();
+	tab('board');await tick(); const board=()=>find(render(),'at-board-tools'); assert.match(textOf(board()),/4 项/);
+	update(find(board(),'input').props,'升级前的旧任务');assert.match(textOf(board()),/0 项/);assert.equal(byClass(render(),'at-card').length,0);
+	tab('center');await tick();assert.match(textOf(render()),/升级前的旧任务/);
+});

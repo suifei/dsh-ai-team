@@ -47,3 +47,11 @@ table('太长的切开：长一点点的不切；尽量在换行的地方切，�
 	[[['12345678', '12345678', '1234567890', ten, ten].join('\n'), 30], rows([1, 3, '12345678', '12345678', ten], [4, 5, ten, ten])], [[['12345678901234567890', ten, 'y'.repeat(31), 'z'].join('\n'), 30], rows([1, 1, '12345678901234567890'], [2, 2, ten], [3, 3, 'y'.repeat(30)], [3, 4, 'y', 'z'])], [[['y'.repeat(30), 'z'.repeat(30)].join('\n'), 30], rows([1, 1, 'y'.repeat(30)], [2, 2, 'z'.repeat(30)])],
 ]);
 test('一段大约 1500 字', () => { assert.equal(cut('a'.repeat(2000)).length, 1); assert.deepEqual(cut('a'.repeat(2001)).map((one) => one.text.length), [1500, 501]); });
+
+test('长行包含补充平面字符：按完整字符切分，不丢字、不产生空块或死循环', () => {
+	for (const text of ['😀'.repeat(2001), 'a'.repeat(1499) + '𠮷' + 'b'.repeat(720), 'abc😀'.repeat(640)]) {
+		const rows = cut(text); assert.equal(rows.map(row=>row.text).join(''),text);
+		for (const row of rows) { assert.ok(row.text.length > 0 && row.text.isWellFormed()); assert.ok([...row.text].length <= 1500); assert.deepEqual([row.from,row.to],[1,1]); }
+	}
+	assert.deepEqual(cut('文😀\n字😀\n𠮷😀\n末行',5).map(row=>[row.from,row.to]),[[1,2],[3,4]]);
+});

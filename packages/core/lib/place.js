@@ -13,8 +13,8 @@ export async function inspect(root, main, list = false) {
 	return probe.ready ? probe : { ...probe, what: KNOWN.has(probe.code) ? msg(probe.code, { ...probe, root, name: main }) : probe.why };
 }
 /** 建仓库会提交哪些文件，先给人类看。 */
-export const preview = (root) => Repo.preview(root, OURS);
-export const create = (root) => Repo.create(root, OURS);
+export const preview = (root, fingerprints = false) => Repo.preview(root, { ...OURS, fingerprints });
+export const create = (root, expected) => Repo.create(root, { ...OURS, expected });
 export const open = (root, main, options) => new Repo(root, { ...OURS, main, ...options });
 
 export const logText = (rows) => rows.map((row) => `${row.short} ${clock(row.time)} ${row.title}`).join('\n');

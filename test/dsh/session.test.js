@@ -145,7 +145,8 @@ async function opened(spec) {
 	const prompt = async (names) => section.complete ? [section.name] : (await (assemble ?? ((_a, _b, next) => next()))({}, {}, async () => ({ sections: [section.name, ...names].map((name) => ({ name })), variables: {} }))).sections.map((row) => row.name);
 	/** 宿主把这个会话里登记过的所有工具交给会话自己的工具表，模型看到的是表里留下的。 */
 	const table = (all) => { if (!root) return null; const drop = root.include({ get: (name) => all.find((tool) => tool.name === name), getAll: () => all }); assert.equal(typeof drop, 'function'); assert.throws(() => root.register({ name: 'late' }), /fixed set of tools/); return { shown: root.getAll({}).map((tool) => tool.name), get: (name) => root.get(name, {}) }; };
-	return { asked, log, emit, prompt, table, ask: (name) => guard({ name, arguments: {} }), finish: (failure, next = async () => undefined, signal = new AbortController().signal) => finish({ reason: { kind: 'error', failure }, signal }, next) };
+	const sdk = async (text) => (await assemble({}, {}, async () => ({ sections: [{name:'tools:sdk',text}], variables:{} }))).sections[0].text;
+	return { asked, log, emit, prompt, table, sdk, ask: (name) => guard({ name, arguments: {} }), finish: (failure, next = async () => undefined, signal = new AbortController().signal) => finish({ reason: { kind: 'error', failure }, signal }, next) };
 }
 
 test('会话里只有给这个角色的工具能用。别的插件直接加进会话的（比如电脑操控），宿主的白名单拦不住，由程序拒绝', async () => {
@@ -197,6 +198,10 @@ test('成员选了 PTC 模式：run_code 能用，工具说明留得住；别的
 	const others = ['persona', 'tools:ptc-only', 'tools:sdk', 'computer-use:dsh-cua'], ptc = await opened({ preset: 'ptc', baseTools: ['read'] });
 	assert.equal(ptc.ask('run_code'), undefined, '程序里的每次工具调用另外检查'); assert.match(ptc.ask('cua') ?? '', /You have not been given/);
 	assert.deepEqual(await ptc.prompt(others), ['ai-team', 'tools:ptc-only', 'tools:sdk']);
+	const entry = name => 'Available `run_code` tool `' + name + '`:\n\nDescription\n```ts\ntools.' + name + ': (args: {}) => string;\n```';
+	const original = ['SDK instructions', ...['cua','read','write'].map(entry)].join('\n\n');
+	assert.equal(await ptc.sdk(original), ['SDK instructions',entry('read')].join('\n\n'));
+	assert.equal(await ptc.sdk('No tools declared.'), 'No tools declared.');
 	assert.deepEqual(await (await opened({})).prompt(others), ['ai-team'], '普通模式下系统提示词由程序独占');
 });
 

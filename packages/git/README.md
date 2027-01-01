@@ -100,6 +100,8 @@ await copy.sync();      // → [{ file: 'a.txt', kind: 'marked' }, { file: 'logo
 
 `repo.dirty()` 是他没提交的文件和各自的指纹，指纹变了说明他又改了；`repo.here()` 是他现在开着哪个分支。
 
+由界面请求授权时，把 `await Repo.preview(root, { fingerprints: true })` 返回的快照交给 `Repo.create(root, { expected: 快照 })`。已有提交的项目在预览时保存 `from = await repo.head()` 和 `files = await repo.dirty()`，确认时调用 `repo.take(说明, { from, files })`。确认后清单、内容或基线有变化就重新预览。已经 `git init` 且有暂存内容时，请先手工完成第一次提交。
+
 `repo.take(说明)` 把他没提交的按现在的样子提交到主分支。只有主分支上的内容，别的目录里才看得到，所以开工以前他手上要是有没提交的成果，先给他看 `dirty()`，他同意了再收。同一个文件暂存后又改过、内部目录被强制暂存，或正在解决冲突时会拒绝提交。先自行处理索引，再重试。
 
 还有几个只看不改的：`head`、`contains`、`base`、`touched`、`diff`、`log`，和读文件的 `files`、`read`、`dates`：

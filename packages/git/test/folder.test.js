@@ -133,3 +133,11 @@ test('接管时同一文件有暂存版和工作版，或者自己的目录已�
 		const index = git(root, 'ls-files', '-s'); await assert.rejects(tree.take('not safe'), /staged|index/); assert.equal(await tree.head(), from); assert.equal(git(root, 'ls-files', '-s'), index);
 	}
 });
+
+test('只允许提交这次确认过的改动：文件清单、内容或基线变化都要重新预览', async () => {
+	const {root,tree,from}=await open(); put(root, { draft:'one' }); const preview={ from, files:await tree.dirty() };
+	for(const edit of [{draft:'two'},{draft:'one',more:'secret'}]) {
+		put(root,edit); await assert.rejects(tree.take('old',preview), /changed/); assert.equal(await tree.head(),from); assert.equal(git(root,'diff','--cached','--name-only'),'');
+	}
+	put(root,{more:null}); git(root,'commit','--allow-empty','-qm','new'); await assert.rejects(tree.take('old',preview),/changed/);
+});

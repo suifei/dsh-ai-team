@@ -76,3 +76,16 @@ test('几个程序同时打开同一个老库：只升级一次，谁都不出�
 	const file = old(t, LATER, AGREED), rows = await Promise.all(Array.from({ length: 6 }, () => elsewhere('const hub = new Hub(args[0]); console.log(JSON.stringify([hub.count("agreements"), hub.count("comments"), hub.list("attempts").length])); hub.close();', [file])));
 	assert.deepEqual(rows.map((row) => [row.code, row.err, row.out.trim()]), rows.map(() => [0, '', '[5,8,1]']));
 });
+
+test('早期第 1 版尚未加入消息队列和时间列：打开时补齐，未执行的确认仍排在后续输入之前', t => {
+	for(const confirmed of ['null','1']) {
+		const file = join(folder(t),'early.db'), first = new Hub(file);
+		const id=first.propose('做工具',[{id:'G1',text:'工具'}]); first.confirm(id);
+		first.chat.hear('同意','done'); first.chat.hear('补充'); first.tx(()=>first.set('confirmed', JSON.parse(confirmed))); first.close();
+		look(file,db=>db.exec(`${V1}; alter table chat drop column taken; alter table chat drop column now; alter table chat drop column offer; alter table chat drop column ref; alter table notices drop column answers;
+			alter table goals drop column at; alter table wbs drop column at; alter table issues drop column written_at; alter table proposals drop column settled; alter table kv drop column at`));
+		const hub=opened(t,file); assert.deepEqual(hub.chat.queue().map(row=>[row.text,row.offer]),confirmed==='null'?[['补充',null]]:[['同意',1],['补充',null]]);
+		assert.equal(hub.get('confirmed'),null); const ref=hub.chat.hear('新消息','new',[],{ref:'evt'});assert.equal(hub.list('chat',{id:ref})[0].ref,'evt');
+		hub.chat.notice('question','新问题'); assert.ok(hub.chat.untold()); hub.tx(()=>hub.set('a',1)); assert.ok(hub.since('a'));
+	}
+});
