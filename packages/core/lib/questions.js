@@ -70,6 +70,22 @@ export const CREATING = {
 	},
 	words: { create: ['@confirm', '@yes', '@go', ...CREATE], no: '@no', other: ['@stop', '@wait'] },
 };
+/** 接手旧项目。模型只帮助理解意图；改动仓库另需明确授权。 */
+export const IMPORTING = {
+	instructions: 'A program is waiting before it starts work on an existing project. It has offered to bring earlier work into the main branch by committing files or merging a branch. The content is what the human wrote. Which instruction did they give?',
+	criteria: {
+		commit: 'Explicitly commit the files now, without conditions.',
+		merge: 'Explicitly merge the branch now, without conditions.',
+		skip: 'Start from the existing main branch without bringing in the earlier work now.',
+		other: 'Anything else, including a bare yes, no, continue or wait, a question, a condition, quoted words, or an instruction about some other work.',
+	},
+	words: {
+		commit: ['提交', '提交改动', '提交这些文件', 'commit files', 'commit changes', 'コミット', '커밋'],
+		merge: ['合并', '合併', '合并分支', 'merge branch', 'マージ', '병합'],
+		skip: ['直接开工', '直接開工', 'start without importing', 'skip import', 'そのまま開始', '그대로 시작'],
+		other: ['@yes', '@confirm', '@no', '@go', '@stop', '@wait'],
+	},
+};
 /** 程序问过哪个是主分支。 */
 export const mainBranch = (names) => ({
 	instructions: 'The human has been asked which one of these is the main branch of the project. The content is what the human replied. Which one is it?',

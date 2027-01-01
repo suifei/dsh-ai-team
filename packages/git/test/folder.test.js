@@ -45,6 +45,20 @@ test('人类切到了别的分支：不动他的文件；切回来以后照常�
 	const more = await next(tree, to, { 'a.txt': '更新\n' }); assert.equal(await tree.advance(to, more), true); git(root, 'checkout', '-q', '--detach', to); assert.deepEqual(await tree.catchUp(), []); assert.equal(read(root, 'a.txt'), '新\n', '停在某个提交上看，也不动'); git(root, 'checkout', '-q', '-f', 'main'); assert.deepEqual(await tree.catchUp(), []); assert.deepEqual([read(root, 'a.txt'), status(root)], ['更新\n', []]);
 });
 
+test('把人类没提交的收进主分支：改过、暂存过、删掉、新建的都算，忽略的和自己放东西的目录不算；别人刚合进来的不会被退回去', async () => {
+	const { root, tree, from } = await open({ ...BASE, 'a.txt': '旧\n', 'b.txt': '旧\n', 'gone.txt': '旧\n' }), to = await next(tree, from, { 'a.txt': '别人的\n' }); assert.equal(await tree.advance(from, to), true);
+	put(root, { 'b.txt': '人类改的\n', 'staged.txt': '暂存的\n', '新的/[n].txt': '新建的\n', 'deps/x.js': '忽略的\n', '.workbench/config.yaml': '自己的\n', 'gone.txt': null, '里面/的/.keep': '' }); git(root, 'add', 'staged.txt'); git(join(root, '里面'), 'init', '-q'); assert.equal(await tree.here(), 'main');
+	const { sha, left } = await tree.take('人类的'); assert.equal(sha, await tree.head()); assert.deepEqual(left, [{ file: '里面/', why: 'repository' }]); assert.equal(git(root, 'rev-parse', `${sha}^`), to); assert.equal(git(root, 'log', '-1', '--format=%an %s'), '张三 人类的');
+	assert.deepEqual(git(root, 'show', '--format=', '--name-status', '--no-renames', sha).split('\n').sort(), ['A\tstaged.txt', 'A\t新的/[n].txt', 'D\tgone.txt', 'M\tb.txt']); assert.deepEqual(await tree.read(['a.txt', 'b.txt']), ['别人的\n', '人类改的\n']); assert.equal(read(root, 'a.txt'), '别人的\n', '顺便跟上了主分支'); assert.deepEqual(await tree.take('没有了'), { sha: null, left });
+});
+
+test('开着别的分支、停在某个提交上、合并做到一半：不收，什么都不动', async () => {
+	const { root, tree } = await open(), before = () => [git(root, 'for-each-ref'), git(root, 'ls-files', '-s'), status(root)], still = async (rule) => { const was = before(); await assert.rejects(tree.take('不行'), rule); assert.deepEqual(before(), was); };
+	put(root, { 'a.txt': '人类的\n' }); git(root, 'checkout', '-q', '-b', '手头/的'); assert.equal(await tree.here(), '手头/的'); await still(/the branch 手头\/的 open, not main/); git(root, 'commit', '-qam', '手头的'); git(root, 'checkout', '-q', '--detach'); assert.equal(await tree.here(), null); await still(/no branch open/);
+	git(root, 'checkout', '-q', 'main'); put(root, { 'a.txt': '另一种\n' }); git(root, 'commit', '-qam', '另一种'); assert.throws(() => git(root, 'merge', '-q', '手头/的')); assert.match(read(root, 'a.txt'), /<{7}/); await still(/in the middle of a merge/); git(root, 'merge', '--abort'); assert.deepEqual(await tree.take('没有了'), { sha: null, left: [] });
+	git(root, 'tag', 'main'); assert.equal(await tree.here(), 'main', '有个标签也叫 main');
+});
+
 test('看有没有改动时不占锁，也不写索引：人类同时在用 git，不会因为我们报错', async () => {
 	const { root, tree } = await open(), index = join(root, '.git', 'index'), file = join(root, 'src/core.js');
 	utimesSync(file, new Date(0), new Date(0)); const before = readFileSync(index); assert.deepEqual(await tree.dirty(), {}); assert.ok(before.equals(readFileSync(index)), '索引被重写了，说明占过锁');
@@ -110,4 +124,12 @@ test('读提交里的文件：很多、很大、二进制的、空的、名字�
 	put(root, { 'bin.dat': Buffer.from([0, 255, 10, 13, 0]) }); git(root, 'add', 'bin.dat'); git(root, 'update-index', '--add', '--cacheinfo', `160000,${await tree.head()},子模块`); git(root, 'commit', '-qm', '再加'); const now = await tree.files(); assert.equal(now.has('子模块'), false); assert.equal(now.size, Object.keys(files).length + 5);
 	const names = [...Object.keys(files), '子模块', '很长的目录名字', '没有']; assert.deepEqual(await tree.read(names), [...Object.values(files), null, null, null]); assert.deepEqual(await tree.read([]), []); assert.equal((await tree.read(['bin.dat']))[0].length, 5); await assert.rejects(tree.files('没有这个'), /not a tree|Not a valid object/i);
 	const more = await next(tree, await tree.head(), { 'empty.txt': '有了\n' }), then = await tree.files(more); assert.deepEqual([...then].filter(([file, id]) => now.get(file) !== id).map(([file]) => file), ['empty.txt']); assert.deepEqual(await tree.read(['empty.txt'], more), ['有了\n']);
+});
+
+test('接管时同一文件有暂存版和工作版，或者自己的目录已被强制暂存：拒绝整批提交，不丢暂存版', async () => {
+	for (const privateFile of [false, true]) {
+		const { root, tree, from } = await open(), file = privateFile ? '.workbench/config.yaml' : 'a.txt';
+		put(root, { [file]: 'already staged\n' }); git(root, 'add', '-f', '--', file); if (!privateFile) put(root, { [file]: 'newer\n' });
+		const index = git(root, 'ls-files', '-s'); await assert.rejects(tree.take('not safe'), /staged|index/); assert.equal(await tree.head(), from); assert.equal(git(root, 'ls-files', '-s'), index);
+	}
 });

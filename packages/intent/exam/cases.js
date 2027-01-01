@@ -4,6 +4,76 @@
  * 改了词表或者题目，就到这里加几句新的说法，尤其是认错过的那一种。
  */
 const TEXTS = {
+	importing: {
+		commit: `提交
+提交改动
+提交这些文件
+commit
+commit files
+コミット
+커밋
+现在就把这批文件提交到主分支吧
+请按当前内容做一次本地提交
+把改动都存成一个提交
+这些改动都确认过了，现在提交
+Please commit those files right away
+Make a local commit of everything shown
+Commit the current files to the main branch now
+表示されたファイルを今コミットしてください`,
+		merge: `合并
+合併
+合并分支
+merge
+merge branch
+マージ
+병합
+可以把原来的集成分支合进主分支了
+把审核过的旧分支合过来吧
+现在合入旧成果
+请立即合并那个分支
+Go ahead and merge the earlier branch now
+Please merge the integration branch into main
+Merge those changes into the main branch
+이전 브랜치를 지금 병합해 주세요`,
+		skip: `直接开工
+直接開工
+skip import
+start without importing
+保留文件原样，按当前主分支开工
+这些先放一边，用主分支的代码开始做
+就用仓库里已经提交的代码开始工作
+这批不带过去了，直接开始
+Don't import anything, start from main
+Start with what is already on main and leave these files alone
+Leave the branch alone and start now
+Commence sans importer les changements
+Empieza sin importar los cambios`,
+		other: `好
+继续
+no
+先停一下
+先不要提交
+能不能先看看差异？
+合并会不会覆盖我的文件？
+如果没有冲突就合并
+“提交”按钮要放在右边
+等我把密钥删了再提交
+稍后我自己合并
+我已经提交过了
+只提交其中两个文件
+请给导出命令增加一个选项
+I already merged that branch
+Wait until the tests pass before merging
+What will the commit include?
+Do not commit anything yet
+Can you show me the diff first?
+Create a merge button
+Only commit the README
+Do not merge it
+Merge after my review
+¿Se puede deshacer la operación?
+まだコミットしないでください`,
+	},
 	approval: {
 		'accept': `
 中，就照这个整吧

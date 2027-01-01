@@ -27,7 +27,10 @@ export async function work(root) {
 	}
 	for (const name of repo.copies()) await repo.close(name, { keep: name === '甲' });
 
-	const files = git(root, 'ls-tree', '-r', '--name-only', 'main').split('\n').sort(); assert.deepEqual(files, ['.gitignore', 'README.md', 'a.txt', 'src/b.js', '甲 的.txt'].sort()); assert.equal(git(root, 'show', 'main:a.txt'), DONE.trimEnd());
+	const took = (await merged()).includes('收下'), files = git(root, 'ls-tree', '-r', '--name-only', 'main').split('\n').sort(), mine = ['.gitignore', 'README.md', 'a.txt', 'src/b.js', '甲 的.txt']; assert.deepEqual(files, [...mine, ...(took ? ['随手记.txt'] : [])].sort()); assert.equal(git(root, 'show', 'main:a.txt'), DONE.trimEnd());
 	assert.deepEqual((await merged()).filter((title) => title.startsWith('合并')), ['合并甲', '合并乙'], '各合并一次'); for (const [file, text] of Object.entries(HUMAN)) assert.equal(read(root, file), text, `人类的 ${file}`); assert.equal(read(root, 'a.txt'), DONE, '人类的目录跟上了');
-	assert.deepEqual(git(root, 'status', '--porcelain', '-uall').split('\n').sort(), [' M README.md', '?? 随手记.txt']); assert.equal(git(root, 'worktree', 'list').split('\n').length, 1); assert.deepEqual(repo.copies(), []);
+	if (!took) assert.deepEqual(Object.keys(await repo.dirty()).sort(), ['README.md', '随手记.txt']); assert.equal(git(root, 'worktree', 'list').split('\n').length, 1); assert.deepEqual(repo.copies(), []);
+
+	// 最后，人类同意把他手上的也收进来
+	await repo.take('收下'); assert.equal(git(root, 'status', '--porcelain', '-uall'), ''); assert.equal((await merged()).filter((title) => title === '收下').length, 1, '只收一次'); for (const [file, text] of Object.entries(HUMAN)) assert.deepEqual([read(root, file), await repo.read([file])], [text, [text]], file);
 }

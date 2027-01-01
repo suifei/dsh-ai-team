@@ -795,7 +795,7 @@ Found in 11 places, 8 records, the best match first. Each is marked with when it
 ═══ read_memory：找“CSV”
 Found in 3 places, 3 records, the best match first. Each is marked with when it was last changed; it is now 2026-03-05 09:27:00.000. Give the id to read the original, or both id and find to see every place in one record:
 - #4 | 2026-03-05 09:19:00.000, Declared exceptions: - a file outside the scope, package.json: 要加一个命令 - tests to be deleted, tests/csv.t.mjs: 不再支持 CSV
-- chat 3 | 2026-03-05 09:03:00.000, human: 不要 CSV，用 JSON。样例在附件里。 (file 样例.json at /附件/样例.json) (image 截图.png) (image)
+- chat 3 | 2026-03-05 09:03:00.000, human: 不要 CSV，用 JSON。样例在附件里。 (file 样例.json) (image 截图.png) (image)
 - proposal 1 | 2026-03-05 09:02:00.000, replaced by a newer proposal, Text: 方案一：数据存成 CSV。 好处是能直接用表格软件打开，代价是并发写会互相覆盖。
 (Cannot be read right now, so this may be incomplete: session 3.)
 

@@ -115,3 +115,14 @@ test('索引文件坏了、被删了：重新打开自己重建，查到的一�
 	await p.engine.stop(); const page = readFileSync(file); page.fill(0x5a, 200); writeFileSync(file, page); await p.reopen(); same(await ask()); assert.ok(p.logs.some((row) => row.ev === 'core.memory.fail' && row.what === 'index'), '留下记录');
 	await p.engine.stop(); for (const tail of ['', '-wal', '-shm']) rmSync(`${file}${tail}`, { force: true }); await p.reopen(); same(await ask()); assert.equal(p.hub.agreements.active().length, 1);
 });
+
+test('项目和附件的绝对目录只给定位用：目录名里有任务号，不能算正文命中；文件名、备注能查到', async (t) => {
+	const p = await project({ autostart: false, library: { path: () => '/tokenpath917/receipt.csv' } }); t.after(p.close);
+	const marker = 'T9path987', root = join(p.root, marker), kit = { ...p.engine.kit, repo: { root } };
+	kit.memory = openMemory(kit, mkdtempSync(join(p.engine.repo.dir, 'm-')), () => {}); t.after(() => kit.memory.close());
+	p.hub.tx(() => p.hub.set('human_files', { 'rates.txt': { mark: 'a', use: 'use', note: 'pricelist917' } }));
+	p.hub.chat.recall('human', '参考附件', [{ type: 'file', name: 'receipt.csv' }]);
+	assert.ok((await readMemory(kit, { id: 'project' })).includes(join(root, 'rates.txt'))); assert.match(await readMemory(kit, { id: 'conversation' }), /tokenpath917/);
+	for (const find of [marker, 'tokenpath917']) assert.match(await readMemory(kit, { find }), /^Nothing found/);
+	assert.match(await readMemory(kit, { find: 'pricelist917' }), /- project \|/); assert.match(await readMemory(kit, { find: 'receipt.csv' }), /- chat \d+ \|/);
+});

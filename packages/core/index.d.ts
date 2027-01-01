@@ -123,6 +123,8 @@ export interface TranscriptStep {
 
 /** 宿主里的资料，都只读，都可以不给。所有成员共享。写得出 time（最后一次改是什么时候，毫秒）的就写：查出来的每一条都带着时间，成员靠它判断哪一条是后来的。 */
 export interface Library {
+	/** 接管以前的任务。原来的编号、要求、结果、讨论和最后更新的时间，只供查阅，不重新派发。 */
+	earlier?(): { number: number; title: string; state: 'done' | 'open' | 'cancelled'; text: string; time?: number | null }[];
 	/** 按编号要一次会话的经过，从头到尾。 */
 	transcript?(ref: string): Promise<TranscriptStep[]>;
 	/** 技能和 MCP。id 写成 “skill 名字” 或 “MCP 名字”，about 是一句说明，load 打开时才调。 */
@@ -136,10 +138,14 @@ export interface Library {
 /** 第一次接管一个已经在用的项目时，以前的情况。 */
 export interface History {
 	/** 以前的对话，旧的在前。setup 标出 tell 时 about.setup 为 true 的那些。 */
-	rows?: { who: 'human' | 'team'; text: string; files?: HostFile[]; at: number; setup?: boolean }[];
+	rows?: { who: 'human' | 'team'; text: string; files?: HostFile[]; at: number; setup?: boolean; ref?: string }[];
 	/** 创建项目时写的目标。 */
 	goal?: string;
-	/** 以前没做完的任务的标题，只供参考。 */
+	/** 以前验收过的成果存放在哪个本地分支。 */
+	branch?: string;
+	/** 以前用过的最大编号，包括已经删除的任务。 */
+	lastNumber?: number;
+	/** 只知道标题的旧宿主使用。有 library.earlier 时优先使用完整记录。 */
 	leftovers?: string[];
 	/** 项目本来就停着。 */
 	stopped?: boolean;
@@ -148,7 +154,7 @@ export interface History {
 export interface About {
 	/** proposal 提案，question 提问，reply 回复，stalled 做不下去，down 模型服务断了……setup 是程序当场的回答，没有存进任务库。 */
 	kind: string;
-	/** 第几条通知。和 view().waiting 里的 id 对得上，看得出哪一句还在等他。setup 的没有。 */
+	/** 第几条通知。和 view().waiting 里的 id 对得上，看得出哪一句还在等他。开工前的问题用负数，其余 setup 消息没有。 */
 	id?: number;
 	/** 开工之前的问答。以后作为 History 交回来时要带上这个标记。 */
 	setup: boolean;
@@ -305,7 +311,7 @@ export interface ProjectView {
 	/** 正等着人类回答的提案。他说“确认提案 #编号”，就算同意这一份。 */
 	proposal: { id: number; text: string; goals: { id: string; text: string }[]; at: number } | null;
 	/** 等着人类的，旧的在前：没回答的提案和提问，做不下去、要他来定的事（stalled）。id 就是 tell 时 about 里的那个。 */
-	waiting: { id: number; kind: 'proposal' | 'question' | 'stalled'; text: string; issue: number | null; at: number; proposal?: number }[];
+	waiting: { id: number; kind: 'proposal' | 'question' | 'stalled' | 'setup'; options?: string[]; text: string; issue: number | null; at: number; proposal?: number }[];
 	/** 人类说了、PMO 还没答完的话，按处理的先后。working 正在处理，now 马上送进正在跑的会话，waiting 排着队。 */
 	queue: { id: number; ref: string | null; text: string; files: HostFile[]; at: number; state: 'working' | 'now' | 'waiting' }[];
 	/** 每个成员开过的会话，新的在前。 */

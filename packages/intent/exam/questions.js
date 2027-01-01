@@ -1,8 +1,23 @@
 /**
- * 四道例题，场景是一个团队在给人类干活。答案见 cases.js，拿来考词表，也考你接的模型。
+ * 五道例题，场景是一个团队在给人类干活。答案见 cases.js，拿来考词表，也考你接的模型。
  * 说明和选项写得窄，拿不准的都落到最后一项。改了一个字也要重新考一次：node exam/run.js。
  */
 export const QUESTIONS = {
+	importing: {
+		instructions: 'A program is waiting before it starts work on an existing project. It has offered to bring earlier work into the main branch by committing files or merging a branch. The content is what the human wrote. Which instruction did they give?',
+		criteria: {
+			commit: 'Explicitly commit the files now, without conditions.',
+			merge: 'Explicitly merge the branch now, without conditions.',
+			skip: 'Start from the existing main branch without bringing in the earlier work now.',
+			other: 'Anything else, including a bare yes, no, continue or wait, a question, a condition, quoted words, or an instruction about some other work.',
+		},
+		words: {
+			commit: ['提交', '提交改动', '提交这些文件', 'commit files', 'commit changes', 'コミット', '커밋'],
+			merge: ['合并', '合併', '合并分支', 'merge branch', 'マージ', '병합'],
+			skip: ['直接开工', '直接開工', 'start without importing', 'skip import', 'そのまま開始', '그대로 시작'],
+			other: ['@yes', '@confirm', '@no', '@go', '@stop', '@wait'],
+		},
+	},
 	approval: {
 		instructions: 'A software team has sent its proposal to the human and is waiting for an answer. The content is the message that the human wrote. What does the human do with the proposal?',
 		criteria: {

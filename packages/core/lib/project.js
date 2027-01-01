@@ -4,17 +4,19 @@
  * 目录还不能开工时（没有仓库、没有提交、认不出主分支……），先和人类把它说清楚。这期间说的话都记着，开工后交给 PMO。
  * 宿主要给什么、能调什么，见 README.md 和 index.d.ts。
  */
+import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import { decide as pick } from '#intent';
 import { chooseMain, loadConfig } from './config.js';
 import { decide, HOLD } from './decide.js';
 import { Engine } from './engine.js';
 import { languageFor, msg, reasonOf, render } from './messages.js';
-import { CREATING, mainBranch } from './questions.js';
-import { create, inspect, preview } from './place.js';
+import { CREATING, IMPORTING, mainBranch } from './questions.js';
+import { create } from './place.js';
+import { bringIn, NEEDS_MAIN, NEEDS_REPO, prepare } from './takeover.js';
 import { sessionsOf, storyOf, viewOf } from './view.js';
 
-const NEEDS_REPO = new Set(['no_repo', 'no_commit']), NEEDS_MAIN = new Set(['no_main', 'main_gone']);
+const importing = (step) => step?.code === 'commit' || step?.code === 'merge';
 /** 开工前说过、一直没人回应的话，隔了多久就不再当成新的要求。 */
 const RECENT = 24 * 3600_000;
 /** 关闭时等宿主把正在说的话接住，最多等这么久。没接住的下次打开再说。 */
@@ -26,7 +28,8 @@ export class Project {
 	#line = Promise.resolve();       // 开工、人类的话、启停，一件一件来，连着说几句也不会乱
 	#out = Promise.resolve();        // 说给人类听的，一句交到了再交下一句。干活的不等它：宿主的界面可能正等着 say 返回
 	#telling = null;
-	#asked = null;                   // 开工前最后问的是哪个问题
+	#asked = null;                   // 开工前问过的那一份，连同当时的文件指纹或分支提交
+	#skipped = new Set();            // 明确说不要带进来的那一份，不包括后续改动
 	#coming = [];                    // 人类刚说的、还在排队的话
 	#early = [];                     // 开工前说的、要等开工以后处理的话
 	#heard = [];                     // 开工前说过的每句话，新的在前。只用来看人类用哪种语言
@@ -73,16 +76,17 @@ export class Project {
 
 	async #open() {
 		if (this.#engine) return;
-		const { root, home, session, roster, library, vectors, offLimits, held, limit, now, log, changed } = this.#host, { language } = this, config = loadConfig(root, home), probe = await inspect(root, config.main);
+		const { root, home, session, roster, library, vectors, offLimits, held, limit, now, log, changed } = this.#host, { language } = this, config = loadConfig(root, home), probe = await prepare(this.#host, config.main, language, this.#skipped);
 		if (!probe.ready) {
-			if (this.#asked !== probe.code) { this.#asked = probe.code; this.#answer(await this.#offer(probe)); }
+			if (this.#asked?.key !== probe.key) this.#offer(probe);
 			return;
 		}
 		this.#asked = null;
 		const engine = await Engine.open({ root, main: probe.main, home, config, language, session, roster, library, vectors, offLimits, held, limit, now, log, changed: () => { changed(); queueMicrotask(() => this.#deliver()); } });
 		if (this.#closing) { await engine.stop(); return; }
+		try { engine.hub.tx(() => this.#adopt(engine.hub, probe.main)); }
+		catch (error) { await engine.stop(); throw error; }
 		this.#engine = engine;
-		this.#adopt(probe.main);
 		if (this.#halted && engine.hub.paused !== 'human') engine.hub.pause({ byHuman: true });
 		for (const row of this.#early.splice(0)) engine.say(row.text, row.files, row.note, { ref: row.ref });
 		if (this.#awake) engine.start();
@@ -90,33 +94,41 @@ export class Project {
 		changed();
 		this.#deliver();
 	}
-	async #offer({ code, what: why, branches }) {
-		if (NEEDS_REPO.has(code)) return msg('offer_create', { why, files: code === 'no_repo' ? await preview(this.#host.root) : [] });
-		return NEEDS_MAIN.has(code) ? msg('offer_main', { why, branches }) : msg('offer_fix', { why });
+	#offer(step, detail = null) {
+		const id = -randomInt(1, 2 ** 47), text = [detail, step.what].filter(Boolean).map((what) => render(what, this.language)).join('\n\n');
+		const waiting = { id, kind: 'setup', text, issue: null, at: this.#host.now(), options: step.options };
+		this.#asked = { ...step, waiting }; this.#host.changed();
+		this.#speak(text, { kind: 'setup', setup: true, id }).catch(this.#lost);
 	}
 
 	/** 第一次接管：以前的对话带进来当背景；没人回应过的话，还有创建项目时写的目标，交给 PMO；本来停着的保持停着。 */
-	#adopt(main) {
-		const { hub } = this.#engine, known = [...this.#early, ...this.#coming], own = (row) => known.some((one) => one.text === row.text);
+	#adopt(hub, main) {
+		const known = [...this.#early, ...this.#coming], own = (row) => known.some((one) => one.ref && row.ref ? one.ref === row.ref : one.text === row.text);
 		if (hub.get('adopted')) return;
-		const { rows = [], goal = '', leftovers = [], stopped = false } = this.#host.history();
+		const { rows = [], goal = '', leftovers = [], stopped = false, lastNumber = 0, branch } = this.#host.history();
+		const earlier = this.#host.library?.earlier?.() ?? [], unfinished = earlier.filter((row) => row.state === 'open').map((row) => `#${row.number} ${row.title}`);
+		hub.numberFrom(1 + earlier.reduce((n, row) => Math.max(n, row.number), lastNumber));
 		// 建仓库、选主分支的一问一答，程序已经处理完，不是给 PMO 的话。只认程序问过之后的回答：平时说的“好”要留着
 		let asked = false;
 		const talk = rows.filter((row) => {
 			if (row.setup) { asked = true; return false; }
 			if (row.who !== 'human') { asked = false; return true; }
-			return !(asked && (this.#settled.has(row.text) || pick(row.text, CREATING).pick === 'create' || pick(row.text, mainBranch([main])).pick === main));
+			return !(asked && (this.#settled.has(row.ref ?? row.text) || ['commit', 'merge', 'skip'].includes(pick(row.text, IMPORTING).pick) || pick(row.text, CREATING).pick === 'create' || pick(row.text, mainBranch([main])).pick === main));
 		});
 		// 开工前重启过，内存里的话会丢：最后几句还没人回应的补回来。宿主已经直接送来的不算，免得说两遍
-		const waiting = talk.slice(talk.findLastIndex((row) => row.who !== 'human') + 1).filter((row) => !own(row) && this.#host.now() - row.at < RECENT);
+		const waiting = earlier.length ? [] : talk.slice(talk.findLastIndex((row) => row.who !== 'human') + 1).filter((row) => !own(row) && this.#host.now() - row.at < RECENT);
 		for (const row of talk) if (!waiting.includes(row) && !own(row)) hub.chat.recall(row.who === 'human' ? 'human' : 'team', row.text, row.files, row.at);
-		if (leftovers.length > 0) hub.chat.recall('system', `Tasks that were not finished before. They were not carried over and are listed for reference only:\n${leftovers.map((title) => `- ${title}`).join('\n')}`);
+		if (branch) hub.chat.recall('system', `Previously accepted work was kept on ${branch}. Check the current main branch before assuming that work is present.`);
+		if (unfinished.length) {
+			hub.chat.recall('system', `These earlier tasks are unfinished. Nobody is working on them. Read each by number with read_memory and check the current code before proposing a new plan. Do not assume the old work has been merged.\n${unfinished.map((title) => `- ${title}`).join('\n')}`);
+			hub.chat.notice('question', msg('previous_open', { reasons: unfinished }));
+		} else if (!earlier.length && leftovers.length > 0) hub.chat.recall('system', `Tasks that were not finished before. They were not carried over and are listed for reference only:\n${leftovers.map((title) => `- ${title}`).join('\n')}`);
 		if (stopped) hub.pause({ byHuman: true });
 		// 有的界面会把目标当第一句话再发一遍，不能交给 PMO 两次
 		const aim = goal.trim(), said = [...talk, ...known].map((row) => row.text);
-		if (aim && leftovers.length === 0 && talk.every((row) => row.who === 'human') && !said.some((text) => text.includes(aim))) { hub.chat.hear(`Project goal: ${aim}`); this.#goal = aim; }
+		if (aim && !earlier.length && leftovers.length === 0 && talk.every((row) => row.who === 'human') && !said.some((text) => text.includes(aim))) { hub.chat.hear(`Project goal: ${aim}`); this.#goal = aim; }
 		for (const row of waiting) hub.chat.hear(row.text, 'new', row.files);
-		hub.tx(() => hub.set('adopted', true));
+		hub.set('adopted', true);
 	}
 
 	// ---------------------------------------------------------------- 人类
@@ -127,7 +139,7 @@ export class Project {
 	 * @returns {Promise<'paused'|'confirmed'|'resumed'|'heard'|'queued'|'setup'|'failed'|undefined>} 程序当场做了什么
 	 */
 	say(text, { files = [], note = '', now = false, ref = null } = {}) {
-		const row = { text, files, note, ref };
+		const row = { text, files, note, ref, asked: this.#asked?.waiting.id };
 		this.#coming.push(row);
 		return this.#next(async () => {
 			this.#coming.shift();
@@ -146,20 +158,42 @@ export class Project {
 		const { session, roster, root, held, log } = this.#host;
 		return (await decide({ session: held?.() ? undefined : session, roster, cwd: root, log, signal: AbortSignal.timeout(HOLD) }, text, { [name]: question }))[name].pick;
 	}
-	async #branch(text) {
-		const names = (await inspect(this.#host.root)).branches ?? [], one = await this.#ask('main', mainBranch(names), text);
-		return names.includes(one) ? one : null;
-	}
-	/** 还没开工时，先看这句话是不是在回答程序的问题。不是的先记下，开工后交给 PMO。 */
+	/** 先确认问题还有效。两次点击、后来才到的答复，都不能拿去回答下一问。 */
 	async #settle(row) {
-		const { root } = this.#host, before = this.#asked;
-		this.#heard.unshift(row.text);
-		const main = NEEDS_MAIN.has(before) ? await this.#branch(row.text) : null;
-		if (main) { this.#settled.add(row.text); chooseMain(root, main); this.#asked = null; this.#answer(msg('main_is', { name: main, file: join(root, '.ai-team', 'config.yaml') })); }
-		else if (NEEDS_REPO.has(before) && await this.#ask('creating', CREATING, row.text) === 'create') { this.#settled.add(row.text); await create(root); this.#asked = null; }
-		else this.#early.push(row);
+		const { root, home } = this.#host, before = this.#asked, code = before?.code;
+		if (!before?.options.includes(row.text.trim())) this.#heard.unshift(row.text);
+		const settled = () => this.#settled.add(row.ref ?? row.text);
+		if (!before || row.files.length || row.asked !== before.waiting.id) this.#early.push(row);
+		else if (importing(before)) {
+			const exact = pick(row.text, IMPORTING).pick;
+			const choice = exact ?? await this.#ask('importing', IMPORTING, row.text);
+			if (exact === code || exact === 'skip') {
+				settled();
+				const current = await prepare(this.#host, loadConfig(root, home).main, this.language, this.#skipped);
+				if (current.key === before.key) {
+					if (exact === 'skip') this.#skipped.add(current.key);
+					else {
+						const detail = await bringIn(current);
+						if (detail) {
+							const next = await prepare(this.#host, loadConfig(root, home).main, this.language, this.#skipped);
+							if (!next.ready) { this.#offer(next, detail); return 'setup'; }
+							this.#answer(detail);
+						}
+					}
+				}
+			} else if (!exact && (!choice || choice === 'other')) this.#early.push(row);
+			else settled();
+		} else if (NEEDS_MAIN.has(code)) {
+			const main = before.options.includes(row.text.trim()) ? row.text.trim() : await this.#ask('main', mainBranch(before.options), row.text);
+			if (before.options.includes(main)) { settled(); chooseMain(root, main); this.#asked = null; this.#answer(msg('main_is', { name: main, file: join(root, '.ai-team', 'config.yaml') })); }
+			else this.#early.push(row);
+		} else if (NEEDS_REPO.has(code) && await this.#ask('creating', CREATING, row.text) === 'create') {
+			settled(); const current = await prepare(this.#host, loadConfig(root, home).main, this.language, this.#skipped);
+			if (current.key === before.key) await create(root);
+			this.#asked = null;
+		} else this.#early.push(row);
 		await this.#open();
-		if (!this.#engine && before && this.#asked === before) this.#answer(msg('noted', { next: msg(NEEDS_REPO.has(before) ? 'next_create' : NEEDS_MAIN.has(before) ? 'next_main' : 'next_fix') }));
+		if (!this.#engine && before && this.#asked === before) this.#answer(importing(before) ? msg('next_import') : msg('noted', { next: msg(NEEDS_REPO.has(code) ? 'next_create' : NEEDS_MAIN.has(code) ? 'next_main' : 'next_fix') }));
 		return 'setup';
 	}
 	/** 界面上的“停止”和“继续”按钮，和说“停”“继续”一样。 */
@@ -169,7 +203,7 @@ export class Project {
 	/** 和人类说话用哪种语言。开工以后由任务库判断，之前看他说过的话。 */
 	get language() {
 		if (this.ready) return this.#engine.hub.chat.language;
-		return languageFor([...this.#heard, ...(this.#host.history().rows ?? []).filter((row) => row.who === 'human').slice(-20).reverse().map((row) => row.text)], this.#host.language);
+		return languageFor([...this.#heard, ...(this.#host.history().rows ?? []).filter((row) => row.who === 'human' && !this.#settled.has(row.ref ?? row.text)).slice(-20).reverse().map((row) => row.text)], this.#host.language);
 	}
 	#speak(text, about) { const sent = this.#out.then(() => this.#host.tell(text, about)); this.#out = sent.catch(() => {}); return sent; }
 	#lost = (error) => this.#host.log({ ev: 'core.tell.fail', message: error?.message ?? String(error) });
@@ -193,9 +227,9 @@ export class Project {
 	get load() { return { running: this.ready ? this.#engine.hub.runs.busy : 0, limit: this.#engine?.limit ?? null, max: this.#engine?.config.max_sessions ?? null }; }
 	/** human 人类叫停了；goal 目标正在修订；null 没有停。 */
 	get paused() { return this.ready ? this.#engine.hub.paused : this.#halted ? 'human' : null; }
-	/** 目标、任务、留言、共识、谁在忙、什么在等人类，文字都用人类的语言写好。每次都是重新读的，改了也没有用。没开工时都是空的。 */
+	/** 目标、任务、留言、共识、谁在忙、什么在等人类，文字都用人类的语言写好。每次都是重新读的，改了也没有用。没开工时只有准备阶段的问题。 */
 	view() {
-		return { ready: this.ready, paused: this.paused, ...(this.ready ? viewOf(this.#engine.hub) : { goals: [], tasks: [], agreements: [], proposal: null, waiting: [], queue: [], sessions: [] }) };
+		return { ready: this.ready, paused: this.paused, ...(this.ready ? viewOf(this.#engine.hub) : { goals: [], tasks: [], agreements: [], proposal: null, waiting: this.#asked && !this.#closing ? [structuredClone(this.#asked.waiting)] : [], queue: [], sessions: [] }) };
 	}
 	/** 一条任务从头到尾：走过的每一步、每次尝试、开过的会话。id 是计划里的编号，没有这一条是 null。 */
 	task(id) { return this.ready ? storyOf(this.#engine.hub, id) : null; }

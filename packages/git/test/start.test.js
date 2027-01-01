@@ -14,6 +14,7 @@ const NOBODY = { GIT_CONFIG_GLOBAL: join(folder(), 'none'), GIT_CONFIG_SYSTEM: j
 
 test('能用的：认得出主分支', async () => {
 	assert.deepEqual(await Repo.inspect(repo()), { ready: true, main: 'main' }); assert.deepEqual(await Repo.inspect(repo(BASE, { branch: 'master' })), { ready: true, main: 'master' }); assert.deepEqual(await Repo.inspect(repo(BASE, { branch: '主线/一' })), { ready: true, main: '主线/一' }, '只有一个分支，就是它');
+	const tagged = repo(); git(tagged, 'tag', 'main'); assert.deepEqual(await Repo.inspect(tagged, { list: true }), { ready: true, main: 'main', branches: ['main'] });
 	const two = repo(BASE, { branch: 'develop' }); git(two, 'branch', 'feature'); const probe = await Repo.inspect(two); assert.equal(probe.code, 'no_main'); assert.deepEqual(probe.branches, ['develop', 'feature']); assert.deepEqual(await Repo.inspect(two, { main: 'develop' }), { ready: true, main: 'develop' });
 	git(two, 'update-ref', 'refs/remotes/origin/develop', 'HEAD'); git(two, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/develop'); assert.deepEqual(await Repo.inspect(two), { ready: true, main: 'develop' }, '远端写明了默认分支'); git(two, 'branch', 'main'); git(two, 'branch', 'master'); assert.deepEqual(await Repo.inspect(two), { ready: true, main: 'develop' });
 	const gone = await Repo.inspect(two, { main: 'trunk' }); assert.equal(gone.code, 'main_gone'); assert.match(gone.why, /trunk/); assert.deepEqual(gone.branches, ['develop', 'feature', 'main', 'master']);

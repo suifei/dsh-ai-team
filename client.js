@@ -121,7 +121,7 @@ window.__ModuleLoader__.load({
 			queueRemove: '删除', queueRemoveHint: '不要这条了，团队不会看到它', queueLate: '这条已经轮到了，正在处理。',
 			turn_working: '正在处理', turn_now: '已插话，下一步就看到',
 			taskForwarded: '已交给负责人，由他写验收标准、发布任务。',
-			work_planned: '计划中', work_blocked: '卡住了', work_changes_requested: '返工中', work_merging: '正在合并',
+			work_left: '升级前没做完', work_earlier: '未移入新计划', workLeftHint: '当前无人处理。要继续，请在对话里告诉负责人。', work_planned: '计划中', work_blocked: '卡住了', work_changes_requested: '返工中', work_merging: '正在合并',
 			workStuck: '卡在哪', workMeant: '留给 {name}', workTries: '已试 {n} 次', workReturns: '退回过 {n} 次', workBest: '最好的一次：{best}',
 			workDetail: '要做什么', workAccept: '验收标准', workChecks: '验收命令', workMerged: '已合进主分支，提交 {commit}',
 			askProposal: '等你确认', askQuestion: '等你回答', askStalled: '等你拿主意', askConfirm: '确认提案 #{n}', askNumber: '提案 #{n}', askCount: '{n} 件事等你回答',
@@ -970,7 +970,7 @@ window.__ModuleLoader__.load({
 			queueRemove: 'Delete', queueRemoveHint: 'Drop this message. The team never sees it', queueLate: 'This message is already being worked on.',
 			turn_working: 'Working on it', turn_now: 'Sent to the session at work, seen at its next step',
 			taskForwarded: 'Passed to the project lead, who writes the acceptance criteria and publishes the task.',
-			work_planned: 'Planned', work_blocked: 'Stuck', work_changes_requested: 'Reworking', work_merging: 'Merging',
+			work_left: 'Unfinished before upgrade', work_earlier: 'Not in the new plan', workLeftHint: 'Nobody is working on this. Ask the lead to continue in the conversation.', work_planned: 'Planned', work_blocked: 'Stuck', work_changes_requested: 'Reworking', work_merging: 'Merging',
 			workStuck: 'What is in the way', workMeant: 'kept for {name}', workTries: 'Attempts: {n}', workReturns: 'Sent back: {n}', workBest: 'Best so far: {best}',
 			workDetail: 'What to do', workAccept: 'Acceptance criteria', workChecks: 'Acceptance commands', workMerged: 'Merged into the main branch, commit {commit}',
 			askProposal: 'Waiting for your confirmation', askQuestion: 'Waiting for your answer', askStalled: 'Waiting for your decision', askConfirm: 'Confirm proposal #{n}', askNumber: 'proposal #{n}', askCount: 'Waiting for you: {n}',
@@ -3903,10 +3903,10 @@ window.__ModuleLoader__.load({
 		}
 
 		/** 新核心的任务，四个大状态里面还分得更细：卡住、返工、合并、还没发布。 */
-		const WORK = { planned: 'idle', blocked: 'danger', changes_requested: 'warn', merging: 'warn' };
+		const WORK = { left: 'warn', earlier: 'idle', planned: 'idle', blocked: 'danger', changes_requested: 'warn', merging: 'warn' };
 		const workMeta = (status, work) => Object.hasOwn(WORK, work?.state) ? { label: 'work_' + work.state, tone: WORK[work.state] } : statusMeta(status);
 		/** 卡在哪、试过几次、退回几次、最好的一次到了哪。没开始的、做完的没有。 */
-		const workNote = (t, work) => !work || ['done', 'void'].includes(work.state) ? '' : [work.stuck, work.meant && tf(t, 'workMeant', { name: work.meant }), work.tries > 0 && tf(t, 'workTries', { n: work.tries }),
+		const workNote = (t, work) => work?.state === 'left' ? t('workLeftHint') : !work || ['done', 'void'].includes(work.state) ? '' : [work.stuck, work.meant && tf(t, 'workMeant', { name: work.meant }), work.tries > 0 && tf(t, 'workTries', { n: work.tries }),
 			work.returns > 0 && tf(t, 'workReturns', { n: work.returns }), work.best && tf(t, 'workBest', { best: work.best })].filter(Boolean).join(' · ');
 
 		function StatusPill({ t, status, size, needsHumanQa, gitIntegration, work }) {
@@ -4115,15 +4115,16 @@ window.__ModuleLoader__.load({
 				MarkdownText ? h(MarkdownText, { text, labels, variant: 'compact' }) : text);
 		}
 
-		const ASK = { proposal: 'askProposal', question: 'askQuestion', stalled: 'askStalled' };
+		const ASK = { setup: 'askQuestion', proposal: 'askProposal', question: 'askQuestion', stalled: 'askStalled' };
 		/** 这一句在等人类：提案点一下就同意，别的直接在下面写。回答过了就不再显示。 */
 		function MessageAsk({ t, ask, onConfirm }) {
 			const [busy, setBusy] = React.useState(false);
-			const confirm = async () => { setBusy(true); try { await onConfirm(ask); } finally { setBusy(false); } };
+			const confirm = async (value = '确认') => { setBusy(true); try { await onConfirm(ask, value); } finally { setBusy(false); } };
 			const proposal = ask.kind === 'proposal';
 			return h('div', { className: 'at-ask', 'data-ask': ask.kind },
 				h('span', { className: 'at-pill at-tone-warn' }, t(ASK[ask.kind])),
-				proposal ? h('button', { type: 'button', className: 'at-btn at-btn-primary at-btn-small', disabled: busy, onClick: confirm }, withIco('check', tf(t, 'askConfirm', { n: ask.proposal }))) : null,
+				proposal ? h('button', { type: 'button', className: 'at-btn at-btn-primary at-btn-small', disabled: busy, onClick: () => confirm() }, withIco('check', tf(t, 'askConfirm', { n: ask.proposal }))) : null,
+				(ask.options ?? []).map(value => h('button', { key: value, type: 'button', className: 'at-btn at-btn-small', disabled: busy, onClick: () => confirm(value) }, value)),
 				h('span', { className: 'at-ask-hint' }, t(proposal ? 'askProposalHint' : 'askQuestionHint')));
 		}
 
@@ -6969,6 +6970,7 @@ window.__ModuleLoader__.load({
 			return h('div', { className: 'at-decision at-coredecision' },
 				h(MessageBody, { t, text: question.text }),
 				proposal ? h('button', { type: 'button', className: 'at-btn at-btn-primary at-btn-small', disabled: busy, onClick: () => send(question.options[0]) }, withIco('check', tf(t, 'askConfirm', { n: item.ref.proposal }))) : null,
+				!proposal && (question.options ?? []).map(value => h('button', { key: value, type: 'button', className: 'at-btn at-btn-small', disabled: busy, onClick: () => send(value) }, value)),
 				areaControl({ className: 'at-decisionnote', rows: 2, value: text, disabled: busy, placeholder: t(proposal ? 'askChange' : 'askReply'), 'aria-label': t(proposal ? 'askChange' : 'askReply'), onChange: (event) => setText(event.target.value) }),
 				h('button', { type: 'button', className: cx('at-btn at-btn-small', !proposal && 'at-btn-primary'), disabled: busy || !text.trim(), onClick: () => send(text.trim()) }, busy ? t('saving') : t('askSend')));
 		}
@@ -7816,7 +7818,7 @@ window.__ModuleLoader__.load({
 					return h('details',{key:filter+'-'+event.seq+'-'+i,className:'at-historyitem','data-event-id':event.id,
 						onToggle:e=>{ if(e.currentTarget===e.target) history.onRecord(event,e.currentTarget.open); }},
 						h('summary', null, event.author ? h(Avatar,{name:event.author,size:20,human:event.actor?.kind==='human'}) : null,
-							(event.author??'')+' · #'+event.seq+' '+(event.source?t('centerSource'):labels[event.activity ?? event.type]?label(event):event.type==='thread/posted'?t('notifyThread'):event.type)+' · '+fmtTime(event.at)),
+							(event.author ? event.author+' · ' : '')+'#'+event.seq+' '+(event.source?t('centerSource'):labels[event.activity ?? event.type]?label(event):event.type==='thread/posted'?t('notifyThread'):event.type)+' · '+fmtTime(event.at)),
 						event.actor?.memberId && event.actor.kind!=='human' ? author(event) : null,
 						h(MessageBody, { t, text: event.text }), attempt(event), (event.relatedTasks??[]).map(relation),
 						(event.refs ?? []).map(id => {
@@ -11344,8 +11346,8 @@ window.__ModuleLoader__.load({
 				if (scopeRef.current === 'inbox') openTask(card);
 			}
 			/** 同意提案，和在对话里回“确认提案 #N”一样。这一版已经换掉了，服务器会说清楚。 */
-			async function confirmProposal(ask) {
-				try { await runCommand('decision.answer', { itemId: ask.id, answers: [{ id: 'reply', value: '确认' }] }); }
+			async function confirmProposal(ask, value = '确认') {
+				try { await runCommand('decision.answer', { itemId: ask.id, answers: [{ id: 'reply', value }] }); }
 				catch (error) { say(error?.message ?? String(error)); }
 				await reloadData().catch(error => say(error.message));
 			}

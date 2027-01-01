@@ -2,12 +2,21 @@ name: Packages
 on:
   push:
     branches: ['fix/**', 'feat/**']
-    paths:
+    paths: &tested
       - 'packages/**'
+      - 'test/**'
+      - 'lib/**'
+      - '*.js'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'cordis.patch.yml'
+      - 'skills/**'
+      - 'talents/**'
+      - 'teams/**'
+      - 'locale/**'
       - '.github/workflows/packages.yml'
   pull_request:
-    paths:
-      - 'packages/**'
+    paths: *tested
   workflow_dispatch:
 
 permissions:
@@ -24,7 +33,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
         node: ['22.19', '24']
-        package: [intent, git, hub, memory, core]
+        package: [intent, git, hub, memory, core, plugin]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -47,9 +56,13 @@ jobs:
       - name: Dependencies of the core
         if: matrix.package == 'core'
         run: npm install --prefix packages/core --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+      - name: Dependencies of the plugin
+        if: matrix.package == 'plugin'
+        run: npm install --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
       # Windows 上起一个进程慢得多，核心的测试要 4 倍的时间
       - name: Test
         env:
+          TEST_DIR: ${{ matrix.package == 'plugin' && 'test' || format('packages/{0}/test', matrix.package) }}
           CORE_TEST_WAIT: ${{ runner.os == 'Windows' && '180000' || '60000' }}
           POWER_EVERY: ${{ runner.os == 'Windows' && '120' || '40' }}
-        run: node --test --test-reporter=spec --test-timeout=1800000 "packages/${{ matrix.package }}/test/*.test.js"
+        run: node --test --test-reporter=spec --test-timeout=1800000 "${{ env.TEST_DIR }}/**/*.test.js"

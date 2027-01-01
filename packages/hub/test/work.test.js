@@ -53,6 +53,12 @@ test('留给一个人的任务再多，也不占着别人的名额：他手上�
 	hub.myWork('A'); hub.myWork('B'); assert.deepEqual(out(), ['T1', 'T2', 'T6', 'T7'], '一共四个名额，A 占两个'); assert.equal(hub.claim('A').length, 2); assert.equal(hub.claim('B').length, 2);
 	finish(hub, hub.issueOf('T1').id); hub.publish(); assert.deepEqual(out(), ['T2', 'T6', 'T7', 'T3'], '做完一条，补一条'); hub.offline('A'); hub.publish(); assert.equal(out().length, 4, 'A 走了，名额少了，已经发的不收回');
 });
+test('任务的编号接着以前在别处编过的往下排：说了更小的也不往回走；说得不对就退回，什么都不变', () => {
+	const { hub } = center({ quota: 1, leaves: ['T1', 'T2', 'T3', 'T4'].map((id) => LEAF(id)) }), ids = () => hub.list('issues').map((row) => row.id), next = () => { hub.myWork('A'); finish(hub, hub.claim('A')[0]); hub.publish(); return ids(); };
+	hub.numberFrom(8); hub.publish(); hub.myWork('A'); assert.deepEqual(ids(), [8]); assert.equal(hub.issueOf('T1').id, 8); hub.numberFrom(3); assert.deepEqual(next(), [8, 9]); hub.numberFrom(10); assert.deepEqual(next(), [8, 9, 10]); hub.numberFrom(20); assert.deepEqual(next(), [8, 9, 10, 20]);
+	for (const bad of [0, -1, 1.5, NaN, '7', null]) assert.match(refused(() => hub.numberFrom(bad)), /whole number greater than 0/); assert.deepEqual(hub.history(8).map((row) => row.step).slice(0, 2), ['published', 'claimed']);
+});
+
 test('登记了项目命令，要跑得通才发布编程任务，先发的只有负责修好它的；没登记的不受影响；答复类的也不受影响', () => {
 	const c = center({ leaves: [LEAF('普通'), LEAF('修命令', { setup: true }), LEAF('写方案', { kind: 'reply' })] }), { hub } = c, seen = () => hub.list('issues').map((row) => row.leaf); hub.commandsVerified(false, 'npm test: not found'); hub.myWork('A'); assert.deepEqual(seen(), ['修命令', '写方案']); assert.equal(hub.get('commands_detail'), 'npm test: not found');
 	hub.setCommands(COMMANDS); assert.equal(hub.get('commands_ok'), null, '换了命令，要重新试'); assert.deepEqual(seen(), ['修命令', '写方案']); hub.commandsVerified(true); assert.deepEqual(seen(), ['修命令', '写方案', '普通']);
@@ -145,4 +151,8 @@ test('目标下面的任务全部关闭、至少做成一条，才算闭环；�
 test('两种停法各记各的：人类叫停的只有人类能解除；改完目标还停着的，等人类说继续', () => {
 	const { hub } = center({ leaves: [LEAF('T1'), LEAF('T2', { deps: ['T1'] })] }); hub.myWork('A'); hub.claim('A'); const id = hub.propose('改', [GOAL]); hub.confirm(id); hub.pause({ confirm: id }); assert.equal(hub.paused, 'goal'); hub.pause({ byHuman: true }); assert.equal(hub.paused, 'human'); assert.deepEqual(hub.resume({ changes: [{ issue: 1, action: 'keep' }] }), []); assert.equal(hub.paused, 'human', '计划照样存下'); hub.resume({ byHuman: true }); assert.equal(hub.paused, null);
 	hub.pause({ byHuman: true }); hub.submit('A', 1, { mode: 'code', head: HEAD, note: '好了' }); assert.equal(hub.dispatch('Q'), null); assert.equal(refused(() => hub.verdict('Q', 1, { head: HEAD, pass: true })), 'Work is paused');
+});
+
+test('接管旧编号和写入历史是同一个事务，失败就一起回滚', () => {
+	const { hub } = center(); assert.throws(() => hub.tx(() => { hub.numberFrom(12); throw Error('导入中断'); }), /导入中断/); hub.myWork('A'); assert.equal(hub.issueOf('T1').id, 1);
 });

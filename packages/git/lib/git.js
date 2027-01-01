@@ -90,8 +90,9 @@ export class Git {
 	 * 把目录里现在的内容全部暂存。收不进来的跳过，其余照收：一个文件读不了，不能让所有人的成果都存不下来。
 	 * @returns {Promise<{ file: string, why: 'repository'|'unreadable' }[]>} 跳过的。repository：那个目录自己带着 .git，git 只会记下它是哪个提交，里面的文件一个都不收
 	 */
-	async add(dir) {
-		const { stderr, error } = await this.run(dir, ['add', '-A', '--ignore-errors'], { ok: false }), left = new Map(), take = (rule) => [...stderr.matchAll(rule)].map((row) => row[1]);
+	async add(dir, exclude) {
+		// 排除以点开头的内部目录。用 [.]，否则一些版本的 git 会把被忽略的字面前缀也当成要求加入的目录。
+		const { stderr, error } = await this.run(dir, ['add', '-A', '--ignore-errors', ...(exclude ? ['--', '.', `:(exclude,top,glob)[.]${exclude.slice(1)}/**`] : [])], { ok: false }), left = new Map(), take = (rule) => [...stderr.matchAll(rule)].map((row) => row[1]);
 		for (const name of take(/^warning: adding embedded git repository: (.+?)\/?$/gm)) { await this.run(dir, ['update-index', '--force-remove', '--', name]); left.set(`${name}/`, 'repository'); }
 		const failed = take(/^error: unable to index file '(.+)'$/gm);
 		for (const name of failed) if (existsSync(join(dir, name))) left.set(name, name.endsWith('/') ? 'repository' : 'unreadable');      // 刚才还在、现在没了的，是别的程序的临时文件

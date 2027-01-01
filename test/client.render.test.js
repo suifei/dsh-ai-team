@@ -4816,3 +4816,14 @@ test('新核心的项目：卡住、返工看得出来，任务里写着卡在�
 	const {default:nothing,...slots}=find(render(),'Concurrency').props; assert.equal(slots.projectId,'prj_t'); assert.match(textOf(find(render(),'at-concurrency')),/1\/3/); assert.equal(find(render(),'at-concurrency-queue'),undefined); find(render(),'at-concurrency').props.onClick(); assert.match(textOf(find(render(),'at-concurrency-dialog')),/项目设置8.*max_sessions/s);
 	byType(render(),'button').find((one)=>one.props['data-tab']==='main').props.onClick(); await settle(); find(render(),'at-goalbutton').props.onClick({}); assert.match(textOf(find(render(),'at-goal-dialog')),/G2 能导出 CSV/); assert.equal(find(render(),'at-flow-trigger'),undefined);
 });
+
+test('接管项目：主对话与收件箱都有这一次的选项，点哪一项只发哪一项', async () => {
+	const options = ['提交', '直接开工'], id = 'core_-5432';
+	const { commands, render, find, tick } = await dispatchHarness({ setup(data) {
+		coreProject(data); data.stream[0].ask = { id, kind: 'setup', options }; data.stream[0].body = '旧项目有本地修改';
+		const item = data.inbox[0]; item.id = id; item.ref.core = 'setup'; item.ref.questions[0] = { id: 'reply', text: data.stream[0].body, options }; data.quadrants.q1.inboxIds[0] = id;
+	}, post: () => ({ ok: true, json: async () => ({ ok: true }) }) });
+	const click = async (box, label) => { const button = byType(box, 'button').find(one=>textOf(one) === label); assert.ok(button, label); button.props.onClick(); for (let n=0; n<6; n++) { await tick(); render(); } };
+	await click(byClass(render(),'at-ask')[0], '直接开工'); find(render(),'at-pending').props.onClick(); await tick(); await click(byClass(render(),'at-inboxitem')[0], '提交');
+	assert.deepEqual(commands.map(({ type, payload }) => [type, payload.itemId, payload.answers[0].value]), [['decision.answer',id,'直接开工'],['decision.answer',id,'提交']]);
+});

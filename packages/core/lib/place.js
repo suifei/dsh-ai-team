@@ -8,8 +8,8 @@ const OURS = { home: '.ai-team', label: 'issue' };
 const KNOWN = new Set(['no_folder', 'no_git', 'no_identity', 'no_repo', 'no_commit', 'too_wide', 'not_top', 'unusable', 'no_main', 'main_gone', 'main_elsewhere']);
 
 /** 能不能在这里开工。不能的话，code 是原因的代号，what 是说给人类听的话。main：配置里写明的主分支。 */
-export async function inspect(root, main) {
-	const probe = await Repo.inspect(root, { ...OURS, main: main || undefined });
+export async function inspect(root, main, list = false) {
+	const probe = await Repo.inspect(root, { ...OURS, main: main || undefined, list });
 	return probe.ready ? probe : { ...probe, what: KNOWN.has(probe.code) ? msg(probe.code, { ...probe, root, name: main }) : probe.why };
 }
 /** 建仓库会提交哪些文件，先给人类看。 */

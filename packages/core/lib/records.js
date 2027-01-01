@@ -39,6 +39,15 @@ function taskRecord(hub, leaf) {
 	return { id: issue ? `#${issue.id}` : leaf.id, also, title: `Task ${leaf.id}${issue ? ` #${issue.id}` : ''} “${issue?.title ?? leaf.title}”`, time: Math.max(...parts.map((row) => row.time ?? 0)) || null, parts, ...(leaf.state === 'void' ? { flag: 'cancelled' } : {}) };
 }
 
+/** 接手以前的任务沿用原来的编号。旧要求和讨论是背景，不是新团队要照做的指令。 */
+function earlierRecords({ library, hub }) {
+	return (library.earlier?.() ?? []).filter((row) => !hub.issue(row.number)).map(({ number, title, state, time, text }) => {
+		const status = state === 'open' ? 'unfinished, not carried over' : state;
+		return { id: `#${number}`, also: [String(number)], title: `Earlier task #${number} “${title}” (${status})`, time,
+			flag: `historical record: ${status}`, parts: [{ at: 'Earlier requirements and progress', text }] };
+	});
+}
+
 /** 点了头的，从点头那一刻起算；没点头的，算它写出来的时间。 */
 const planned = (row) => row.state === 'confirmed' ? row.settled ?? row.at : row.at;
 const planRecord = (row) => ({ id: `proposal ${row.id}`, title: `Proposal ${row.id} (${PLAN[row.state]})`, time: planned(row), ...(row.state === 'superseded' ? { flag: PLAN.superseded } : {}), parts: [{ at: 'Text', text: row.text }, { at: 'Goals', text: listing(row.goals.map((goal) => `${goal.id}: ${goal.text}`), '') }] });
@@ -47,6 +56,7 @@ const planRecord = (row) => ({ id: `proposal ${row.id}`, title: `Proposal ${row.
 const fileText = (library, file) => { const at = library.path(file); return [file.type === 'image' ? 'image' : 'file', file.name, at && `at ${at}`].filter(Boolean).join(' '); };
 const chatRecord = ({ hub, library }) => { const rows = hub.chat.conversation(); return { id: 'conversation', title: 'Conversation between the human and the PMO', parts: [{ text: turns(rows), quiet: true }, ...rows.map((row) => ({
 	at: row.kind === 'proposal' ? `proposal ${row.id}` : speaker(row), time: row.at, text: row.kind === 'proposal' ? `${short(row.text, 200)} (${PLAN[row.state]}; the full text is in “proposal ${row.id}”)` : [row.text, ...(row.files ?? []).map((file) => `(${fileText(library, file)})`)].join('\n'),
+	...(row.files?.length ? { searchText: [row.text, ...row.files.map((file) => `(${[file.type, file.name].filter(Boolean).join(' ')})`)].join('\n') } : {}),
 	...(row.kind ? {} : { id: `chat ${row.id}` }), quiet: row.kind === 'proposal' }))] }; };
 
 /** 会话按步给出。整份打开时每步只露开头，原文另存成文件：一次会话有几十万字，全放出来看不完，也只有开头几步看得到。跑完的不会再变，抄一次就够。 */
@@ -62,9 +72,12 @@ const docLine = (row) => `${row.file}${row.time ? ` (${clock(row.time)})` : ''}$
 /** 不属于哪条任务的项目情况：命令试跑的结果、互相影响的测试、不是系统合并的提交、人类放在主目录里的文件。 */
 function projectRecord({ hub, repo, now }) {
 	const { build, test, integration } = hub.commands ?? {}, files = Object.entries(hub.get('human_files') ?? {}), changed = (file) => statSync(join(repo.root, file), { throwIfNoEntry: false })?.mtimeMs, part = (at, key, text) => ({ at, time: hub.since(key), text });
+	// 目录的绝对路径只在打开原文时给人定位。索引里只放相对路径，免得目录名恰好是某个任务号。
+	const lines = files.map(([file, row]) => ({ file, time: changed(file), title: row.note, ignored: row.use === 'ignore' }));
+	const listed = (full) => listing(lines.map((row) => docLine({ ...row, file: full ? join(repo.root, row.file) : row.file }) + (row.ignored ? ' (has nothing to do with the project)' : '')), '');
 	return { id: 'project', title: 'Commands and state of the project', parts: [{ at: 'Status', time: now(), text: boardRows(hub).system }, part('Project commands', 'commands', hub.commands && `Build: ${build}\nTest: ${test}\nIntegration test: ${integration}`), part('Result of the trial run', 'commands_detail', hub.get('commands_detail')),
 		part('Commands that pass alone but fail when several run at the same time', 'flaky', listing(hub.get('flaky') ?? [], '')), part('Commits on the main branch that the program did not merge', 'outside', hub.get('outside')),
-		part('Files the human put into the main folder without committing them', 'human_files', listing(files.map(([file, row]) => `${docLine({ file: join(repo.root, file), time: changed(file), title: row.note })}${row.use === 'ignore' ? ' (has nothing to do with the project)' : ''}`), ''))] };
+		{ ...part('Files the human put into the main folder without committing them', 'human_files', listed(true)), searchText: listed(false) }] };
 }
 
 /** 人类在界面上写的长期记忆。常驻指令和偏好开工时已经带上，其余的要用再查。 */
@@ -86,7 +99,7 @@ export function sources(kit) {
 		{ name: 'memory', alias: alias('memory'), records: () => kit.library.standing().map(standingRecord), list: (when) => list('memory', 'Memory', kit.library.standing().map(standingRecord).map((one) => ({ at: [one.title, when(one.id)].filter(Boolean).join(', '), text: one.parts[0].text }))) },
 		{ name: 'agreement', alias: alias('agreement'), records: () => hub.list('agreements').reverse().map((row) => agreedRecord(hub, row)), list: () => list('agreements', 'Agreements', [{ at: 'In force', text: listing(hub.agreements.active().map((row) => `${agreedLine(row)}\n  Reason: ${row.why}`), 'None yet') }, { at: 'Not reviewed yet, not in force', text: listing(hub.list('agreements', { state: 'draft' }).map(agreedLine), '') },
 			{ at: 'No longer in force; open them only for the history', text: hub.list('agreements', { state: 'replaced' }).map((row) => `agreement ${row.id}`).join(', ') }]) },
-		{ name: 'task', alias: alias('task'), records: () => hub.list('wbs').map((leaf) => taskRecord(hub, leaf)), list: contents },
+		{ name: 'task', alias: alias('task'), records: () => [...hub.list('wbs').map((leaf) => taskRecord(hub, leaf)), ...earlierRecords(kit)], list: contents },
 		{ name: 'proposal', alias: alias('proposal'), records: () => hub.list('proposals').reverse().map(planRecord), list: () => list('proposals', 'Proposals', hub.list('proposals').map((row) => ({ at: planRecord(row).title, time: planned(row), text: row.text }))) },
 		{ name: 'chat', alias: alias('chat'), records: () => [chatRecord(kit)] },
 		{ name: 'project', alias: alias('project'), records: () => [projectRecord(kit)] },
@@ -104,6 +117,7 @@ export async function index(kit) {
 	const section = (name, rows, empty) => rows.length > 0 || empty ? `## ${name}\n${listing(rows, empty)}` : '';
 	return [`The records the whole team shares. Give an id to read one, find to search all of them by keywords, or both to search in that one only. It is now ${clock(kit.now())}.\n${system}`,
 		section('Goals and tasks', goals.map(({ goal, state, tasks }) => [`${goal.id} (${state}${confirmedAt(goal)}): ${short(goal.text)}`, ...tasks].join('\n  - ')), 'No goals yet'),
+		section('Earlier tasks (history only)', earlierRecords(kit).map((row) => `${row.title}${row.time ? `, ${clock(row.time)}` : ''}`)),
 		section('Agreements', agreed.map(agreedLine), 'None yet'), section('Proposals', plans.map((row) => `proposal ${row.id} (${PLAN[row.state]}, ${clock(planned(row))}): ${short(row.text)}`)),
 		section('Conversation', said.length > 0 ? [`conversation: what the human and the PMO said, ${count(said.length, 'line')}, the latest ${clock(said.at(-1).at)}`] : []),
 		section('Reference', ['project: result of the trial run, tests that get in each other’s way, files the human put into the main folder', docLine({ file: TEAM_PAGE, time: kit.team.time, title: `team rules, ${ALWAYS}` }), ...(standing.length > 0 ? [`memory: ${count(standing.length, 'entry', 'entries')} written by the human; the id “memory” lists them`] : []),

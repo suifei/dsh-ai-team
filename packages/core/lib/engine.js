@@ -90,7 +90,7 @@ export class Engine {
 		this.#limit = limit;
 		this.slots = limiter(() => this.limit);
 		this.kit = {
-			hub, repo, config, vectors, ci: this.ci, docs: new Docs(repo), team: new Team({ dir: repo.dir, hub, log }), ruleFiles: () => hub.get('rule_files') ?? ['AGENTS.md'], library: { transcript: async () => [], pages: async () => [], path: () => undefined, standing: () => [], ...library },
+			hub, repo, config, vectors, ci: this.ci, docs: new Docs(repo), team: new Team({ dir: repo.dir, hub, log }), ruleFiles: () => hub.get('rule_files') ?? ['AGENTS.md'], library: { transcript: async () => [], pages: async () => [], path: () => undefined, standing: () => [], earlier: () => [], ...library },
 			check: (copy, issue, options) => this.ci.check(copy, issue, options),
 			save: (name, text) => { const file = join(repo.dir, 'tmp', `${name}.md`); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); return file; },      // 开场消息放不下的文字存成文件。每次会话都会重写，下次启动时一起清掉
 			guard: (dir, options) => { const alone = leaveAlone(repo.root, dir, { offLimits }), inside = stay(repo.root, dir, options); return (name, args) => alone(name, args) ?? inside(name, args); },

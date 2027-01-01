@@ -26,8 +26,8 @@ export async function ignore(dir, home, name = '.gitignore') {
 	return true;
 }
 
-/** @returns {Promise<{ ready: true, main: string } | { ready: false, code: string, why: string, top?: string, branches?: string[], at?: string }>} */
-export async function inspect(root, { main: known, ...options } = {}) {
+/** @returns {Promise<{ ready: true, main: string, branches?: string[] } | { ready: false, code: string, why: string, top?: string, branches?: string[], at?: string }>} */
+export async function inspect(root, { main: known, list = false, ...options } = {}) {
 	const { label } = settings(options), git = new Git(), no = (code, why, more = {}) => ({ ready: false, code, why, ...more });
 	if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) return no('no_folder', `The folder ${root} does not exist`);
 	try { await git.run(root, ['--version']); } catch { return no('no_git', 'git is not installed'); }
@@ -38,13 +38,13 @@ export async function inspect(root, { main: known, ...options } = {}) {
 	}
 	if (!await git.is(root, 'var', 'GIT_AUTHOR_IDENT') || !await git.is(root, 'var', 'GIT_COMMITTER_IDENT')) return no('no_identity', 'git does not know who commits: user.name and user.email are not set');
 	if (top.code !== 0) return no('no_repo', `${root} is not a git repository`);
-	const branches = (await git.out(root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).split('\n').filter((name) => name && !name.startsWith(`${label}/`));
+	const branches = (await git.out(root, 'for-each-ref', '--format=%(refname:strip=2)', 'refs/heads')).split('\n').filter((name) => name && !name.startsWith(`${label}/`));
 	if (branches.length === 0 && !await git.is(root, 'rev-parse', '-q', '--verify', 'HEAD')) return no('no_commit', 'The repository has no commits yet');
 	if (real(top.stdout.trim()) !== at) return no('not_top', `${root} is inside another repository, ${top.stdout.trim()}`, { top: top.stdout.trim() });
 	if (known && !branches.includes(known)) return no('main_gone', `There is no branch ${known}`, { branches });
 	const main = known || await mainOf(git, root, branches); if (main === null) return no('no_main', 'It is not clear which branch is the main branch', { branches });
 	const elsewhere = await openIn(git, root, main);                                  // 主分支在那边开着，从这边更新，那边的文件就全成了旧的
-	return elsewhere ? no('main_elsewhere', `The branch ${main} is open in another folder, ${elsewhere}`, { main, at: elsewhere, branches }) : { ready: true, main };
+	return elsewhere ? no('main_elsewhere', `The branch ${main} is open in another folder, ${elsewhere}`, { main, at: elsewhere, branches }) : { ready: true, main, ...(list ? { branches } : {}) };
 }
 /** 主分支 = git 的默认分支。识别不出来返回 null，由调用方去问人类。 */
 async function mainOf(git, root, branches) {
@@ -78,6 +78,6 @@ export async function create(root, { main = 'main', ...options } = {}) {
 	await git.run(root, ['var', 'GIT_COMMITTER_IDENT']);                                // 提交不了的话，先别建
 	if (!await git.is(root, 'rev-parse', '--git-dir')) { await git.run(root, ['init', '-q']); await git.run(root, ['symbolic-ref', 'HEAD', `refs/heads/${main}`]); }
 	await ignore(root, home);
-	await git.add(root);
+	await git.add(root, home);
 	await git.run(root, ['commit', '-q', '-m', 'Initial commit']);
 }

@@ -171,3 +171,51 @@ test('设置里给角色指定了模型，以设置为准；没指定的用宿�
 	const { home } = folder(t), root = repo(); put(root, { '.ai-team/config.yaml': 'roles:\n  pmo:\n    models:\n      - provider: other\n        model: 大模型\n  qa:\n    models:\n      - model: 细心的\n' }); const d = desk(t, { root, home, pmo: planner([leaf('a', { 'src/a.mjs': 'export {};\n' })]) });
 	await d.project.open(); await d.project.say('加常量'); await d.until(() => d.heard('回复“确认”'), '提案'); await d.project.say('确认'); await d.until(() => d.heard('可以验收'), '交付'); assert.deepEqual([...new Set(d.trace.map((row) => `${row.role} ${row.provider} ${row.model}`))].sort(), ['agent test m1', 'pmo other 大模型', 'qa test 细心的']);
 });
+
+const previous = [
+	{ number: 2, title: '导入书签', state: 'done', text: '原来的格式是 JSON', time: 1700000000000 },
+	{ number: 5, title: '导出书签', state: 'open', text: '上次还差 CSV 表头', time: 1700000000100 },
+	{ number: 8, title: '备选', state: 'cancelled', text: '不再需要' },
+];
+const earlier = () => previous;
+test('旧项目：没提交的先问，看过以后又改了就重新问；任务、讨论可查，接着编号，重开不重复导入也不自己开工', async (t) => {
+	const root = repo(), { home } = folder(t), seen = [], plan = planner([leaf('T1', { 'src/new.mjs': 'export const n = 1;\n' })]);
+	put(root, { 'old.txt': 'old' });
+	const d = desk(t, { root, home, library: { earlier }, history: () => ({ goal: '旧的项目目标' }), pmo: async (s) => {
+		if (!seen.length) for (const id of ['', '#2', 'task 5', '任务 8']) seen.push(await s.call('read_memory', { id }));
+		return plan(s);
+	} });
+	assert.equal(await d.project.open(), false); const first = d.project.view().waiting[0]; assert.deepEqual(first.options, ['提交', '直接开工']); assert.match(first.text, /old.txt/);
+	await d.project.say('先不要提交'); assert.equal(d.project.ready, false); assert.equal(git(root, 'rev-list', '--count', 'HEAD'), '1');
+	put(root, { 'new.txt': 'new' }); await d.project.say('提交'); const changed = d.project.view().waiting[0]; assert.notEqual(changed.id, first.id); assert.match(changed.text, /new.txt/); assert.equal(git(root, 'rev-list', '--count', 'HEAD'), '1');
+	await d.restart(); assert.equal(d.project.ready, false); await d.project.say('提交'); assert.equal(d.project.ready, true); assert.equal(git(root, 'show', 'HEAD:old.txt'), 'old');
+	assert.equal(d.trace.length, 0); assert.equal(d.project.view().waiting.length, 1); assert.match(d.project.view().waiting[0].text, /#5 导出书签/);
+	await d.restart(); assert.equal(d.said.filter(r => r.kind === 'question').length, 1); assert.equal(d.trace.length, 0);
+	await d.project.say('接着做'); await d.until(() => d.project.view().proposal, '新方案'); assert.match(seen[0], /#5.*导出书签/); assert.match(seen[1], /原来的格式是 JSON/); assert.match(seen[2], /not carried over/); assert.match(seen[2], /上次还差 CSV 表头/); assert.match(seen[3], /cancelled/);
+	await d.project.say('确认提案 #1'); await d.until(() => d.project.view().tasks[0]?.number, '发布第一条'); assert.equal(d.project.view().tasks[0].number, 9);
+});
+
+test('接管时可以跳过提交；开着另一分支先选，选完才知道哪些文件能收', async (t) => {
+	const root = repo(), { home } = folder(t); git(root, 'checkout', '-qb', 'dev'); put(root, { 'draft.txt': 'private' });
+	const d = desk(t, { root, home, library: { earlier } }); assert.equal(await d.project.open(), false); assert.deepEqual(d.project.view().waiting[0].options.sort(), ['dev', 'main']);
+	await d.project.say('dev'); assert.deepEqual(d.project.view().waiting[0].options, ['提交', '直接开工']); await d.project.say('直接开工'); assert.equal(d.project.ready, true);
+	assert.equal(git(root, 'rev-list', '--count', 'dev'), '1'); assert.match(git(root, 'status', '--porcelain'), /draft.txt/); assert.equal(d.trace.length, 0);
+});
+
+test('旧集成分支：按问过的提交试合并，有冲突不改两边，没有冲突才前进；已合入的不再问', async (t) => {
+	const { home } = folder(t);
+	for (const bad of [true, false]) {
+		const root = repo(), branch = 'older/integration'; git(root, 'checkout', '-qb', branch); put(root, { 'README.md': 'old team\n' }); git(root, 'commit', '-qam', 'old'); git(root, 'checkout', '-q', 'main');
+		if (bad) { put(root, { 'README.md': 'my code\n' }); git(root, 'commit', '-qam', 'mine'); }
+		const before = git(root, 'rev-parse', 'HEAD'), old = git(root, 'rev-parse', branch), d = desk(t, { root, home, library: { earlier }, history: () => ({ branch }) });
+		assert.equal(await d.project.open(), false); assert.deepEqual(d.project.view().waiting[0].options, ['合并', '直接开工']); await d.project.say('合并'); assert.equal(git(root, 'rev-parse', branch), old);
+		if (bad) { assert.equal(d.project.ready, false); assert.match(d.project.view().waiting[0].text, /冲突[\s\S]*README.md/); assert.equal(git(root, 'rev-parse', 'HEAD'), before); await d.project.say('直接开工'); }
+		assert.equal(d.project.ready, true); assert.equal(readFileSync(join(root,'README.md'),'utf8'), bad ? 'my code\n' : 'old team\n'); await d.restart(); assert.equal(d.project.ready, true);
+	}
+});
+
+test('模型把“只提交其中两个文件”误判为提交，或者用户点的是上一份清单：都不动仓库', async (t) => {
+	const { home } = folder(t), root = repo(), d = desk(t, { root, home, library: { earlier }, decide: () => 'commit' }); put(root, { draft: 'v1' });
+	await d.project.open(); await d.project.say('只提交其中两个文件'); assert.equal(d.project.ready, false); assert.equal(git(root, 'rev-list', '--count', 'HEAD'), '1');
+	put(root, { draft: 'v2' }); await Promise.all([d.project.say('提交'), d.project.say('提交')]); assert.equal(d.project.ready, false); assert.equal(git(root, 'rev-list', '--count', 'HEAD'), '1');
+});

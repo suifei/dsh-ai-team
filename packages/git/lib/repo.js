@@ -116,7 +116,7 @@ export class Repo {
 	/** 开始用之前调一次：清掉上次异常退出留下的临时目录，和 git 替它们记的账。还让这台机器上的 git 不去管放自己东西的目录：人类随手 git add，不会把它收进去。 */
 	async cleanup() {
 		await this.#lock(async () => {
-			await ignore(dirname(await this.#booksDir()), this.home, 'info/exclude');
+			await this.#hide();
 			const tmp = this.#room('tmp'), half = new RegExp(`^(?:${escaped(this.#label)}-.+|r\\d*)$`);
 			for (const name of readdirSync(tmp)) await remove(join(tmp, name));
 			for (const name of this.copies()) await this.#linked(this.path(name));
@@ -124,6 +124,8 @@ export class Repo {
 			for (const lock of await this.#branchLocks()) await this.#git.clear(lock);
 		});
 	}
+	/** 这台机器上的 git 从此不看放自己东西的目录。 */
+	async #hide() { await ignore(dirname(await this.#booksDir()), this.home, 'info/exclude'); }
 	/** 自己的分支上留着的锁。删分支时刚好断电，分支没了，锁还在：以后没有命令再碰到它，不收就一直在。 */
 	async #branchLocks() {
 		const mine = join(dirname(await this.#booksDir()), 'refs', 'heads', this.#label); let names = []; try { names = readdirSync(mine); } catch { /* 还没有自己的分支 */ }
@@ -181,6 +183,30 @@ export class Repo {
 	catchUp() { return this.#lock(() => this.#folder.catchUp()); }
 	/** 人类的目录里没提交的文件 → 内容指纹。 */
 	dirty() { return this.#lock(() => this.#folder.dirty(`${this.home}/`)); }
+	/** 人类的目录里开着哪个分支，不一定是主分支。停在某个提交上、没有开着分支的，是 null。 */
+	async here() { return (await this.#git.run(this.root, ['symbolic-ref', '-q', 'HEAD'], { ok: false })).stdout.trim().replace(/^refs\/heads\//, '') || null; }
+	/**
+	 * 把人类目录里没提交的，按现在的样子提交到主分支，先问过他再用。他开着别的分支、合并做到一半的时候不行：那不是主分支该有的内容。
+	 * @returns {Promise<{ sha: string | null, left: { file: string, why: string }[] }>} sha：新的提交，没有什么要提交的是 null。left：收不进来的
+	 */
+	take(message) {
+		return this.#lock(async () => {
+			const here = await this.here(); if (here !== this.main) throw new Error(`The folder ${this.root} has ${here ? `the branch ${here}` : 'no branch'} open, not ${this.main}`);
+			for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) if (await this.#git.is(this.root, 'rev-parse', '-q', '--verify', name)) throw new Error(`${this.root} is in the middle of a merge. Finish or abort it first`);
+			await this.#folder.catchUp();                                                     // 还没更新完的旧文件不是他改的，提交了就把别人的退回去了
+			await this.#hide();
+			// add -A 会抹掉部分暂存的版本。检查索引和工作目录的两列状态，连冲突与暂存后又删掉的也挡住。
+			const changes = await this.#git.list(this.root, 'status', '--porcelain', '-z', '-uall', '--no-renames');
+			for (const row of changes) {
+				const file = row.slice(3);
+				if (file === this.home || file.startsWith(`${this.home}/`) || (row[0] !== ' ' && row[1] !== ' ' && row[0] !== '?')) throw new Error(`Check the index before committing: ${file} has staged changes that cannot be safely included`);
+			}
+			const left = await this.#git.add(this.root, this.home);
+			if (await this.#git.is(this.root, 'diff', '--cached', '--quiet', '--no-ext-diff')) return { sha: null, left };
+			await this.#git.run(this.root, ['commit', '-q', '-m', message]);
+			return { sha: await this.head(), left };
+		});
+	}
 
 	// ---------------------------------------------------------------- 提交里的文件。不写 ref 就是主分支
 	/** 有哪些文件，各自的内容编号：编号一样，内容就一样。@returns {Promise<Map<string, string>>} */

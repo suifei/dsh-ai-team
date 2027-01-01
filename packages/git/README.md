@@ -34,6 +34,8 @@ if (to && await repo.advance(from, to)) {                    // 主分支一步�
 
 ## 准备
 
+`Repo.inspect(root, { list: true })` 在仓库可用时也会返回 `branches`，列出可选的本地分支。
+
 `Repo.inspect(root)` 说这个目录能不能用。不能用时，`code` 是原因的代号，`why` 是英文的一句话：
 
 | `code` | |
@@ -96,7 +98,9 @@ await copy.sync();      // → [{ file: 'a.txt', kind: 'marked' }, { file: 'logo
 
 `repo.catchUp()` 更新主人自己的目录，返回他改过、所以保持原样的文件。中途出错或者断电，下次再调接着做。他开着别的分支时，什么都不动。
 
-`repo.dirty()` 是他没提交的文件和各自的指纹，指纹变了说明他又改了。
+`repo.dirty()` 是他没提交的文件和各自的指纹，指纹变了说明他又改了；`repo.here()` 是他现在开着哪个分支。
+
+`repo.take(说明)` 把他没提交的按现在的样子提交到主分支。只有主分支上的内容，别的目录里才看得到，所以开工以前他手上要是有没提交的成果，先给他看 `dirty()`，他同意了再收。同一个文件暂存后又改过、内部目录被强制暂存，或正在解决冲突时会拒绝提交。先自行处理索引，再重试。
 
 还有几个只看不改的：`head`、`contains`、`base`、`touched`、`diff`、`log`，和读文件的 `files`、`read`、`dates`：
 

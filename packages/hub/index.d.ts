@@ -296,6 +296,8 @@ export class Hub {
 	saveWbs(plan: { goals?: string[]; leaves?: NewLeaf[]; change?: Record<string, Partial<NewLeaf>>; drop?: string[]; confirm?: number | null }): number[];
 	/** 把能做的发布出来。平时不用叫，计划、命令、人有变化时会自己做 */
 	publish(): number[];
+	/** 以后发布的任务从 n 号起编。接着以前在别处编过的号，同一个号就不会指两条任务。已经编到更大的，不受影响 */
+	numberFrom(n: number): void;
 	leaf(id: string): Leaf | undefined;
 	/** 计划里的这一条，发布出来是哪一条 */
 	issueOf(leaf: string): Issue | undefined;

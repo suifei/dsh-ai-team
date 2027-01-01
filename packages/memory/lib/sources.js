@@ -125,7 +125,7 @@ export class Sources {
 			try { more = await this.load({ source, record }); if (record.stamp === undefined) stamp = `${mark} ${hash(JSON.stringify(more)).toString('hex')}`; }
 			catch (error) { if (this.#stop.signal.aborted) return null; this.#trouble(record.id, error); lost.push(record.id); if (was) return null; stamp = ''; }
 		}
-		return stamp === was ? null : { place, stamp, pieces: [{ at: 'Title', text: record.title }, ...[...(record.parts ?? []), ...more].filter((part) => part?.text && !part.quiet).flatMap(pieces)] };
+		return stamp === was ? null : { place, stamp, pieces: [{ at: 'Title', text: record.title }, ...[...(record.parts ?? []), ...more].filter((part) => part?.text && !part.quiet).flatMap((part) => pieces({ ...part, text: part.searchText ?? part.text }))] };
 	}
 	/** 还没有向量的，一批一批算。算不成就先不算，照样能按字面找；下次再试。 */
 	learn() {

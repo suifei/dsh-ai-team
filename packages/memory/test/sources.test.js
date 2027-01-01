@@ -122,3 +122,9 @@ test('要找的话里，什么算点名：一类加一个数字、带数字或�
 	for (const [find, want] of [['readme 日期', []], ['2 日期', []], ['page readme 日期', []], ['日期 2', []], ['page 2 日期', ['2']], ['v2 日期', ['v2']], ['a/b 日期', ['a/b']], ['日期 c.md', ['c.md']], ['page 2 v2', ['2', 'v2']]]) assert.deepEqual(await named(find), want, find);
 	assert.deepEqual((await memory.search('T5')).rows, [], '它自己不算提到它的'); const more = open(t, notes([{ id: 'T5', title: '任务五' }, note(1, '等 T5 做完')])); assert.deepEqual((await more.search('T5')).rows.map((row) => row.id), ['note 1']); assert.match(await more.read({ find: 'T5' }), /^# 任务五\nKnown since [^\n]*\n\nAlso mentioned in: note 1 \([^)]*\)\.$/);
 });
+
+test('定位信息不进搜索索引，打开仍然有；改了索引正文会重新收录', async (t) => {
+	const part = { text: '/workdir987/export.csv', searchText: 'export.csv' }, memory = open(t, notes([{ id: 'note 1', title: 'Report', parts: [part] }]));
+	assert.deepEqual(await found(memory, 'workdir987'), []); assert.deepEqual(await found(memory, 'export'), ['note 1']); assert.match(await memory.read({ id: 'note 1' }), /workdir987/);
+	part.searchText = 'renamed.csv'; assert.deepEqual(await found(memory, 'export'), []); assert.deepEqual(await found(memory, 'renamed'), ['note 1']);
+});

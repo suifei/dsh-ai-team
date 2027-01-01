@@ -18,6 +18,7 @@ test('平常跑一遍', async () => {
 	assert.deepEqual(seen.有哪些文件.map(([file]) => file), ['.gitignore', 'README.md', 'a.txt', '甲 的/新 文件.md']); for (const [, id] of seen.有哪些文件) assert.match(id, /^[0-9a-f]{40}$/); assert.deepEqual(seen.当初有哪些, ['.gitignore', 'README.md', 'a.txt', 'src/core.js']);
 	assert.deepEqual([seen.内容, seen.当初的内容], [['# 甲\n', null, '一\n甲和乙\n三\n', '一\n甲和乙\n三\n', null], ['一\n二\n三\n']]); assert.deepEqual([seen.跟上一, seen.跟上二, seen.跟上三], [[], [], []]); assert.deepEqual([seen.还开着, seen.关完, seen.登记着的目录], [['乙', '甲'], [], 1]);
 	assert.deepEqual(seen.人类的目录, [' M README.md', '?? 随手记.txt'], '主目录跟上了主分支，人类改到一半的还在'); assert.deepEqual(seen.没提交的, ['README.md', '随手记.txt']); assert.deepEqual(seen.人类的内容, ['# 示例\n人类改到一半\n', '人类的\n']); assert.equal(seen.文件, '.gitignore\nREADME.md\na.txt\n甲 的/新 文件.md');
+	assert.equal(seen.开着哪个, 'main'); assert.deepEqual([seen.收下.sha, seen.收下.left, seen.再收一次, seen.收干净了], [seen.收下的记录[0].sha, [], { sha: null, left: [] }, []]); assert.deepEqual(seen.收下以后, seen.人类的内容, '按现在的样子进了主分支'); assert.equal(seen.收下的记录[0].title, '收下人类的');
 	assert.equal(seen.引用, 'refs/heads/main\nrefs/heads/work/甲', '收走的不留痕迹，要留的留着分支'); assert.match(seen.主分支, /张三 合并甲/, '用的是用户自己的身份');
 });
 

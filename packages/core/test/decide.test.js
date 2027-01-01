@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { decide as hear } from '#intent';
 import { QUESTIONS } from '../../intent/exam/questions.js';
 import { decide } from '../lib/decide.js';
-import { agreement, APPROVAL, CREATING, mainBranch, nothing, RESUMING, STOPPING, waiting } from '../lib/questions.js';
+import { agreement, APPROVAL, CREATING, IMPORTING, mainBranch, nothing, RESUMING, STOPPING, waiting } from '../lib/questions.js';
 import { Down, leaf, M, project, untimed } from './kit.js';
 
 const talks = (p) => p.trace.filter((row) => row.kind === 'talk'), replies = (p) => p.notices('reply').map((row) => row.text), asked = (p) => (p.trace.choices ?? []).map((row) => [row.question, row.message]);
@@ -120,7 +120,7 @@ test('长的话一律先给 PMO 读：里面一定还有别的内容，不能只
 });
 
 test('题目的说明和选项，和考过的一字不差：改了就要重新考一次', () => {
-	for (const [name, question] of Object.entries({ approval: APPROVAL, stopping: STOPPING, resuming: RESUMING, creating: CREATING })) { const { instructions, criteria } = QUESTIONS[name]; assert.deepEqual({ instructions: question.instructions, criteria: question.criteria }, { instructions, criteria }, name); }
+	for (const [name, question] of Object.entries({ approval: APPROVAL, stopping: STOPPING, resuming: RESUMING, creating: CREATING, importing: IMPORTING })) { const { instructions, criteria } = QUESTIONS[name]; assert.deepEqual({ instructions: question.instructions, criteria: question.criteria }, { instructions, criteria }, name); }
 	assert.deepEqual(Object.keys(mainBranch(['a', 'b']).criteria), ['a', 'b', 'none of these']);
 });
 

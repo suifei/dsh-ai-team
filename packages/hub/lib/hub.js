@@ -205,6 +205,15 @@ export class Hub {
 		return ids;
 	}
 
+	/** 以后发布的任务，从 n 号起编，已经编到更大的就接着编。以前在别处编过号的，接着往下，同一个号不会指两条任务。 */
+	numberFrom(n) {
+		if (!Number.isSafeInteger(n) || n < 1) refuse(`Task numbers start from a whole number greater than 0, not ${n}`);
+		this.tx(() => {
+			if (this.#store.count("select coalesce(max(seq),0) n from sqlite_sequence where name='issues'") >= n - 1) return;
+			this.#store.run("delete from sqlite_sequence where name='issues'"); this.#store.run("insert into sqlite_sequence(name,seq) values('issues',?)", n - 1);
+		});
+	}
+
 	// ---------------------------------------------------------------- PMO：暂停、修订、处理卡住的
 	/** 两种来源：人类确认了目标调整；人类直接叫停。讨论、提问都不用停。 */
 	pause({ confirm = null, byHuman = false } = {}) {

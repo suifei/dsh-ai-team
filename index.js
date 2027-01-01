@@ -3586,12 +3586,12 @@ export function apply(ctx, config = {}) {
 			if (needsRouteRepair.has(runtime.id)) reconcileRoutes(runtime);
 			tickBackgroundWork(runtime, true);
 		}
-		attachRuntime = (runtime) => {
+		attachRuntime = (runtime, fresh = false) => {
 			runtime.service.attachmentStore = () => serviceOf(ctx,'attachments');
 			if (usesCore(runtime)) {
 				runtime.service.coreOwned = true;
 				runtime.ledger.onEvent = event => { broadcast(event, runtime); coreHost.observe(runtime, event); };
-				void coreHost.ensure(runtime);
+				void coreHost.ensure(runtime, fresh);
 				return;
 			}
 			if (runtime.collaboration || runtime.participant) {
@@ -3801,7 +3801,7 @@ export function apply(ctx, config = {}) {
 				}
 				next.service.inTurn = id => turnsInFlight.has(id);
 				booted.runtimes.set(nextProjectId, next);
-				if (!disposed) attachRuntime(next);
+				if (!disposed) attachRuntime(next, true);
 				diag.append({ ev: 'project.create', id: nextProjectId, team: teamPreset?.id ?? null });
 			}
 			booted.registry.setActive(nextProjectId);
