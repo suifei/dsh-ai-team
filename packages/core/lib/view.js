@@ -1,4 +1,5 @@
 /** 给界面看的：任务库里的内容，写成人类的语言。每次都是重新读的，改了也没有用。 */
+import { controls } from './acceptance-names.js';
 import { render } from './messages.js';
 import { describe } from './score.js';
 
@@ -22,14 +23,20 @@ function taskOf(hub, leaf, language) {
 function waitingFor(hub) {
 	const pending = hub.pendingProposal(), offer = pending && hub.list('notices', { kind: 'proposal' }).at(-1), moved = Math.max(0, ...hub.runs.latest().map((row) => row.at));
 	const rows = hub.chat.unanswered('question', 'stalled').filter((row) => row.kind === 'question' || (row.issue ? hub.issue(row.issue)?.status === 'blocked' : row.at >= moved));
-	return [...(offer ? [offer] : []), ...rows].sort((a, b) => a.id - b.id).map(({ id, kind, text, issue, at }) => ({ id, kind, text, issue, at, ...(kind === 'proposal' ? { proposal: pending.id } : {}) }));
+	// 普通聊天不会替人签收。即使中途询问进度，也要能找回这一版的确认单。
+	const rule = hub.get('acceptance_pending'), sign = hub.get('acceptance_signoff'), words = controls[hub.chat.language] ?? controls.en;
+	const actions = new Map();
+	if (rule && hub.count('chat', { id:rule.id, state:'new' })) actions.set(rule.notice, [...(rule.rule ? [`${words.confirm} #${rule.id}`] : []), `${words.discard} #${rule.id}`]);
+	if (sign && !sign.said && !rule) actions.set(sign.notice, [`${words.sign} #${sign.id}`]);
+	for (const id of actions.keys()) if (!rows.some(row => row.id === id)) rows.push(...hub.list('notices', { id }));
+	return [...(offer ? [offer] : []), ...rows].sort((a, b) => a.id - b.id).map(({ id, kind, text, issue, at }) => ({ id, kind, text, issue, at, ...(kind === 'proposal' ? { proposal: pending.id } : {}), ...(actions.has(id) ? {options:actions.get(id)} : {}) }));
 }
 
 export function viewOf(hub) {
-	const { language } = hub.chat, pending = hub.pendingProposal();
+	const { language } = hub.chat, pending = hub.pendingProposal(), draft = hub.get('acceptance_draft');
 	return {
 		goals: hub.list('goals').map(({ id, text, state, at }) => ({ id, text, state, at })), tasks: hub.list('wbs').map((leaf) => taskOf(hub, leaf, language).view),
-		agreements: hub.agreements.active().map(({ id, kind, text, why, applies, by, at }) => ({ id, kind, text, why, applies, by, at })), proposal: pending ? { id: pending.id, text: pending.text, goals: pending.goals, at: pending.at } : null, waiting: waitingFor(hub),
+		agreements: hub.agreements.active().map(({ id, kind, text, why, applies, by, at }) => ({ id, kind, text, why, applies, by, at })), proposal: pending ? { id: pending.id, text: pending.text, goals: pending.goals, at: pending.at, ...(draft?.proposal === pending.id ? { acceptance: draft.points } : {}) } : null, waiting: waitingFor(hub),
 		queue: hub.chat.unheard().map(({ id, ref, text, files, at, state, now }) => ({ id, ref, text, files: files ?? [], at, state: state === 'taken' ? 'working' : now ? 'now' : 'waiting' })), sessions: hub.runs.latest().map((row) => ({ ...row, running: row.running === 1 })),
 	};
 }

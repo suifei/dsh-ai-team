@@ -9,6 +9,11 @@
 import { Hub } from '#hub';
 import { languageOf } from './text.js';
 
+export const acceptanceLabels = {
+	zh: { merge:'合并和交付', delivery:'交付', read:'只读', manual:'人工验收' },
+	en: { merge:'merge and delivery', delivery:'delivery', read:'read only', manual:'human sign-off' },
+};
+
 /** 英文里带数字的说法：1 file、2 files。 */
 export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const lines = (rows) => rows.map((row) => `- ${row}`).join('\n');
@@ -65,6 +70,17 @@ const en = {
 	file_purpose: ({ file }) => `What is the uncommitted file ${file} for? I will leave it untouched.`,
 	files_kept: ({ files }) => `These files in your main folder have changes you have not committed, so I left them alone. They are based on an older version: ${files.join(', ')}`,
 	folder_behind: ({ why, lock }) => `The main branch has moved on, but your main folder still shows the old content. I will keep trying. Reason: ${why}${lock ? `\nIf no other git command is running, the lock file was left behind by a crash and can be deleted: ${lock}` : ''}`,
+	acceptance_original: ({ items }) => `Your own requirements, kept word for word for final sign-off:\n${items}`,
+	acceptance_draft: ({ items }) => `Acceptance draft — tell me what to change in your own words. Confirming this proposal also confirms these requirements.\n${items}`,
+	acceptance_item: ({ n, goal, expect, verify, command }) => `${n}. [${goal}] ${expect}\n   How to verify: ${verify}\n   ${command ? `Automatic check on this machine: ${command}` : 'You sign off on this result.'}`,
+	acceptance_existing: ({ id, items }) => `Existing acceptance rules #${id} remain mandatory:\n${items}`,
+	acceptance_preview: ({ id, previous, replacing, lines }) => `Human acceptance #${id} (${replacing ? 'replace' : 'add to'} #${previous}). Review the complete rules below. Commands will run on this machine. Only confirm trusted commands.\n${lines || '(no rules)'}\nReply “confirm acceptance rules #${id}” or “discard pending acceptance #${id}”.`,
+	acceptance_invalid: ({ id, why }) => `Acceptance #${id} cannot take effect: ${why}. Reply “discard pending acceptance #${id}” and send the corrected request.`,
+	acceptance_stale: () => 'Not applied. Check the current number and send the exact instruction on its own.',
+	acceptance_discarded: ({ id }) => `Discarded the pending request #${id}. Existing acceptance rules are unchanged.`,
+	acceptance_active: ({ id }) => `Human acceptance rules #${id} are in force. The team cannot waive them.`,
+	acceptance_recheck: () => 'Sign-off received. The program will recheck the revision and acceptance conditions before delivery.',
+	acceptance_sign: ({ id, sha, summary, criteria }) => `Manual acceptance for ${sha}:\n${criteria}\nReview: ${summary}\nAfter checking the result, reply “accept result #${id}” to sign off this revision only. Otherwise explain what needs fixing.`,
 	proposal_waiting: ({ id }) => `Confirmed proposal #${id} has not been applied. Please check the plan before delivery.`,
 	revision_waiting: () => 'Work has been paused since the goal changed, because the PMO did not finish the revision. Please tell me what to do with each open task, or send a new request.',
 	project_stuck: ({ reasons }) => `The project has come to a stop and needs a decision from you:\n${lines(reasons)}`,
@@ -186,6 +202,17 @@ const zh = {
 	file_purpose: ({ file }) => `主目录里未提交的 ${file} 是做什么的？我会保留原样。`,
 	files_kept: ({ files }) => `你在主目录里改过还没提交的文件保持原样，它们基于较旧的版本：${files.join('、')}`,
 	folder_behind: ({ why, lock }) => `主分支已经更新，但你的主目录还停在旧内容，之后会自动再试。原因：${why}${lock ? `\n如果没有别的 git 正在运行，这个锁文件是上次异常退出留下的，删掉就好：${lock}` : ''}`,
+	acceptance_original: ({ items }) => `你提出的验收要求（保留原文，交付前由你核对）：\n${items}`,
+	acceptance_draft: ({ items }) => `验收初稿（可直接用自己的话修改，确认方案时一起锁定）\n${items}`,
+	acceptance_item: ({ n, goal, expect, verify, command }) => `${n}. [${goal}] ${expect}\n   怎么验：${verify}\n   ${command ? `本机自动检查：${command}` : '请你在成果完成后验收这一项。'}`,
+	acceptance_existing: ({ id, items }) => `以下已确认的验收规则 #${id} 继续有效：\n${items}`,
+	acceptance_preview: ({ id, previous, replacing, lines }) => `人类验收规则 #${id}（${replacing ? '替换' : '追加到'} #${previous}）。以下是完整规则，命令会在本机执行，请只确认可信命令。\n${lines || '（清空规则）'}\n请单独回复“确认验收规则 #${id}”或“撤销待确认验收 #${id}”。`,
+	acceptance_invalid: ({ id, why }) => `验收规则 #${id} 不能生效：${why}。请先回复“撤销待确认验收 #${id}”，再重新发送更正后的要求。`,
+	acceptance_stale: () => '未执行。请核对当前编号，单独发送提示中的完整操作。',
+	acceptance_discarded: ({ id }) => `已撤销待确认的消息 #${id}，原验收规则不变。`,
+	acceptance_active: ({ id }) => `人类验收规则 #${id} 已生效，团队不能豁免。`,
+	acceptance_recheck: () => '收到签收，程序将重新核对成果版本和验收条件，符合才能交付。',
+	acceptance_sign: ({ id, sha, summary, criteria }) => `请人工验收版本 ${sha}：\n${criteria}\n审查说明：${summary}\n核对通过后，请单独回复“验收通过 #${id}”，仅对此次成果有效。否则请说明需要修正的地方。`,
 	proposal_waiting: ({ id }) => `已确认的提案 #${id} 还没有落实到计划里，请先核对计划再交付。`,
 	revision_waiting: () => '目标调整后系统一直停着，PMO 没有完成修订。请告诉我怎么处理每条没关闭的任务，或者回复新的要求。',
 	project_stuck: ({ reasons }) => `项目停住了，需要你决定：\n${lines(reasons)}`,

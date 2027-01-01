@@ -17,7 +17,7 @@ function play({ messages, tools }) {
 	if (has('verdict')) return call('verdict', { pass: true, note: '照任务说明看过，没有问题' });
 	if (has('finish')) { const files = Object.entries(JSON.parse(/^\{.*\}$/m.exec(brief)[0]).files); return done < files.length ? call('write', { file_path: files[done][0], content: files[done][1] }) : done === files.length ? call('bash', { command: 'echo "key=[$AI_TEAM_KEY] model=[$AI_TEAM_MODEL]"; node tests/run.mjs' }) : done === files.length + 1 ? call('check') : call('finish', { approach: '照说明写', note: '写好了' }); }
 	if (/The human has confirmed proposal/.test(brief)) return [call('set_commands', COMMANDS), call('save_wbs', { goals: ['G1'], confirm: 1, leaves: [leaf('a', { 'src/a.mjs': 'export const a = 1;\n' }), leaf('b', { 'src/b.mjs': 'export const b = 2;\n' }, { deps: ['a'] })] }), { text: '计划写好了，开工。' }][done];
-	if (/加两个常量/.test(brief) && !/Goal G1/.test(brief)) return done === 0 ? call('propose', { text: '方案：加两个常量', goals: [{ id: 'G1', text: '加两个常量' }] }) : { text: '方案放在上面了。' };
+	if (/加两个常量/.test(brief) && !/Goal G1/.test(brief)) return done === 0 ? call('propose', { acceptance: [{ goal: 'G1', expect: '现有功能仍可用', verify: '重跑项目回归，全部通过', command: 'node tests/run.mjs' }], text: '方案：加两个常量', goals: [{ id: 'G1', text: '加两个常量' }] }) : { text: '方案放在上面了。' };
 	return { text: '没有缺口。' };
 }
 

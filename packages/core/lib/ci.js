@@ -1,4 +1,7 @@
 /** 运行项目命令：检查一个目录、登记命令时的试跑、试合并。结果只看命令，不看模型怎么说。 */
+import { parseTests } from './counters.js';
+import { contract } from './acceptance.js';
+import { judgeHumanCheck, verifyFiles } from './acceptance-proof.js';
 import { msg } from './messages.js';
 import { sh } from './proc.js';
 import { clip, describe, firstOf, lostTests, summarize } from './score.js';
@@ -11,29 +14,77 @@ export class Ci {
 	/** refuse(目录, 命令)：不许跑的，返回理由。 */
 	constructor({ hub, repo, gate, config, refuse, log = () => {} }) { Object.assign(this, { hub, repo, gate, config, refuse, log }); }
 
-	async run(dir, command, { slot = 0, signal, exclusive = false } = {}) {
-		const no = this.refuse(dir, command);                                                  // 验收命令里写了 pkill node，程序自己去跑，一样会把宿主停掉
-		if (no) return { ok: false, code: 126, output: no, timedOut: false, ms: 0 };
-		const work = () => sh(dir, command, { env: { AI_TEAM_SLOT: String(slot) }, timeoutMs: this.config.command_minutes * 60_000, signal });
+	async run(dir, command, { slot = 0, signal, exclusive = false, revision = contract(this.hub)?.id } = {}) {
+		// 可能排队等待其他检查结束。取得执行权后，紧挨着启动进程核验版本、路径、文件内容。
+		const work = () => {
+			const no = revision !== contract(this.hub)?.id ? 'Acceptance rules changed before execution' : this.refuse(dir, command) || this.pins(dir);
+			if (no) return { ok:false, code:126, output:no, timedOut:false, ms:0 };
+			return sh(dir, command, { env: { AI_TEAM_SLOT: String(slot) }, timeoutMs: this.config.command_minutes * 60_000, signal });
+		};
 		const row = await (exclusive ? this.gate.exclusive(work) : this.gate.shared(work));
 		this.log({ ev: 'core.command', command, ok: row.ok, ms: row.ms, exclusive });
 		return row;
+	}
+
+	pins(dir, rule = contract(this.hub)) {
+		return rule?.files.length ? verifyFiles(this.repo.root, dir, rule.files, this.acceptance.refuse) : null;
+	}
+
+	/** 只以本次实际运行结果为准。清单既不从项目命令推导，也不受 setup 或测试删减声明影响。 */
+	async #human(dir, rule, check, options) {
+		const result = await this.run(dir, check.command, { ...options, revision:rule.id });
+		const why = judgeHumanCheck(check, result) || this.pins(dir, rule);
+		return { kind:'check', command:check.command, ok:!why, output:why ? `${why}\n${result.output}` : result.output };
+	}
+
+	/** 不能把 PMO 或另一条验收命令临时改过的目录当作交付证据。每条都从同一提交单独检出。 */
+	async #isolated(sha, rule, checks, signal) {
+		const evidence = [], { build } = this.hub.commands;
+		for (const check of checks) {
+			const row = await this.repo.temp(sha, async copy => {
+				const { dir } = copy, options = { signal, exclusive:true };
+				let why = this.pins(dir, rule);
+				if (why) return { ok:false, output:why };
+				if (real(build)) {
+					let ready;
+					await copy.contained(async () => { ready = await this.run(dir, build, options); why = this.pins(dir, rule); });
+					if (why || !ready.ok) return { ok:false, output:why || ready.output };
+				}
+				return this.#human(dir, rule, check, options);
+			});
+			if (!row.ok || signal?.aborted) return { ok:false, output:`Human acceptance #${rule.id}: ${check.command}\n${row.output}` };
+			const { passed, failed } = parseTests(row.output);
+			evidence.push(`PASS ${check.command}${passed === null ? '' : ` (passed=${passed} failed=${failed ?? 0})`}`);
+		}
+		return { ok:true, evidence:evidence.join('\n') };
 	}
 
 	/** 构建、测试、这条任务的验收命令，依次运行。构建不过就不往下跑。 */
 	async check(copy, issue, { conflicts = [], signal, exclusive = false, slot = issue.id } = {}) {
 		const open = copy.markers(conflicts);
 		if (open.length > 0) return summarize([{ kind: 'conflict', names: open, output: `These files still contain conflict markers: ${open.join(', ')}` }]);
-		const { build, test } = this.hub.commands, rows = [];
+		const { build, test } = this.hub.commands, rows = [], rule = contract(this.hub);
+		const broken = () => {
+			const why = this.pins(copy.dir, rule);
+			if (why) rows.push({ kind:'check', command:'Verify protected acceptance files', ok:false, output:why });
+			return Boolean(why);
+		};
+		if (broken()) return summarize(rows);
 		// 量的是什么内容，提交的就是什么内容：命令生成的锁文件、构建产物不能混进成果，也不能让 QA 误以为是工程师交的
 		const made = await copy.contained(async () => {
 			for (const [kind, command] of [['build', build], ['test', test], ...issue.checks.map((value) => ['check', value])]) {
 				if (!real(command)) continue;
 				const row = await this.run(copy.dir, command, { slot, signal, exclusive });
 				rows.push({ kind, command, ok: row.ok, output: row.output });
-				if (kind === 'build' && !row.ok) break;
+				if ((kind === 'build' && !row.ok) || broken() || signal?.aborted) return;
 			}
 		});
+		// 撤销项目命令和任务命令对工作树的临时改写以后，才检查要合入的原件。
+		for (const check of rule?.checks ?? []) {
+			if (check.stage !== 'merge') continue;
+			if (signal?.aborted || rows.some(row => !row.ok)) break;
+			await copy.contained(async () => { rows.push(await this.#human(copy.dir, rule, check, { signal, slot, exclusive })); });
+		}
 		return { ...summarize(rows), ...(made.length > 0 ? { made: made.slice(0, 10), extra: made.length } : {}) };
 	}
 
@@ -89,11 +140,30 @@ export class Ci {
 			const rows = await copy.merge(issue.head, `issue ${issue.id}: ${issue.title}`);
 			if (rows.length > 0) return { ok: false, why: msg('conflict', { files: rows.map((row) => row.file) }) };
 			const score = await this.judge(copy, issue, { signal });
-			return score.pass ? { ok: true, sha: await copy.head(), total: score.total } : { ok: false, why: msg('failed_merged', { score: describe(score), output: clip(score.output, 3000) }) };
+			if (!score.pass) return { ok:false, why:msg('failed_merged', { score:describe(score), output:clip(score.output, 3000) }) };
+			const sha = await copy.head(), rule = contract(this.hub);
+			if (rule) {
+				const checked = await this.#isolated(sha, rule, rule.checks.filter(c => c.stage === 'merge'), signal);
+				if (!checked.ok) return { ok:false, why:clip(checked.output, 3000) };
+			}
+			return { ok:true, sha, total:score.total };
 		});
 	}
 
-	integration(signal, ref = null) {
+	async integration(signal, ref = null, final = true) {
+		const rule = contract(this.hub);
+		if (!rule || !final) return this.#projectIntegration(signal, ref);
+		const sha = ref ?? await this.repo.head(), result = await this.#projectIntegration(signal, sha);
+		if (!result.ok || signal?.aborted) return result;
+		if (rule.files.length && !rule.checks.length) {
+			const why = await this.repo.temp(sha, copy => this.pins(copy.dir, rule));
+			if (why) return { ok:false, output:why };
+		}
+		const checked = await this.#isolated(sha, rule, rule.checks, signal);
+		return checked.ok ? { ...result, evidence:checked.evidence } : checked;
+	}
+
+	#projectIntegration(signal, ref) {
 		const command = this.hub.commands.integration;
 		if (!real(command)) return Promise.resolve({ ok: true, output: '' });
 		return this.repo.temp(ref, async ({ dir }) => {

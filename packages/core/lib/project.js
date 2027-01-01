@@ -10,13 +10,11 @@ import { chooseMain, loadConfig } from './config.js';
 import { decide, HOLD } from './decide.js';
 import { Engine } from './engine.js';
 import { languageFor, msg, reasonOf, render } from './messages.js';
-import { CREATING, IMPORTING, mainBranch } from './questions.js';
+import { CREATING, IMPORTING, mainBranch, quoted } from './questions.js';
 import { create } from './place.js';
 import { bringIn, NEEDS_MAIN, NEEDS_REPO, prepare } from './takeover.js';
 import { sessionsOf, storyOf, viewOf } from './view.js';
 
-// 引用、转述、代码块不能授权仓库操作。必须在意图库去掉标点之前检查原话。
-const quoted = (text) => /^\s*(?:>|\p{Quotation_Mark}|`|~~~|&gt;|\*\*|__)/imu.test(text.normalize('NFKC'));
 const importing = (step) => step?.code === 'commit' || step?.code === 'merge';
 /** 开工前说过、一直没人回应的话，隔了多久就不再当成新的要求。 */
 const RECENT = 24 * 3600_000;
@@ -90,7 +88,7 @@ export class Project {
 			engine.hub.tx(() => {
 				this.#adopt(engine, probe.main);
 				if (this.#halted && engine.hub.paused !== 'human') engine.hub.pause({ byHuman: true });
-				for (const row of this.#early) if (!this.#received(engine.hub, row.ref)) engine.say(row.text, row.files, row.note, { ref: row.ref });
+				for (const row of this.#early) if (!this.#received(engine.hub, row.ref)) engine.say(row.text, row.files, row.note, { ref: row.ref, direct: row.direct });
 			});
 		}
 		catch (error) { await engine.stop(); throw error; }
@@ -137,7 +135,7 @@ export class Project {
 			const retry = talk.filter(row => row.who === 'human' && (row.replay || row.pending) && row.ref && !own(row));
 			if (retry.length) {
 				const seen = new Set(hub.list('chat', { who:'human' }).map(row => row.ref));
-				for (const row of retry) if (!seen.has(row.ref)) { engine.say(row.text, row.files ?? [], '', { ref: row.ref }); seen.add(row.ref); }
+				for (const row of retry) if (!seen.has(row.ref)) { engine.say(row.text, row.files ?? [], '', { ref: row.ref, direct:row.direct }); seen.add(row.ref); }
 			}
 			return;
 		}
@@ -156,8 +154,8 @@ export class Project {
 		if (stopped) hub.pause({ byHuman: true });
 		// 有的界面会把目标当第一句话再发一遍，不能交给 PMO 两次
 		const aim = goal.trim(), said = [...talk, ...known].map((row) => row.text);
-		if (aim && !earlier.length && leftovers.length === 0 && talk.every((row) => row.who === 'human') && !said.some((text) => text.includes(aim))) { hub.chat.hear(`Project goal: ${aim}`); this.#goal = aim; }
-		for (const row of waiting) hub.chat.hear(row.text, 'new', row.files, { ref: row.ref });
+		if (aim && !earlier.length && leftovers.length === 0 && talk.every((row) => row.who === 'human') && !said.some((text) => text.includes(aim))) { if (!engine.acceptance.receive(aim, [], '')) hub.chat.hear(`Project goal: ${aim}`); this.#goal = aim; }
+		for (const row of waiting) if (!engine.acceptance.receive(row.text, row.files ?? [], '', { ref: row.ref, direct: row.direct !== false && Boolean(row.pending || row.replay) })) hub.chat.hear(row.text, 'new', row.files, { ref: row.ref });
 		hub.set('adopted', true);
 	}
 
@@ -171,8 +169,8 @@ export class Project {
 	 * PMO 一次处理一句，别的排着队。now 是不排队：马上送进正在跑的会话，用来改正在处理的那句话。
 	 * @returns {Promise<'paused'|'confirmed'|'resumed'|'heard'|'queued'|'setup'|'failed'|undefined>} 程序当场做了什么
 	 */
-	say(text, { files = [], note = '', now = false, ref = null } = {}) {
-		const row = { text, files, note, ref, asked: this.#asked?.waiting.id };
+	say(text, { files = [], note = '', now = false, ref = null, direct = true } = {}) {
+		const row = { text, files, note, ref, direct, asked: this.#asked?.waiting.id };
 		this.#coming.push(row);
 		return this.#next(async () => {
 			this.#coming.shift();
@@ -180,7 +178,7 @@ export class Project {
 			if (this.#received(this.#engine.hub, ref)) return 'heard';
 			const again = text.trim() === this.#goal;
 			this.#goal = null;
-			return again ? 'heard' : this.#engine.say(text, files, note, { now, ref });
+			return again ? 'heard' : this.#engine.say(text, files, note, { now, ref, direct });
 		});
 	}
 	/** 排着队的一句（view 里的 queue），不等了，马上送进正在跑的那次会话。@returns {Promise<boolean>} 已经轮到了、撤回了，就是 false */

@@ -1289,7 +1289,7 @@ The images and files in the conversation are attached at the end of this message
 # Proposal #3, 2026-03-05 09:22:00.000, is waiting for the human
 方案三：再加一个 rm 命令。
 
-The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.
+The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they ask to add or change anything, call propose with an updated acceptance draft even when you think the previous version already covered it. If you cannot tell, ask them.
 
 # Files the human put into the main folder without committing them
 - 新来的.txt
@@ -1325,7 +1325,7 @@ What the whole team is following. Use record_agreement to add, replace or cancel
 # Proposal #3, 2026-03-05 09:22:00.000, is waiting for the human
 方案三：再加一个 rm 命令。
 
-The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.
+The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they ask to add or change anything, call propose with an updated acceptance draft even when you think the previous version already covered it. If you cannot tell, ask them.
 
 # Commands that pass alone but fail when several run at the same time
 - 导出空账本
@@ -1362,7 +1362,7 @@ What the whole team is following. Use record_agreement to add, replace or cancel
 # Proposal #3, 2026-03-05 09:22:00.000, is waiting for the human
 方案三：再加一个 rm 命令。
 
-The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.
+The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they ask to add or change anything, call propose with an updated acceptance draft even when you think the previous version already covered it. If you cannot tell, ask them.
 
 # Commands that pass alone but fail when several run at the same time
 - 导出空账本
@@ -1458,7 +1458,7 @@ What the whole team is following. Use record_agreement to add, replace or cancel
 # Proposal #3, 2026-03-05 09:22:00.000, is waiting for the human
 方案三：再加一个 rm 命令。
 
-The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.
+The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they ask to add or change anything, call propose with an updated acceptance draft even when you think the previous version already covered it. If you cannot tell, ask them.
 
 # Commands that pass alone but fail when several run at the same time
 - 导出空账本
@@ -1509,7 +1509,7 @@ What the whole team is following. Use record_agreement to add, replace or cancel
 # Proposal #3, 2026-03-05 09:22:00.000, is waiting for the human
 方案三：再加一个 rm 命令。
 
-The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.
+The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they ask to add or change anything, call propose with an updated acceptance draft even when you think the previous version already covered it. If you cannot tell, ask them.
 
 # Commands that pass alone but fail when several run at the same time
 - 导出空账本
@@ -1545,7 +1545,7 @@ What the whole team is following. Use record_agreement to add, replace or cancel
 # Proposal #3, 2026-03-05 09:22:00.000, is waiting for the human
 方案三：再加一个 rm 命令。
 
-The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they want changes or another option, make a new proposal. If you cannot tell, ask them.
+The program recognises a plain yes by itself. If the human accepted this proposal in other words, call accept_proposal and put the number of that chat line in said; if they added a requirement at the same time, record it with record_agreement first. Do not propose again what they have already accepted. If they ask to add or change anything, call propose with an updated acceptance draft even when you think the previous version already covered it. If you cannot tell, ask them.
 
 # Commands that pass alone but fail when several run at the same time
 - 导出空账本
@@ -1716,6 +1716,8 @@ Sort out the rules first (when you plan for the first time, and whenever AGENTS.
 
 Goals and tasks:
 - Only the human decides on goals. To add or change a goal, first call propose with the options, your recommendation and what it costs. When the human has agreed, the program tells you, and only then can it go into the WBS.
+- Draft acceptance yourself with every proposal, even when the person only describes a wish. Never ask them to write test cases, technical criteria or commands. Describe what they will see, how to try it, and what counts as success. Include the normal path and relevant edge cases, failure behavior and preservation of existing data. Keep the draft concise and non-technical. Do not mention internal tool names or ask for the same confirmation twice. Make assumptions explicit. If they ask to add, change or clarify a requirement while a proposal is pending, call propose again with the complete revised draft, even if you think it was implicit or already covered. Make their example explicit. An explanation alone does not update the proposal. Do not reissue for a question about progress.
+- Provide at least one acceptance item per goal. Use a reproducible automated test command for objective behavior (totals, validation, persistence), even for tests the team will add. Leave command out only for checks the person should perform. Never repeat, replace or weaken checks already locked by the human. Once confirmed, the program enforces the checks separately from project commands and task checks.
 - A goal that is too broad never stops producing tasks. Say in the proposal at which point it counts as done.
 - Make each task small enough for one engineer to finish in one go. Say which goal it belongs to, what to do, the acceptance criteria and what it depends on. Wherever you can, give commands that verify it (checks). If the files it may touch can be pinned down, name them in scope.
 - When several tasks change the same files, use dependencies to put them in order.
@@ -2723,6 +2725,12 @@ propose: Make a proposal to the human. Required before goals are added or change
   - goals (list of fields): The goals in this proposal, word for word. Leave it empty if it is not about goals
     - id (string): Goal id, for example G1
     - text (string): The goal, word for word. Say clearly at which point it counts as done
+  - acceptance (list of fields, optional): Draft acceptance items. At least one for each goal, even when the human only described a wish
+    - goal (string): Goal id in this proposal
+    - expect (string): An observable result in everyday language, with a specific example or boundary
+    - verify (string): How the person can tell it works: concrete actions and what to compare, not shell syntax
+    - command (string, optional): Optional project-relative automated check run on final delivery. Omit for a manual sign-off. Never use a placeholder command
+    - minPassed (integer, optional): Minimum passing test count, only if specified
 
 accept_proposal: The human has accepted the proposal that is waiting, but not with a plain yes, so the program left it to you. Use this only if they accept it as it stands. If they want something different, make a new proposal.
   - said (integer): The chat line in which the human accepts it. For chat 37, fill in 37

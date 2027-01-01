@@ -15,7 +15,7 @@ async function chatting(t, steps, more = {}) {
 }
 /** 找一个工具来走一步：看记录，什么都不改。 */
 const look = (s) => s.call('read_memory', {}), asking = (p) => talks(p).map((row) => [.../^chat \d+, human, not answered yet: (.*)$/gm[Symbol.matchAll](row.brief)].map(([, text]) => text));
-const PLAN = { text: '用文件存', goals: [{ id: 'G1', text: '做个记事本' }] }, CARRY = /The human has confirmed proposal #1:\n用文件存\nThe goals, word for word:\n- G1: 做个记事本\nCarry the proposal out\. When you write the goals, set confirm to 1/;
+const PLAN = { acceptance: [{ goal: 'G1', expect: '重开仍保留记录', verify: '写一条并重新打开' }], text: '用文件存', goals: [{ id: 'G1', text: '做个记事本' }] }, CARRY = /The human has confirmed proposal #1:\n用文件存\nThe goals, word for word:\n- G1: 做个记事本\nCarry the proposal out\. When you write the goals, set confirm to 1/;
 
 test('一句一句按先后处理：一次会话只答一句，后面排着的它看不到，查记录也查不到；轮到的排在上一句的回复后面', async (t) => {
 	const p = await chatting(t, [async (s) => {

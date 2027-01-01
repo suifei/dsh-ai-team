@@ -8,6 +8,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hub } from '#hub';
+import { humanRules } from './acceptance.js';
 import { count } from './messages.js';
 import { NAMES } from './names.js';
 import { sections } from './place.js';
@@ -73,9 +74,13 @@ const docLine = (row) => `${row.file}${row.time ? ` (${clock(row.time)})` : ''}$
 function projectRecord({ hub, repo, now }) {
 	const { build, test, integration } = hub.commands ?? {}, files = Object.entries(hub.get('human_files') ?? {}), changed = (file) => statSync(join(repo.root, file), { throwIfNoEntry: false })?.mtimeMs, part = (at, key, text) => ({ at, time: hub.since(key), text });
 	// 目录的绝对路径只在打开原文时给人定位。索引里只放相对路径，免得目录名恰好是某个任务号。
+	const acceptance = humanRules(hub), result = hub.get('acceptance_result'), draft = hub.get('acceptance_draft');
 	const lines = files.map(([file, row]) => ({ file, time: changed(file), title: row.note, ignored: row.use === 'ignore' }));
 	const listed = (full) => listing(lines.map((row) => docLine({ ...row, file: full ? join(repo.root, row.file) : row.file }) + (row.ignored ? ' (has nothing to do with the project)' : '')), '');
 	return { id: 'project', title: 'Commands and state of the project', parts: [{ at: 'Status', time: now(), text: boardRows(hub).system }, part('Project commands', 'commands', hub.commands && `Build: ${build}\nTest: ${test}\nIntegration test: ${integration}`), part('Result of the trial run', 'commands_detail', hub.get('commands_detail')),
+		...(draft && draft.proposal === hub.pendingProposal()?.id ? [part('Proposed acceptance (not in force)', 'acceptance_draft', draft.text)] : []),
+		...(acceptance ? [part('Human acceptance', 'human_acceptance', acceptance)] : []),
+		...(result ? [part('Last integration check', 'acceptance_result', `Rules #${result.revision}, ${result.sha}: ${result.ok ? 'passed' : 'failed'}\n${result.detail ?? ''}`)] : []),
 		part('Commands that pass alone but fail when several run at the same time', 'flaky', listing(hub.get('flaky') ?? [], '')), part('Commits on the main branch that the program did not merge', 'outside', hub.get('outside')),
 		{ ...part('Files the human put into the main folder without committing them', 'human_files', listed(true)), searchText: listed(false) }] };
 }

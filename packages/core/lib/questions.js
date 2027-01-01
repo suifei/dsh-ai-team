@@ -5,6 +5,9 @@
 import { decide } from '#intent';
 import { NAMES } from './names.js';
 
+// 引用、转述、代码块不能授权仓库操作。必须在意图库去掉标点之前检查原话。
+export const quoted = (text) => /^\s*(?:(?:[-+*•]|\d+[.)、])\s+)*(?:>|\p{Quotation_Mark}|`|~~~|&gt;|\*\*|__)/imu.test(text.normalize('NFKC'));
+
 const list = (text) => text.split('|'), PROPOSALS = [...new Set(Object.values(NAMES).flatMap((row) => list(row.proposal)))];
 /** 说的还是那份提案，不过“选方案二”这样的话说的是里面的一种做法，所以带着编号的不算。 */
 const PLANS = list('plan|plans|option|方案|计划|計劃|計畫|案|計画|プラン|계획|계획안|방안|plano|piano|план|плану|phương án|kế hoạch|rencana|planı|خطة|الخطة|طرح|برنامه|планом|แผน|योजना');

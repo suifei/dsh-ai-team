@@ -138,7 +138,7 @@ export interface Library {
 /** 第一次接管一个已经在用的项目时，以前的情况。 */
 export interface History {
 	/** 以前的对话，旧的在前。setup 标出 tell 时 about.setup 为 true 的那些。pending 表示已经明确交给新团队、仍须排队的人类请求。replay 表示运行中已在宿主落账，重启时按 ref 核对是否漏收。 */
-	rows?: { who: 'human' | 'team'; text: string; files?: HostFile[]; at: number; setup?: boolean; options?: string[]; ref?: string; pending?: boolean; replay?: boolean }[];
+	rows?: { who: 'human' | 'team'; text: string; files?: HostFile[]; at: number; setup?: boolean; options?: string[]; ref?: string; pending?: boolean; replay?: boolean; direct?: boolean }[];
 	/** 创建项目时写的目标。 */
 	goal?: string;
 	/** 以前验收过的成果存放在哪个本地分支。 */
@@ -311,7 +311,7 @@ export interface ProjectView {
 	/** 全队现在遵守的约定。 */
 	agreements: { id: number; kind: string; text: string; why: string; applies: string[] | null; by: string | null; at: number }[];
 	/** 正等着人类回答的提案。他说“确认提案 #编号”，就算同意这一份。 */
-	proposal: { id: number; text: string; goals: { id: string; text: string }[]; at: number } | null;
+	proposal: { id: number; text: string; goals: { id: string; text: string }[]; at: number; acceptance?: { goal: string; expect: string; verify: string; command?: string; minPassed?: number }[] } | null;
 	/** 等着人类的，旧的在前：没回答的提案和提问，做不下去、要他来定的事（stalled）。id 就是 tell 时 about 里的那个。 */
 	waiting: { id: number; kind: 'proposal' | 'question' | 'stalled' | 'setup'; options?: string[]; text: string; issue: number | null; at: number; proposal?: number }[];
 	/** 人类说了、PMO 还没答完的话，按处理的先后。working 正在处理，now 马上送进正在跑的会话，waiting 排着队。 */
@@ -330,7 +330,7 @@ export class Project {
 	 * now：不排队，马上送进正在跑的会话，模型下一步就看到。用来改正在处理的那句话。ref：宿主自己的编号，view().queue 和 tell 的 answers 里会带着它。
 	 * 工程师和 QA 看不到原话。PMO 听完写成共识，正在做的人下一步就收到。
 	 */
-	say(text: string, more?: { files?: HostFile[]; note?: string; now?: boolean; ref?: string }): Promise<'paused' | 'confirmed' | 'resumed' | 'heard' | 'queued' | 'setup' | 'failed' | undefined>;
+	say(text: string, more?: { files?: HostFile[]; note?: string; now?: boolean; ref?: string; /** 定时或转述消息必须传 false，不能变成验收授权 */ direct?: boolean }): Promise<'paused' | 'confirmed' | 'resumed' | 'heard' | 'queued' | 'setup' | 'failed' | undefined>;
 	/** 界面上的“立即发送”：排着队的一句（view().queue 里的 id）不等了，马上送进正在跑的会话。已经轮到了、撤回了，返回 false。 */
 	sendNow(id: number): Promise<boolean>;
 	/** 撤回还没轮到的一句。已经轮到了、是在同意提案，返回 false。 */

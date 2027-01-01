@@ -24,7 +24,7 @@ const ROWS = {
 	agreements: { id: 900, kind: m('共识种类'), text: m('共识'), why: m('共识的原因'), applies: [m('适用范围')], by: m('谁定的'), issue: 900, run: 900, state: 'active', live: 900, at: 1 },
 	chat: { who: m('发言人'), text: m('对话'), state: 'done', at: 1, files: [{ type: 'file', name: m('附件名') }] },
 };
-const KEYS = { commands_detail: m('项目命令的试跑结果'), flaky: [m('同时跑会失败的命令')], human_files: { [m('人类放的文件')]: { mark: 'x', use: 'use', note: m('文件的用途') } }, outside: m('不是系统合并的提交') };
+const KEYS = { human_acceptance: {id:77, checks:[], files:[], criteria:[], points:[{goal:'G9', expect:m('人类验收预期'), verify:m('人类验收步骤')}]}, acceptance_result:{revision:77,sha:'abc',ok:true,detail:m('验收执行证据')}, commands_detail: m('项目命令的试跑结果'), flaky: [m('同时跑会失败的命令')], human_files: { [m('人类放的文件')]: { mark: 'x', use: 'use', note: m('文件的用途') } }, outside: m('不是系统合并的提交') };
 /** 不是内容，只给程序调度用。 */
 const INTERNAL = {
 	状态: ['agreements.state', 'comments.role', 'comments.step', 'goals.state', 'wbs.state', 'wbs.kind', 'issues.status', 'issues.result', 'issues.kind', 'issues.mode', 'proposals.state', 'attempts.verdict', 'runs.role', 'runs.kind', 'runs.outcome', 'notices.kind', 'chat.state'],
@@ -35,7 +35,7 @@ const INTERNAL = {
 	调度队列: ['events.type', 'events.state', 'kv.k', 'kv.v'],
 	宿主自己的编号: ['chat.ref', 'notices.answers'],
 };
-const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'asked', 'outage', 'main_tests', 'halted', 'revising', 'language', 'integrate_tries', 'integration_wait', 'review_failures', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'setup_answers', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
+const INTERNAL_KEYS = { '未授权原话、提案草稿和签收状态，正文通过原会话和提问可追溯': ['indirect_chat', 'acceptance_queue', 'acceptance_pending', 'acceptance_signoff', 'acceptance_draft', 'acceptance_requested'], 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'asked', 'outage', 'main_tests', 'halted', 'revising', 'language', 'integrate_tries', 'integration_wait', 'review_failures', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'setup_answers', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
 const STEPS = [{ at: 1, kind: `called ${m('会话里调的工具')}`, text: m('工具参数') }, { at: 2, kind: 'result', text: m('工具结果') }, { at: 3, kind: 'said', text: m('会话里说的话') }];
 
 const rowsOf = (table) => [ROWS[table] ?? []].flat();

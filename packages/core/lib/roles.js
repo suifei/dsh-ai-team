@@ -70,6 +70,12 @@ const TASK = {
 	prio: integer('Priority. Higher numbers go first. Default 0'), setup: boolean('Whether this task is there to make the project commands pass'),
 };
 const NEW_TASK = params({ id: text('Task id, unique in the project, for example T1'), ...TASK, ...PLAN }, ['id', 'goal', 'title', 'detail', 'accept']);
+const ACCEPTANCE = params({
+	goal: text('Goal id in this proposal'), expect: text('An observable result in everyday language, with a specific example or boundary'),
+	verify: text('How the person can tell it works: concrete actions and what to compare, not shell syntax'),
+	command: text('Optional project-relative automated check run on final delivery. Omit for a manual sign-off. Never use a placeholder command'),
+	minPassed: integer('Minimum passing test count, only if specified'),
+}, ['goal', 'expect', 'verify']);
 const GOAL = params({ id: text('Goal id, for example G1'), text: text('The goal, word for word. Say clearly at which point it counts as done') });
 const set = (fields) => params(fields, [], 'Only the fields to change');
 
@@ -105,11 +111,12 @@ export function pmoTools(kit, { dir, signal, tell, review, checkReview }) {
 			const row = await repo.temp(null, ({ dir: at }) => ci.run(at, args.command, { slot: 'pmo', signal }));
 			return `${row.ok ? 'Succeeded' : `Failed with exit code ${row.code}`}\n${row.output}`;
 		} },
-		{ name: 'propose', final: true, description: 'Make a proposal to the human. Required before goals are added or changed and before the direction changes. If there are several options, put only the one you recommend into goals: that is the one carried out when the human agrees. If they prefer another one they will say so, and you propose again.', parameters: params({ text: text('The options, your recommendation, and what it costs'), goals: list('The goals in this proposal, word for word. Leave it empty if it is not about goals', GOAL) }), run: (args) => {
+		{ name: 'propose', final: true, description: 'Make a proposal to the human. Required before goals are added or changed and before the direction changes. If there are several options, put only the one you recommend into goals: that is the one carried out when the human agrees. If they prefer another one they will say so, and you propose again.', parameters: params({ text: text('The options, your recommendation, and what it costs'), goals: list('The goals in this proposal, word for word. Leave it empty if it is not about goals', GOAL), acceptance: list('Draft acceptance items. At least one for each goal, even when the human only described a wish', ACCEPTANCE) }, ['text', 'goals']), run: (args) => {
 			const id = hub.tx(() => {
 				const proposal = hub.propose(args.text, args.goals);
+				const preview = kit.acceptance.draft(proposal, args.goals, args.acceptance);
 				if (review || hub.get('integration_wait')) hub.set('integration_wait', { proposal, after: hub.chat.last });
-				hub.chat.notice('proposal', msg('proposal', { id: proposal, text: args.text, goals: args.goals }));
+				hub.chat.notice('proposal', msg('proposal', { id: proposal, text: [args.text, preview].filter(Boolean).join('\n\n'), goals: args.goals }));
 				return proposal;
 			});
 			return `Proposal #${id} has been sent to the human together with a note on how to agree. The program tells you when they do. You can finish now; do not repeat the proposal in your reply, and do not ask them to choose something and agree in the same sentence.`;

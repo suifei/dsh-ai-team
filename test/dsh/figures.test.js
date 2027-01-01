@@ -79,7 +79,7 @@ test('从界面走一遍：提案和提问进收件箱，按按钮就回答了�
 			if (/# What to do now\nIntegration review\./.test(s.brief)) return s.call('approve_integration', { summary: '没有缺口' });
 			if (!/Answer the line marked/.test(s.brief)) return '收到';
 			if (/常量放哪/.test(s.brief) && !/关于“常量放哪？”：放 src 里/.test(s.brief)) return '再想想。';
-			if (/关于“常量放哪？”：放 src 里/.test(s.brief) && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '加一个常量，放 src 里', goals }); return ''; }
+			if (/关于“常量放哪？”：放 src 里/.test(s.brief) && !/Goal G1/.test(s.brief)) { await s.call('propose', { acceptance: [{ goal: 'G1', expect: '现有功能仍可用', verify: '重跑项目回归，全部通过', command: 'node tests/run.mjs' }], text: '加一个常量，放 src 里', goals }); return ''; }
 			if (/Goal G1/.test(s.brief)) return '好。';
 			asked += 1; await s.call('ask_human', { question: '常量放哪？\n1. src\n2. lib' }); return '';
 		},
@@ -100,4 +100,16 @@ test('从界面走一遍：提案和提问进收件箱，按按钮就回答了�
 	assert.equal((await call(d.host, 'GET', 'projects/prj_main/tasks/core_没有/events')).status, 404);
 	await d.send('stream.post', { body: '顺便看看这条', taskIds: [card.id], parentEventId: now.stream.at(-1).id }); await d.until((view) => view.queue.length === 0 && !view.talking, '答完'); assert.match(d.all.at(-1).brief, /顺便看看这条\n\(about #1\)\n\(in reply to “全部目标已完成/, '挑了哪条任务、接着哪句说的，PMO 看得到');
 	const before = [now.overview.accepted, (await get('delivery-quality')).week.accepted]; await d.reopen(); now = await d.until((view) => view.tasks.length > 0, '重开'); assert.deepEqual([now.overview.accepted, (await get('delivery-quality')).week.accepted], before);
+});
+
+test('验收声明先显示完整命令，重启仍等本人，收件箱确认只对这一版有效', async t => {
+	const d=await desk(t,{pmo:async s=>{assert.match(s.brief,/验收命令/);return '收到。';}});
+	const answer=(itemId,value)=>call(d.host,'POST','projects/prj_main/commands',{type:'decision.answer',payload:{itemId,answers:[{id:'reply',value}]}});
+	await d.send('stream.post',{body:'验收命令：node --test'});
+	const find=now=>now.inbox.find(item=>item.ref?.questions?.[0]?.text.includes('确认验收规则 #'));
+	const item=find(await d.until(find,'验收规则确认'));assert.equal(d.all.length,0);
+	const {text,options}=item.ref.questions[0];assert.match(text,/node --test/);assert.match(options[0],/^确认验收规则 #\d+$/);
+	await d.reopen();assert.equal(find(await d.until(find,'重启后确认')).id,item.id);
+	assert.equal((await answer(item.id,options[0])).status,200);await d.until(d.said('收到。'),'原始要求被交给负责人');
+	assert.equal((await answer(item.id,options[0])).status,409);assert.equal(d.all.length,1);assert.match(d.all[0].system,/Human acceptance rules/);
 });

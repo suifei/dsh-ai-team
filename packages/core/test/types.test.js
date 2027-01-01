@@ -47,7 +47,7 @@ test('会话、工具、界面：真跑一个项目，每个对象都和声明�
 		if (s.kind === 'reply') return s.call('answer', { text: '答案' }); s.put(JSON.parse(/^\{.*\}$/m.exec(s.brief)[0]).files); await s.call('record_agreement', { kind: 'fact', text: `第 ${s.issue} 条的事实`, why: '看过' }); return s.call('finish', { approach: 'a', note: 'b' });
 	}, pmo: async (s) => {
 		if (/The human has confirmed proposal/.test(s.brief)) { await s.call('set_commands', COMMANDS); await s.call('save_wbs', { goals: ['G1'], confirm: 1, leaves }); return '开工了。'; }
-		if (s.kind === 'talk') await s.call('propose', { text: '方案', goals: [{ id: /Goal G1/.test(s.brief) ? 'G2' : 'G1', text: '做一点事' }] }); s.step(); return integrated(s, '好。');
+		if (s.kind === 'talk') await s.call('propose', { acceptance: [{ goal: /Goal G1/.test(s.brief) ? 'G2' : 'G1', expect: '现有功能仍可用', verify: '重跑项目回归，全部通过', command: 'node tests/run.mjs' }], text: '方案', goals: [{ id: /Goal G1/.test(s.brief) ? 'G2' : 'G1', text: '做一点事' }] }); s.step(); return integrated(s, '好。');
 	} }, trace);
 	const abouts = [], project = new core.Project({ root, home, language: 'zh', tell: (_text, about) => { abouts.push(about); }, roster: () => ({ pmo: one('PMO'), agents: [one('A')], qas: [one('Q')] }), library: { transcript: transcriptOf(trace) }, session: async (spec) => { specs.push(spec); const result = await play(spec); results.push(result); return result; } }); t.after(() => project.close());
 	const until = async (check) => { for (let n = 0; n < 1500; n += 1) { const bad = trace.find((row) => row.error); if (bad) throw bad.error; if (check(project.view())) return fits(project.view(), 'ProjectView'); await new Promise((done) => { setTimeout(done, 20); }); } assert.fail(JSON.stringify(project.view())); };

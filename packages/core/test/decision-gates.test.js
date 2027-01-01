@@ -100,7 +100,7 @@ test('集成时提议修订目标，确认尚未执行，不能按旧目标交�
 	let calls = 0;
 	const p = await project({ leaves:[reply()], pmo: async s => {
 		if (s.kind !== 'integrate') return '收到';
-		if (++calls === 1) return s.call('propose', { text:'改成第二版', goals:[{ id:'G1', text:'第二版' }] });
+		if (++calls === 1) return s.call('propose', { acceptance: [{ goal: 'G1', expect: '有说明', verify: '检查说明仍在', command: 'node tests/run.mjs' }], text:'改成第二版', goals:[{ id:'G1', text:'第二版' }] });
 		return pass(s);
 	} });
 	t.after(p.close); await p.settle(); p.engine.say('确认'); await p.settle(); await p.reopen(); await p.settle();

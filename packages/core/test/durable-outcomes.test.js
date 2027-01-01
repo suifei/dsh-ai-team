@@ -25,7 +25,7 @@ test('断电：末次集成、关闭目标、回复和交付信号之间不存�
 
 test('断电：话已答完必须有回复，提案已生效必须有对应的确认提示', async t => {
 	const { p, bad } = await watch(t, { pmo: async s => {
-		if (s.brief.includes('给个方案')) { await s.call('propose', { text:'做导出', goals:[{ id:'G1', text:'导出' }] }); return ''; }
+		if (s.brief.includes('给个方案')) { await s.call('propose', { acceptance: [{ goal: 'G1', expect: '可以导出', verify: '打开导出的文件核对内容' }], text:'做导出', goals:[{ id:'G1', text:'导出' }] }); return ''; }
 		s.step(); return '第一条回复';
 	} }, hub => {
 		if (hub.count('chat',{ who:'human', text:'第一句话', state:'done' }) && !hub.count('notices',{ kind:'reply' })) return '已从队列移出，未保存回复';

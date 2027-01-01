@@ -41,7 +41,7 @@ test('01 从空项目走到交付：提案、确认、登记命令、修通命�
 			assert.match(await s.call('save_wbs', { goals, leaves: [leaf('脚手架', BASE, { setup: true }), up], confirm: 1 }), /^Saved\./);
 			return '开工了';
 		}
-		if (s.kind === 'talk') { await s.call('propose', { text: '做一个小工具库', goals: [{ id: 'G1', text: '字符串工具，含大写函数' }] }); return '方案已发出'; }
+		if (s.kind === 'talk') { await s.call('propose', { acceptance: [{ goal: 'G1', expect: '现有功能仍可用', verify: '重跑项目回归，全部通过', command: 'node tests/run.mjs' }], text: '做一个小工具库', goals: [{ id: 'G1', text: '字符串工具，含大写函数' }] }); return '方案已发出'; }
 		return integrated(s);
 	} });
 	t.after(p.close);
@@ -162,7 +162,7 @@ test('09 人类中途调整目标：确认后才暂停，每条没关闭的任�
 			assert.match(await s.call('resume', { changes: [{ issue: 1, action: 'keep' }, { issue: 2, action: 'rewrite', note: '按新目标', set: { detail: '新要求' } }, { issue: 3, action: 'void', note: '新目标不需要' }] }), /^Work continues/);
 			return '调整完成';
 		}
-		if (s.kind === 'talk') { await s.call('propose', { text: '改成新目标', goals: [{ id: 'G1', text: '新目标' }] }); return '请确认'; }
+		if (s.kind === 'talk') { await s.call('propose', { acceptance: [{ goal: 'G1', expect: '现有功能仍可用', verify: '重跑项目回归，全部通过', command: 'node tests/run.mjs' }], text: '改成新目标', goals: [{ id: 'G1', text: '新目标' }] }); return '请确认'; }
 		return integrated(s);
 	} });
 	t.after(p.close);
@@ -608,7 +608,7 @@ test('48 人类说“确认，选 A”：程序不替他拿主意，PMO 读懂�
 	const p = await project({ goals: [], pmo: async (s) => {
 		if (/The human has confirmed proposal #1/.test(s.brief)) return '开工了';
 		if (!p.hub.pendingProposal()) {
-			assert.match(await s.call('propose', { text: '方案 A（推荐）或方案 B', goals: [{ id: 'G1', text: '做 A' }] }), /The program tells you when they do[\s\S]*do not ask them to choose something and agree in the same sentence/);
+			assert.match(await s.call('propose', { acceptance: [{ goal: 'G1', expect: '提供方案 A 的结果', verify: '对照选择确认交付版本' }], text: '方案 A（推荐）或方案 B', goals: [{ id: 'G1', text: '做 A' }] }), /The program tells you when they do[\s\S]*do not ask them to choose something and agree in the same sentence/);
 			return '方案发出来了';
 		}
 		assert.match(s.brief, /# Proposal #1, [\d:. -]+, is waiting for the human\n[\s\S]*call accept_proposal and put the number of that chat line in said/);
@@ -643,7 +643,7 @@ test('49 人和成员写的话给全：看的人没有别的办法看到原文�
 		briefs[s.kind]?.push(s.brief);
 		if (s.kind === 'blocked') { await s.call('resolve', { issue: s.issues?.[0] ?? 1, action: 'reopen', note: '接着做' }); return '好'; }
 		if (/The human has confirmed proposal/.test(s.brief)) { await s.call('save_wbs', { goals: ['G1'], leaves: [leaf('a')], confirm: 1 }); return '开工'; }
-		if (s.kind === 'talk' && !p.hub.pendingProposal() && !p.hub.get('confirmed')) { await s.call('propose', { text: buried('提案里要紧的', 6000), goals: [{ id: 'G1', text: '示例目标' }] }); return '方案已发出'; }
+		if (s.kind === 'talk' && !p.hub.pendingProposal() && !p.hub.get('confirmed')) { await s.call('propose', { acceptance: [{ goal: 'G1', expect: '现有功能仍可用', verify: '重跑项目回归，全部通过', command: 'node tests/run.mjs' }], text: buried('提案里要紧的', 6000), goals: [{ id: 'G1', text: '示例目标' }] }); return '方案已发出'; }
 		return integrated(s);
 	}, agent: async (s) => {
 		const turn = p.trace.filter((row) => row.role === 'agent').length;
@@ -680,7 +680,7 @@ test('50 特别长的内容不塞进开场消息，全文存成文件并写明�
 test('51 确认过的目标只写编号就能写入，原文由程序取：不让 PMO 一字不差地抄几百字', async (t) => {
 	const text = `${'每条规则都要落实，'.repeat(60)}以上都做到才算完成`;
 	const p = await project({ goals: [], pmo: async (s) => {
-		if (!/The human has confirmed proposal/.test(s.brief)) { if (s.kind === 'talk') await s.call('propose', { text: '方案', goals: [{ id: 'G1', text }] }); return integrated(s, '好'); }
+		if (!/The human has confirmed proposal/.test(s.brief)) { if (s.kind === 'talk') await s.call('propose', { acceptance: [{ goal: 'G1', expect: '现有功能仍可用', verify: '重跑项目回归，全部通过', command: 'node tests/run.mjs' }], text: '方案', goals: [{ id: 'G1', text }] }); return integrated(s, '好'); }
 		assert.match(s.brief, /When you write the goals, set confirm to 1 and give only their ids/);
 		assert.equal(s.tools.find((tool) => tool.name === 'save_wbs').parameters.properties.goals.items.type, 'string', '工具里没有写原文的地方');
 		assert.match(await s.call('save_wbs', { goals: ['G2'], leaves: [leaf('a')], confirm: 1 }), /Goal G2 is not what the human confirmed/, '没确认过的目标写不进去');
@@ -729,7 +729,7 @@ test('54 对话太长被宿主换成摘要以后，任务原文还找得回来�
 	const p = await project({ goals: [], pmo: async (s) => {
 		await again(s);
 		if (/The human has confirmed proposal/.test(s.brief)) { await s.call('save_wbs', { goals: ['G1'], leaves: [leaf('a'), leaf('b', null, { kind: 'reply', detail: JSON.stringify({ answer: '用 ISO 8601' }) })], confirm: 1 }); return '开工'; }
-		if (s.kind === 'talk') await s.call('propose', { text: '方案', goals: [{ id: 'G1', text: '示例目标' }] });
+		if (s.kind === 'talk') await s.call('propose', { acceptance: [{ goal: 'G1', expect: '现有功能仍可用', verify: '重跑项目回归，全部通过', command: 'node tests/run.mjs' }], text: '方案', goals: [{ id: 'G1', text: '示例目标' }] });
 		return integrated(s, '好');
 	}, agent: async (s) => { await again(s); await coder(() => p.hub)(s); }, qa: async (s) => { await again(s); await approve(s); } });
 	t.after(p.close);
