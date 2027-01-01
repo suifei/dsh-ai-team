@@ -386,18 +386,53 @@ test('22b 答复类任务到了模型自己的上限：笔记留给下一次会�
 	assert.equal(sessions(p, 'agent').length, 2);
 });
 
+/** 两次工具调用之间也可能有新成果合入。旧审查不能写入，等重审时再试同一个编号。 */
+async function supplement(p, s, number) {
+	const id = `补${number}`, stale = /^Refused: This integration review is out of date\./;
+	const invalid = await s.call('save_wbs', { leaves: [leaf('无主', null, { goal: 'G9' })] });
+	assert.equal(p.hub.count('wbs', { id: '无主' }), 0);
+	if (stale.test(invalid)) return false;
+	assert.match(invalid, /does not belong to any goal/);
+	const result = await s.call('save_wbs', { leaves: [leaf(id)] });
+	if (stale.test(result)) { assert.equal(p.hub.count('wbs', { id }), 0); return false; }
+	assert.match(result, /^Saved\./);
+	assert.equal(p.hub.leaf(id).goal, 'G1');
+	return true;
+}
+
 test('24 补充任务要挂目标；补多少轮都行，只计数；其他目标不受影响', async (t) => {
 	let k = 0;
 	const p = await project({ goals: [{ id: 'G1', text: '做一个好用的系统' }, { id: 'G2', text: '另一个' }], leaves: [leaf('a'), leaf('z', null, { goal: 'G2' })], pmo: async (s) => {
 		if (k >= 11 || p.hub.list('goals', { id: 'G1' })[0].state !== 'open') return integrated(s);
-		assert.match(await s.call('save_wbs', { leaves: [leaf('无主', null, { goal: 'G9' })] }), /does not belong to any goal/);
-		k += 1; assert.match(await s.call('save_wbs', { leaves: [leaf(`补${k}`)] }), /^Saved\./);
+		if (await supplement(p, s, k + 1)) k += 1;
 		return '还差一点';
 	} });
 	t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1, 90_000);
+	assert.equal(k, 11); assert.equal(p.hub.count('wbs', { state: 'done' }), 13);
 	assert.equal(p.hub.list('goals', { id: 'G1' })[0].extra, 11); assert.equal(p.hub.list('goals', { id: 'G2' })[0].state, 'closed');
 	assert.deepEqual([...new Set(p.notices().map((row) => row.kind))].filter((kind) => kind !== 'reply' && kind !== 'team'), ['delivered'], '补充轮次不打扰人类');      // team：第一次打开项目时说一次守则在哪
+});
+
+for (const at of [1, 2]) test(`24b 第 ${at} 次保存前又有任务关闭：原审查放弃，下一轮从同一编号补起`, async (t) => {
+	let rounds = 0, saved = 0;
+	const p = await project({ leaves: [leaf('起点', null, { kind: 'reply', detail: JSON.stringify({ answer: '开始' }) })], pmo: async s => {
+		assert.equal(s.kind, 'integrate');
+		if (++rounds > 2) return integrated(s);
+		let calls = 0;
+		const session = { call: async (name, input) => {
+			if (rounds === 1 && ++calls === at) p.hub.events.emit('closed');
+			const result = await s.call(name, input);
+			if (rounds === 1 && calls === at) assert.match(result, /^Refused: This integration review is out of date/);
+			return result;
+		} };
+		if (await supplement(p, session, saved + 1)) saved += 1;
+		if (rounds === 1) { assert.equal(saved, 0); assert.equal(p.hub.count('wbs'), 1); }
+		return '还差一点';
+	} });
+	t.after(p.close); await p.settle();
+	assert.equal(rounds, 3); assert.equal(saved, 1); assert.equal(p.st('补1'), 'closed');
+	assert.equal(p.hub.count('wbs'), 2); assert.equal(p.hub.list('goals')[0].extra, 1); assert.equal(p.notices('delivered').length, 1);
 });
 
 test('27 有任务卡住就不交付，也不无声停住：PMO 试过两次仍没结果，告诉人类一次', async (t) => {
