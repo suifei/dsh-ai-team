@@ -33,7 +33,7 @@ test('从插件界面走完全程：建仓库、提案、确认、开发、审�
 				assert.match(text, /^Saved/); return '开工了。';
 			}
 			if (/Answer the line marked “not answered yet”/.test(s.brief)) { if (/加两个常量/.test(s.brief) && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '加两个常量', goals }); return '请确认方案。'; } return '收到。'; }
-			return '没有缺口';
+			return /# What to do now\nIntegration review\./.test(s.brief) ? s.call('approve_integration', { summary: '没有缺口' }) : '没有缺口';
 		},
 		agent: async (s) => { guarded('agent', s); const id = /写 src\/(\w)\.mjs/.exec(s.brief)[1]; s.put({ [`src/${id}.mjs`]: 'export {};\n' }); await s.call('check'); await s.call('finish', { approach: '新建文件', note: '好了' }); },
 		qa: async (s) => { guarded('qa', s); await s.call('verdict', { pass: true }); },
@@ -169,7 +169,7 @@ test('人类在对话里发的图片和文件原样交给 PMO：开工前发的�
 const planner = (leaves) => async (s) => {
 	if (/The human has confirmed proposal/.test(s.brief)) { await s.call('set_commands', { build: 'none', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' }); await s.call('save_wbs', { goals: ['G1'], confirm: 1, leaves: leaves.map(([id, deps, more]) => ({ id, goal: 'G1', title: `常量 ${id}`, detail: `写 src/${id}.mjs`, accept: '文件存在', deps, ...more })) }); return '开工了。'; }
 	if (/Answer the line marked “not answered yet”/.test(s.brief) && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '加常量', goals: [{ id: 'G1', text: '加常量' }] }); return '请确认方案。'; }
-	return '没有缺口';
+	return /# What to do now\nIntegration review\./.test(s.brief) ? s.call('approve_integration', { summary: '没有缺口' }) : '没有缺口';
 };
 const maker = async (s, before = async () => {}) => { const id = /写 src\/(\w)\.mjs/.exec(s.brief)[1]; await before(id); s.put({ [`src/${id}.mjs`]: 'export {};\n' }); await s.call('check'); await s.call('finish', { approach: '新建文件', note: '好了' }); };
 

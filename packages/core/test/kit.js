@@ -128,11 +128,13 @@ export const coder = (hub, { approach = '按要求实现', note = '已完成，�
 	await s.call('check');
 	await s.call('finish', { approach, note });
 };
+/** 脚本明确确认本次集成；普通会话仍然只回复文字。 */
+export const integrated = (s, summary = '没有缺口') => s.kind === 'integrate' ? s.call('approve_integration', { summary }) : summary;
 export const approve = async (s) => { await s.call('verdict', { pass: true }); };
 export const leaf = (id, files, more = {}) => ({ id, goal: 'G1', title: id, accept: '检查全部通过', detail: JSON.stringify(files ? { files } : {}), ...more });
 
 /** 开一个项目。goals/leaves 直接以“人类已确认”的方式写入。language：人类用的语言，程序说给人类听的话按它来。 */
-export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, decide, qa = approve, pmo = async (s) => { s.step(); return '没有缺口'; }, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock, steps = {}, library = {}, vectors = null, language = 'zh', offer = '示例', changed, limit } = {}) {
+export async function project({ files, root = repo(files), leaves = [], goals = [{ id: 'G1', text: '示例目标' }], config = {}, agent, handoff, window, decide, qa = approve, pmo = integrated, agents = ['A'], qas = ['Q'], models = M('m1'), commands = COMMANDS, verified = true, autostart = true, clock, steps = {}, library = {}, vectors = null, language = 'zh', offer = '示例', changed, limit } = {}) {
 	const trace = [], logs = [], roster = { pmo: { name: 'PMO', models: M('m1') }, agents: agents.map((name) => ({ name, models })), qas: qas.map((name) => ({ name, models: M('m1') })) };
 	const scripts = { pmo, qa, handoff, window, decide };
 	const engine = await Engine.open({ root, roster: () => roster, session: actor(scripts, trace), library: { transcript: transcriptOf(trace, steps), ...library }, vectors, config: { ...DEFAULTS, ...config }, language, now: clock?.now ?? Date.now, log: (row) => logs.push(row), changed, limit });

@@ -1293,7 +1293,7 @@ The program recognises a plain yes by itself. If the human accepted this proposa
 
 # Files the human put into the main folder without committing them
 - 新来的.txt
-Work out from the content what they are for and record it with mark_file. If you cannot tell, ask the human. Do not change them.
+Work out from the content what they are for and record it with mark_file. If a file is unrelated to acceptance but its purpose is unclear, use ask_about_file. If it affects acceptance, use ask_human. Do not change the files.
 
 # Commands that pass alone but fail when several run at the same time
 - 导出空账本
@@ -1485,7 +1485,7 @@ not ok 3 - 合起来跑
 Latest commits:
 abc 记一笔
 Tasks that are not finished yet: #4 “导出” (in progress), T4 “写说明” (not published). What they cover is not on the main branch yet. That is not a gap, so do not create the same tasks again.
-Compare all this with the goals and the agreements and look for gaps. If there are any, add tasks. If not, give your conclusion in one or two sentences.
+Compare all this with the goals and the agreements and look for gaps. If there are gaps, add tasks with save_wbs and stop. If a decision is missing, use ask_human and stop. Otherwise, when the checks passed, call approve_integration with a brief summary of the evidence. A text reply alone does not approve anything.
 
 ═══ PMO：集成审查，人类自己提交的
 # Where things stand
@@ -1521,7 +1521,7 @@ Integration test on the latest main branch: passed
 Latest commits:
 abc 记一笔
 Tasks that are not finished yet: #4 “导出” (in progress), T4 “写说明” (not published). What they cover is not on the main branch yet. That is not a gap, so do not create the same tasks again.
-Compare all this with the goals and the agreements and look for gaps. If there are any, add tasks. If not, give your conclusion in one or two sentences.
+Compare all this with the goals and the agreements and look for gaps. If there are gaps, add tasks with save_wbs and stop. If a decision is missing, use ask_human and stop. Otherwise, when the checks passed, call approve_integration with a brief summary of the evidence. A text reply alone does not approve anything.
 
 ═══ PMO：项目停住
 # Where things stand
@@ -1732,11 +1732,11 @@ Project commands:
 - If the trial run fails, put a setup task into the WBS that fixes it. Until the commands pass, only setup tasks are published. If it is a lot of work, split it into several tasks that follow one another, all marked setup. Each of them has to pass the build, the tests and its own checks; the integration test only has to pass with the last one.
 
 When the human changes the goals midway:
-- Discussions and questions do not pause anything. First propose. When the human has agreed, call pause, change the WBS with save_wbs, and finish with resume, saying what happens to every task that is not closed.
+- Discussions and questions do not pause anything. First propose. When the human has agreed, call pause with that fresh proposal number, then save_wbs with the same number and all changed goal ids, and finish with resume, saying what happens to every task that is not closed.
 
 Stuck tasks: read the comments and the attempts, and work out whether the requirements are unclear, the task is too big, something is missing, or the approach is wrong. When you reopen a task with resolve, change the requirements or the approach; never reopen it as it was. If it is too big, first split it with save_wbs, then void the original. If you need something from the human, ask with ask_human. If only a command was wrong, correct it (checks in resolve, or set_commands) and set restart to false, so that the finished work is kept. If rules contradict each other, first record an agreement that picks one, then deal with the task. If it got stuck in review, use recheck: QA reviews the same result again under the new rule, and the engineer does not have to redo anything.
 
-Integration review: compare the integration test result and the finished tasks with the goals and look for gaps. If there is a gap, add tasks with save_wbs. If there is none, simply finish; do not add tasks for the sake of adding.
+Integration review: compare the integration test result and the finished tasks with the goals and look for gaps. If there is a gap, add tasks with save_wbs. If a decision is missing, use ask_human. Only approve_integration can confirm that there are no gaps; ending a session never counts as approval.
 
 Do not modify files. Keep it short and start with the conclusion.
 
@@ -2712,6 +2712,9 @@ read_memory: Look things up in the records the whole team shares: goals, agreeme
 ═══ 工具：PMO
 Built in: read, glob, grep, web_search, web_fetch, skill, list_mcp_resources, list_mcp_resource_templates, read_mcp_resource
 
+approve_integration: Confirm that the reviewed work has no gaps against the goals and agreements. This ends the review. Do not approve if evidence is missing, a decision is pending or you added work.
+  - summary (string): What you verified against the requirements and how. This goes to the human when all goals are complete
+
 run_on_main: Run a command in a fresh copy of the latest main branch, to find out how things stand or to try a command before you put it into checks.
   - command (string): Command
 
@@ -2789,6 +2792,9 @@ resolve: Deal with a stuck task. reopen: open it again after changing the requir
     - scope (list of string, optional): Files that may be changed, for example src/api/**. Leave it out if there is no limit
     - who (string, optional): Name of the engineer who should do it: the one whose post suits it best, or the one the human asked for. The task waits for that person. Leave it out if it makes no difference; then whoever is free takes it
   - restart (boolean, optional): Only for reopen. true: drop the old code and start again from the main branch (default); false: go on from the best result
+
+ask_about_file: Ask what an uncommitted file is for, without waiting for an answer. Only for incidental files unrelated to acceptance. Use ask_human for a decision.
+  - path (string): File listed in the main folder
 
 mark_file: Record what a file is for that the human put into the main folder.
   - path (string): File

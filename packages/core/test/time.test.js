@@ -11,7 +11,7 @@ import { Docs, logText } from '../lib/place.js';
 import { standingText, turns } from '../lib/prompts.js';
 import { clock } from '../lib/text.js';
 import { center, HEAD, LEAF } from './center.js';
-import { coder, git, leaf, masked, project, put, repo, TIME, untimed } from './kit.js';
+import { integrated, coder, git, leaf, masked, project, put, repo, TIME, untimed } from './kit.js';
 
 const at = (minute, second = 0) => new Date(2026, 2, 5, 9, minute, second, 7).getTime(), has = new RegExp(TIME);
 /** 自己拨的钟：每问一次走一毫秒，先后分得清。 */
@@ -72,7 +72,7 @@ test('常驻指令、守则、项目命令写的是最后一次改的时候；�
 });
 
 test('会话：做完的写结束的时候，还在做的写从什么时候开始', async (t) => {
-	const time = ticking(), pages = []; const p = await project({ clock: time, leaves: [leaf('a')], agent: async (s) => { pages.push(await s.call('read_memory', {}), await s.call('main_log')); await coder(() => p.hub)(s); }, pmo: async (s) => { if (s.kind === 'integrate') pages.push(await s.call('read_memory', {})); return '没有缺口'; } });
+	const time = ticking(), pages = []; const p = await project({ clock: time, leaves: [leaf('a')], agent: async (s) => { pages.push(await s.call('read_memory', {}), await s.call('main_log')); await coder(() => p.hub)(s); }, pmo: async (s) => { if (s.kind === 'integrate') pages.push(await s.call('read_memory', {})); return integrated(s); } });
 	t.after(p.close); await p.until(() => p.notices('delivered').length === 1); const row = p.hub.runs.all().find((one) => one.id === 1); assert.match(pages[0], new RegExp(`- session 1: A worked on #1, still running since ${clock(row.at)}`)); assert.match(pages[1], new RegExp(`^[0-9a-f]+ ${TIME} `)); assert.match(pages[2], new RegExp(`- session 1: A worked on #1, finished ${clock(row.at + row.ms)}`));
 });
 

@@ -1,7 +1,7 @@
 /** 共识：全队都要照做的事。谁能定、什么时候生效、正在做的人怎么知道、变了以后谁来拦，全部由程序保证。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approve, coder, leaf, project, refused, untimed } from './kit.js';
+import { integrated, approve, coder, leaf, project, refused, untimed } from './kit.js';
 
 const RULE = { kind: 'convention', text: '错误信息一律用中文', why: '用户都是中文用户' };
 const briefs = (p, role, issue) => p.trace.filter((row) => row.role === role && row.issue === issue).map((row) => untimed(row.brief));
@@ -13,7 +13,7 @@ test('人类中途补充一句：PMO 记下来，正在做的工程师下一步�
 	let note = '', answer = '';
 	const p = await project({ leaves: [leaf('a'), leaf('b', null, { deps: ['a'] })],
 		agent: async (s) => { if (s.issue === 1) { await idle(s, () => s.notes.length > 0); note = s.notes[0]; assert.match(await s.call('read_task'), /错误信息一律用中文/, '重看任务说明时，开场以后的通知也在'); } await coder(() => p.hub)(s); },
-		pmo: async (s) => { const said = /chat (\d+), human, not answered yet: 补充/.exec(untimed(s.brief)); if (s.kind === 'talk' && said) answer = await s.call('record_agreement', { ...RULE, kind: 'requirement', said: Number(said[1]) }); return '好的'; } });
+		pmo: async (s) => { const said = /chat (\d+), human, not answered yet: 补充/.exec(untimed(s.brief)); if (s.kind === 'talk' && said) answer = await s.call('record_agreement', { ...RULE, kind: 'requirement', said: Number(said[1]) }); return integrated(s, '好的'); } });
 	t.after(p.close);
 	await p.until(() => p.trace.some((row) => row.role === 'agent')); p.engine.say('补充：错误信息一律用中文'); await p.until(() => p.notices('delivered').length === 1);
 	assert.match(untimed(note), /^Notice from the program: the agreements have changed\. From now on follow the new version:\n- agreement 1 \(requirement, set by the human\): 错误信息一律用中文/); assert.match(answer, /^Recorded as agreement 1, effective immediately\.[\s\S]*Being told now, and checking against it before they hand in: #1 “a”\./);

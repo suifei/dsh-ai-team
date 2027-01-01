@@ -86,6 +86,16 @@ export class Hub {
 		});
 	}
 	pendingProposal() { return this.#store.one("select * from proposals where state='pending' order by id desc limit 1"); }
+	/** 人类拒绝的是仍在等答复的那一份，不是它之后的提案。 */
+	dismiss(id) {
+		this.tx(() => {
+			if (!this.#store.run("update proposals set state='superseded',settled=? where id=? and state='pending'", this.#store.now(), id).changes) refuse(`Proposal #${id} is no longer waiting for an answer`);
+		});
+	}
+	/** 已批准、但还没写进计划的新目标或修改。不能用旧计划的验收代替它。 */
+	unappliedProposal() {
+		return this.list('proposals', { state: 'confirmed', used: 0 }).findLast(proof => !this.#newer(proof) && this.#missingGoals(proof).length > 0);
+	}
 	/** 只在人类明确同意时调用，别交给模型。 */
 	confirm(id) {
 		return this.tx(() => {
@@ -96,6 +106,19 @@ export class Hub {
 		});
 	}
 	#confirmed(id) { const row = id == null ? undefined : this.#store.one('select * from proposals where id=?', id); return row?.state === 'confirmed' ? row : null; }
+	/** 只有最新的待答提案能确认，所以按编号比先后，同一毫秒也分得清。别的目标互不影响。 */
+	#newer(proof) {
+		return this.#store.one(`select p.id from proposals p, json_each(p.goals) g where p.id>? and p.state='confirmed'
+			and json_extract(g.value,'$.id') in (select value from json_each(?)) order by p.id desc limit 1`, proof.id, JSON.stringify(proof.goals.map((goal) => goal.id)));
+	}
+	#requireFresh(proof) {
+		if (proof.used) refuse(`Proposal #${proof.id} has already been used. To add tasks, omit goals and confirm`);
+		const newer = this.#newer(proof);
+		if (newer) refuse(`The human has since confirmed proposal #${newer.id} for the same goal. If paused for #${proof.id}, resume with keep for every open task first`);
+	}
+	#missingGoals(proof) { return proof.goals.filter(({ id, text }) => !this.#store.one('select id from goals where id=? and text=?', id, text)); }
+	/** 新目标和原文不变的重新确认都不用停。 */
+	#changedGoals(proof) { return proof.goals.filter(({ id, text }) => this.#store.one('select id from goals where id=? and text<>?', id, text)); }
 
 	// ---------------------------------------------------------------- PMO：计划
 	/**
@@ -107,9 +130,17 @@ export class Hub {
 			const proof = this.#confirmed(confirm);
 			if (confirm != null && !proof) refuse(`Proposal #${confirm} has not been confirmed by the human`);
 			const fresh = proof !== null && !proof.used;
-			for (const id of goals) {
-				const agreed = proof?.goals.find((row) => row.id === id) ?? refuse(`Goal ${id} is not what the human confirmed. Only the human decides on new or changed goals`);
-				this.#store.run("insert into goals(id,text,at) values(?,?,?) on conflict(id) do update set text=excluded.text, state='open', extra=0, at=excluded.at", agreed.id, agreed.text, proof.settled ?? proof.at);
+			if (!Array.isArray(goals)) refuse('goals must be a list of goal ids');
+			const agreed = goals.map((id) => proof?.goals.find((row) => row.id === id) ?? refuse(`Goal ${id} is not what the human confirmed. Only the human decides on new or changed goals`));
+			if (fresh || agreed.length) {
+				this.#requireFresh(proof);
+				const changed = this.#changedGoals(proof);
+				if (changed.length && this.get('revising') !== proof.id) refuse(`Before changing existing goals, pause with confirm: ${proof.id}. Finish any other revision first`);
+				const missing = this.#missingGoals(proof).filter((goal) => !goals.includes(goal.id));
+				if (missing.length) refuse(`Save all changed goals in proposal #${proof.id} together. Missing: ${missing.map((goal) => goal.id).join(', ')}`);
+			}
+			for (const goal of agreed) {
+				this.#store.run("insert into goals(id,text,at) values(?,?,?) on conflict(id) do update set text=excluded.text, state='open', extra=0, at=excluded.at", goal.id, goal.text, proof.settled ?? proof.at);
 			}
 			if (fresh) this.#store.run('update proposals set used=1 where id=?', confirm);
 			else for (const id of new Set(leaves.map((leaf) => leaf.goal))) this.#store.run('update goals set extra=extra+1 where id=?', textOf(id));
@@ -218,8 +249,13 @@ export class Hub {
 	/** 两种来源：人类确认了目标调整；人类直接叫停。讨论、提问都不用停。 */
 	pause({ confirm = null, byHuman = false } = {}) {
 		this.tx(() => {
-			if (!byHuman && !this.#confirmed(confirm)) refuse('The human has not confirmed a change of goals, so work cannot be paused. Propose the change first');
-			this.set(byHuman ? 'halted' : 'revising', true);
+			if (byHuman) this.set('halted', true);
+			else {
+				const proof = this.#confirmed(confirm) ?? refuse('The human has not confirmed a change of goals, so work cannot be paused. Propose the change first');
+				if (this.get('revising')) refuse('A revision is already in progress. Finish it before pausing again');
+				this.#requireFresh(proof);
+				this.set('revising', proof.id);
+			}
 			this.#store.run("update issues set reviewer=null where status='in_review' and reviewer is not null");       // 审查作废重来
 		});
 	}
@@ -230,8 +266,17 @@ export class Hub {
 	resume({ changes = null, byHuman = false } = {}) {
 		this.tx(() => {
 			if (byHuman) { if (!this.get('halted')) refuse('Nothing is paused'); this.set('halted', false); return; }
-			if (!this.get('revising')) refuse(this.paused ? 'The human stopped the work, so only the human can resume it' : 'Nothing is paused');
+			const revision = this.get('revising');
+			if (!revision) refuse(this.paused ? 'The human stopped the work, so only the human can resume it' : 'Nothing is paused');
 			if (!changes) refuse('The goals have changed. Say what happens to every task that is not closed');
+			// 旧库只记了 true，没有提案号，仍可处置任务退出。新库只有写完变更，或人类另作决定，才能结束修订。
+			const proof = revision === true ? null : this.#confirmed(revision);
+			if (proof) {
+				const newer = this.#newer(proof);
+				if (newer) {
+					if (changes.some((row) => row.action !== 'keep')) refuse(`Proposal #${newer.id} supersedes #${proof.id}. Resume with keep for every task, then start a new revision`);
+				} else if (!proof.used && this.#missingGoals(proof).length) refuse(`Save the changed goals with confirm: ${proof.id} before resuming`);
+			}
 			const plan = new Map(changes.map((row) => [Number(row.issue), row]));
 			const missing = this.#store.all("select id from issues where status!='closed'").map((row) => row.id).filter((id) => !plan.has(id));
 			if (missing.length > 0) refuse(`These tasks have no decision yet: ${missing.map((id) => `#${id}`).join(', ')}`);
@@ -244,6 +289,7 @@ export class Hub {
 				else if (row.action === 'rewrite') { this.#rewrite(id, row.set ?? {}); this.#log(id, 'rewritten', 'pmo', null, msg('task_rewritten', { note: row.note })); this.#restart(id); }
 				else refuse(`Task #${id}: action must be keep, rewrite or void`);
 			}
+			if (proof && !proof.used) this.#store.run('update proposals set used=1 where id=?', proof.id);
 			this.set('revising', false);
 		});
 		return this.publish();

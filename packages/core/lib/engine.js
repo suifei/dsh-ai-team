@@ -100,7 +100,7 @@ export class Engine {
 			ensureIgnored: () => this.#ensureIgnored(),
 			verifyCommands: () => this.verifyCommands(),
 			steady: (name) => this.#errors.delete(name),                       // 这一次没出错，之前出错的次数不再算连续
-			accept: (said, signal) => this.#accept(said, signal), roster: () => this.roster(),
+			accept: (said, signal) => this.#accept(said, signal), resumeReview: (said, signal) => this.#resumeReview(said, signal), roster: () => this.roster(),
 		};
 		this.kit.memory = openMemory(this.kit, repo.dir, log);
 	}
@@ -208,7 +208,7 @@ export class Engine {
 	 * base：会话的目录是从主分支的哪个提交分出来的，那以后主分支上改过的项目规则，写进开场消息。
 	 * words：会话中途人类又说了什么，返回 { text, files }，没有就是 null。
 	 */
-	async #session({ since, base, words, ...spec }) {
+	async #session({ since, base, words, checkReview, ...spec }) {
 		const { hub, repo } = this, extra = this.config.roles[spec.role]?.prompt;
 		const run = async () => {
 			if (spec.signal?.aborted) return { ended: 'aborted', text: '' };
@@ -231,17 +231,17 @@ export class Engine {
 				return parts.length > 0 ? { text: parts.join('\n\n'), ...(said?.files.length > 0 ? { attachments: said.files } : {}) } : undefined;
 			};
 			const again = { name: 'read_task', description: 'Get your opening message again, word for word, together with everything the program has told you since the session started. Only for when the earlier conversation was replaced by a summary and you can no longer see it. As long as you can see it, this returns the same text, so there is no need to call it.', parameters: params({}), run: () => [`This was written ${opened}. It is now ${clock(this.now())}.`, text, ...told.map((row) => `What the program told you at ${clock(row.at)}:\n${row.text}`)].join('\n\n') };
-			const tools = [...spec.tools, again, ...memoryTools(this.kit, { role: spec.role, member: spec.member, issue: spec.issue, run: id })].map((tool) => ({ ...tool, run: (args) => this.#call(tool, args ?? {}, spec, news) }));
+			const tools = [...spec.tools, again, ...memoryTools(this.kit, { role: spec.role, member: spec.member, issue: spec.issue, run: id, checkReview })].map((tool) => ({ ...tool, run: (args) => this.#call(tool, args ?? {}, spec, news, checkReview) }));
 			try { result = await this.runSession({ ...spec, patience: this.config.retry_minutes * 60_000, title: render(spec.title, hub.chat.language), brief, tools, news, begun: (ref) => hub.runs.ref(id, ref), loaded: (names) => this.#learn(names), system: systemPrompt(spec.role, { rules, who, team, commands: hub.commands, extra }) }); }
 			catch (error) { result = { ended: 'error', text: '', error: error?.message ?? String(error) }; }
 			hub.runs.end(id, { steps: result.steps, input: result.input, output: result.output, cached: result.cached, ms: Date.now() - started, outcome: result.ended, text: result.text });
 			if (result.ended === 'down') this.#outage = result.error;
 			else if (result.steps > 0 && hub.get('outage')) hub.tx(() => hub.set('outage', null));
-			return { text: '', ...result, seen };
+			return { text: '', ...result, seen, runId: id };
 		};
 		return this.slots(run, { ahead: spec.role === 'pmo' });         // PMO 要随时能回应人类，不排队，但占名额
 	}
-	async #call(tool, args, spec, news) {
+	async #call(tool, args, spec, news, checkReview) {
 		const { hub } = this;
 		// 模型在文字里写了没转义的双引号，文字会断在那里，后面的内容全丢，整份却仍然是合法的 JSON。宿主不检查，只能在这里查
 		const faults = [], given = take(tool.parameters, args, faults);
@@ -251,7 +251,10 @@ export class Engine {
 			if (fresh) return `${tool.name} was not carried out yet. ${fresh.text}\n\nCompare what you were about to do with this. If it still fits, call ${tool.name} again.`;
 			if (clash.length > 0) return `This cannot be handed in. ${render(msg('outdated', { rows: clash }))}\nTo cancel your own, call record_agreement with kind cancel and its number in replaces.`;
 		}
-		try { return await tool.run(given); } catch (error) {                 // 接口拒绝时把原因交还给模型改正
+		try {
+			if (checkReview && (tool.final || tool.name === 'mark_file' || tool.name === 'ask_about_file')) await checkReview();
+			return await tool.run(given);
+		} catch (error) {                 // 接口拒绝时把原因交还给模型改正
 			this.log({ ev: error instanceof Refused ? 'core.tool.refused' : 'core.tool.fail', tool: tool.name, issue: spec.issue, message: error?.message ?? String(error) });
 			return `${error instanceof Refused ? 'Refused' : 'Failed'}: ${error?.message ?? error}`;
 		}
@@ -318,17 +321,48 @@ export class Engine {
 			throw error;
 		}
 	}
+	/** 审查人按名字退避；同一次送审的失败次数则跨审查人、跨重启保留。 */
 	async #review(qa, issue, signal) {
+		const { hub } = this, id = issue.id;
+		const version = () => hub.count('comments', { issue: id, step: ['submitted', 'recheck'] });
+		const submission = version();
 		try {
 			const result = await review(this.kit, qa, issue, signal);
-			this.log({ ev: 'core.review', issue: issue.id, qa: qa.name, result });
+			this.log({ ev: 'core.review', issue: id, qa: qa.name, result });
+			if (result === 'cancelled') {
+				// 临时副本清理完成才放回，避免调度器把原会话当成过期、跳过退避而立即重投。
+				hub.undispatch(qa.name, id);
+				if (!signal.aborted) throw new Error('The host cancelled the review');
+				return;
+			}
 			if (result === 'down') this.#down(`qa:${qa.name}`, this.#outage);
+			else if (result !== 'stale') this.#forgetReview(id, submission);
 		} catch (error) {
-			this.hub.undispatch(qa.name, issue.id);
-			if (signal.aborted || (this.#errors.get(`qa:${qa.name}`) ?? 0) + 1 < 3) throw error;
-			this.log({ ev: 'core.review.fail', issue: issue.id, qa: qa.name, message: error?.message ?? String(error) });
-			this.hub.unreviewed(issue.id, msg('review_failed', { why: why(error) }));
+			const blocked = hub.tx(() => {
+				const current = hub.need(id);
+				if (current.status !== 'in_review' || current.reviewer !== qa.name || current.epoch !== issue.epoch || current.head !== issue.head || version() !== submission) return false;
+				hub.undispatch(qa.name, id);
+				if (signal.aborted || hub.paused) return false;
+				const failures = hub.get('review_failures') ?? {}, last = failures[id];
+				const count = last?.submission === submission ? last.count + 1 : 1;
+				if (count < 3) {
+					failures[id] = { submission, count };
+					hub.set('review_failures', failures);
+					return false;
+				}
+				this.#forgetReview(id, submission);
+				hub.unreviewed(id, msg('review_failed', { why: why(error) }));
+				return true;
+			});
+			if (!blocked) throw error;
+			this.log({ ev: 'core.review.fail', issue: id, qa: qa.name, message: error?.message ?? String(error) });
 		}
+	}
+	#forgetReview(id, submission) {
+		const failures = this.hub.get('review_failures');
+		if (failures?.[id]?.submission !== submission) return;
+		delete failures[id];
+		this.hub.tx(() => this.hub.set('review_failures', failures));
 	}
 
 	// ---------------------------------------------------------------- 主分支
@@ -518,6 +552,24 @@ export class Engine {
 		});
 		return pending.id;
 	}
+	/** 仅放行重审，不代表审查通过。答复必须来自提问后的当前会话；拒绝提案还需独立判定。 */
+	async #resumeReview(said, signal) {
+		const { hub } = this, wait = hub.get('integration_wait');
+		const eligible = () => hub.list('chat', { id: said, who: 'human', state: 'taken', offer: null })[0];
+		const row = eligible();
+		if (!row || !(said > wait?.after)) throw new Refused('Use the current human answer to the integration question');
+		if (wait.proposal) {
+			const named = agreement(row.text).id;
+			const choice = this.#meant.get(said) ?? (await this.#decide({ approval: APPROVAL }, row, signal)).approval.pick;
+			if ((named !== null && named !== wait.proposal) || choice !== 'decline') throw new Refused('The human has not declined this proposal');
+		}
+		hub.tx(() => {
+			if (signal.aborted || !eligible() || JSON.stringify(wait) !== JSON.stringify(hub.get('integration_wait'))) throw new Refused('This decision is out of date');
+			if (wait.proposal) hub.dismiss(wait.proposal);
+			hub.set('integration_wait', false);
+		});
+		return 'The program will run a new integration review. This is not approval.';
+	}
 	/** 这句话里有没有答应这份提案。先照词认，再问模型，多长都问；问不到模型，开头说了“好、行”就算。点名的是别的提案，不算。 */
 	async #agreed(row, id, signal) {
 		const said = agreement(row.text);
@@ -540,8 +592,14 @@ export class Engine {
 		}
 		if (hub.paused === 'goal') { this.#nag('revise', msg('revision_waiting'), 'revise', (signal) => this.#talk(pmo, signal, 'The work is still paused for the change of goals. Finish the WBS, then use resume to say what happens to every task that is not closed.')); return; }
 		if (hub.paused) return;
-		if (hub.events.has('blocked')) { run('blocked', (signal) => this.#unblock(pmo, signal)); return; }
-		if (hub.events.has('closed') && hub.commands) { run('integrate', (signal) => this.#integrate(pmo, signal)); return; }
+		if (hub.events.has('blocked')) { run('blocked', (signal) => this.#drain('blocked', () => this.#unblock(pmo, signal))); return; }
+		if (hub.get('integration_wait')) return;
+		if (hub.events.has('closed') && hub.commands) {
+			const pending = hub.unappliedProposal();
+			if (pending) this.#nag(`apply:${pending.id}`, msg('proposal_waiting', { id: pending.id }), 'revise', signal => this.#talk(pmo, signal, '', pending));
+			else run('integrate', (signal) => this.#drain('closed', () => this.#integrate(pmo, signal)));
+			return;
+		}
 		const reasons = this.#stalled(agents, qas);
 		if (reasons.length > 0) this.#nag(`stalled:${hub.count('comments')}:${JSON.stringify(reasons)}`, msg('project_stuck', { reasons }), 'stalled', (signal) => this.#consult(pmo, 'stalled', { issues: render(reasons) }, signal));
 	}
@@ -603,9 +661,9 @@ export class Engine {
 	 * 人类挑了排着队的一句说“马上送”，下一步就送进这次会话（steer），多半是在改正在处理的这句。没挑的照常排队，会话里看不到。
 	 * 会话没有好好说完：开场那句算听过，请他再说一遍；中途送进去的不一定看到了，放回去，宁可答两遍，不能丢。
 	 */
-	async #talk(pmo, signal, note = '') {
+	async #talk(pmo, signal, note = '', pending = null) {
 		const { hub, repo } = this, offer = (row) => row?.offer ? hub.list('proposals', { id: row.offer })[0] : null;
-		const first = note ? [] : hub.chat.hand(hub.chat.queue().slice(0, 1)), given = [...first], answered = [], asked = this.#asked(), plan = this.#plan();
+		const first = note || pending ? [] : hub.chat.hand(hub.chat.queue().slice(0, 1)), given = [...first], answered = [], asked = this.#asked(), plan = this.#plan();
 		let halted = hub.paused === 'human';
 		const words = () => {
 			const rows = hub.chat.hand(hub.chat.queue().filter((row) => row.now)), before = halted;
@@ -619,11 +677,14 @@ export class Engine {
 			hub.chat.reply(text, rows); answered.push(...rows);
 			return 'Sent to the human. Go on with your work and do not repeat this in the text you finish with.';
 		};
-		const session = await this.#consult(pmo, 'talk', { confirmed: offer(first[0]), note, words, tell }, signal);
+		const session = await this.#consult(pmo, 'talk', { confirmed: pending ?? offer(first[0]), note, words, tell }, signal);
 		if (signal.aborted || session.ended === 'down') { hub.tx(() => hub.chat.unhand(given)); return session; }           // 恢复后再处理
 		const done = session.ended === 'done', heard = done ? given : first;
 		hub.tx(() => {
 			hub.chat.heard(heard); hub.chat.unhand(given);
+			// 等到人类发言被实际处理，再重审；这句话本身不代表通过。
+			const waiting = hub.get('integration_wait');
+			if (done && given.length && this.#asked() === asked && (waiting === true || (waiting?.proposal && !hub.pendingProposal()))) hub.set('integration_wait', false);
 			if (given.length > 0 && this.#asked() === asked && (hub.get('asked') || this.#plan() !== plan)) this.#afresh();
 			const text = session.text.trim(), cut = done ? '' : render(msg('not_finished', { why: session.error ? clip(session.error, 200, hub.chat.language) : null }), hub.chat.language);
 			// 要它马上看的、点了头的，来晚了没赶上：这段话是没看到的时候写的，要说明白，接着就会处理
@@ -634,6 +695,12 @@ export class Engine {
 		return session;
 	}
 
+	/** 只有业务事务能确认事件。中断、异常、尚待判断都必须重新投递，包括同进程内的恢复。 */
+	async #drain(type, work) {
+		try { await work(); }
+		finally { if (this.hub.count('events', { type, state: 'taken' })) this.hub.events.untake(type); }
+	}
+
 	async #unblock(pmo, signal) {
 		const { hub } = this, stuck = () => [...new Set(ids)].filter((id) => hub.issue(id)?.status === 'blocked');
 		const ids = hub.events.take('blocked').map((row) => row.issue);
@@ -641,7 +708,7 @@ export class Engine {
 		hub.tx(() => hub.set('told', (hub.get('told') ?? []).filter((id) => !ids.includes(id))));
 		const asked = this.#asked(), tell = (rows) => hub.tx(() => hub.set('told', [...new Set([...(hub.get('told') ?? []).filter((id) => hub.issue(id).status === 'blocked'), ...rows])]));
 		const session = await this.#consult(pmo, 'blocked', { issues: stuck() }, signal);
-		if (signal.aborted || session.ended === 'down') { hub.events.untake('blocked'); return; }
+		if (signal.aborted || session.ended === 'down') return;
 		hub.tx(() => {
 			hub.events.ack('blocked');
 			if (this.#asked() > asked) { tell(stuck()); hub.tx(() => hub.set('asked', stuck())); return; }                 // 已经问人类了，等回答
@@ -661,35 +728,43 @@ export class Engine {
 		await this.#watchRules();
 		const rules = hub.get('rules_changed') ?? [];
 		const issues = [...new Set(hub.events.take('closed').map((row) => row.issue))].filter(Boolean);
-		const integration = await this.ci.integration(signal);
-		if (signal.aborted) { this.#untake('closed'); return; }
+		const basis = () => JSON.stringify([hub.commands, hub.list('goals').map(({ id, text, at, state }) => [id, text, at, state]), hub.agreements.live, this.#rules()]);
+		const before = basis(), leaves = new Set(hub.list('wbs').map(row => row.id));
+		// 测试和审查绑定同一主分支提交。耗时的检查过程中可能已有别的任务合入。
+		const stale = () => signal.aborted || hub.paused || hub.get('integration_wait') || hub.events.has('closed') || hub.unappliedProposal() || before !== basis();
+		const checkReview = async () => {
+			if (signal.aborted || reviewed !== await repo.head() || stale()) throw new Refused('This integration review is out of date. Stop and let the program review the current version');
+		};
+		const integration = await this.ci.integration(signal, reviewed);
+		if (signal.aborted || reviewed !== await repo.head() || stale()) return;
 		hub.tx(() => hub.set('integration_ok', integration.ok));
-		const session = await this.#consult(pmo, 'integrate', { issues, rules, integration: { ...integration, log: logText(await repo.log()) } }, signal);
-		if (signal.aborted || session.ended === 'down') { this.#untake('closed'); return; }
-		// 审查中主分支又前进或另有任务关闭：那份结果不覆盖新成果，把两批合在一起重审。
-		if (reviewed !== await repo.head() || signal.aborted || hub.events.has('closed')) { this.#untake('closed'); return; }
+		const session = await this.#consult(pmo, 'integrate', { issues, rules, checkReview, integration: { ...integration, log: logText(await repo.log()) } }, signal);
+		if (session.ended === 'down' || signal.aborted || reviewed !== await repo.head() || stale()) return;
 		// 事件办完、目标关闭、交付回复和交付信号是一件事。断电后要么重新审查，要么完整保留结果。
 		hub.tx(() => {
-			if (session.ended !== 'done') {
+			// 已经补了工作就等它关闭。文字、空答复和失败的 save_wbs 均不代表通过。
+			const added = hub.list('wbs').some(row => !leaves.has(row.id));
+			const missing = integration.ok && !added && !session.approval;
+			if (session.ended !== 'done' || missing) {
 				const tries = (hub.get('integrate_tries') ?? 0) + 1;
 				hub.set('integrate_tries', tries >= 3 ? 0 : tries);
-				if (tries < 3) { this.#untake('closed'); return; }
-				hub.events.ack('closed');
-				hub.chat.notice('stalled', msg('integration_needs_you', { why: session.error ? clip(session.error, 300, hub.chat.language) : msg('session_limit') }));
+				if (tries < 3) return;
+				hub.set('integration_wait', true);
+				const fallback = session.ended === 'done' ? 'nothing_integrated' : 'session_limit';
+				hub.chat.notice('stalled', msg('integration_needs_you', { why: session.error ? clip(session.error, 300, hub.chat.language) : msg(fallback) }));
 				return;
 			}
 			hub.set('integrate_tries', 0);
 			hub.set('rules_changed', (hub.get('rules_changed') ?? []).filter((file) => !rules.includes(file)));
 			hub.events.ack('closed');
-			if (!integration.ok) return;
+			if (!integration.ok || added || !session.approval) return;
 			const closed = hub.closeGoals();
 			if (closed.length === 0) return;
 			const left = hub.count('goals', { state: 'open' }), use = hub.runs.usage();
 			const text = left > 0 ? msg('goals_done', { goals: closed.map(({ id, text }) => ({ id, text })), left })
-				: msg('all_done', { summary: session.text.trim(), tasks: hub.count('issues', { result: 'done' }), sessions: use.sessions, tokens: use.input + use.output, cached: use.cached });
+				: msg('all_done', { summary: session.approval, tasks: hub.count('issues', { result: 'done' }), sessions: use.sessions, tokens: use.input + use.output, cached: use.cached });
 			hub.chat.reply(text);
 			if (left === 0) hub.chat.notice('delivered', msg('delivered'));
 		});
 	}
-	#untake(type) { if (!this.#stopped) this.hub.events.untake(type); }
 }

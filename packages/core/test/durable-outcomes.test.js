@@ -1,7 +1,7 @@
 /** changed 在最外层事务已经提交后调用。这里看到的每一个状态，都是恰好在此断电后，重启可能看到的状态。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leaf, project } from './kit.js';
+import { integrated, leaf, project } from './kit.js';
 
 async function watch(t, options, inspect) {
 	let p; const bad = new Set();
@@ -46,7 +46,7 @@ test('审查期间又有成果进主分支：只允许最后一轮集成审查�
 	const p = await project({ leaves: [leaf('one')], pmo: async s => {
 		if (s.kind !== 'integrate') return '';
 		s.step(); rounds += 1; if (rounds === 1) p.hub.events.emit('closed', 0);
-		return `第 ${rounds} 轮集成审查`;
+		return integrated(s, `第 ${rounds} 轮集成审查`);
 	} });
 	t.after(p.close); await p.until(() => rounds >= 2 && p.engine.idle); assert.equal(p.notices('delivered').length, 1);
 	assert.match(p.notices('reply').at(-1).text, /第 2 轮集成审查/);

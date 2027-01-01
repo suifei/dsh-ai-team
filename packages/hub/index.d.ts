@@ -286,6 +286,8 @@ export class Hub {
 	/** PMO 提出目标，等人类拍板，返回编号。新的顶掉还没回答的 */
 	propose(text: string, goals?: { id: string; text: string }[]): number;
 	pendingProposal(): Proposal | undefined;
+	dismiss(id: number): void;
+	unappliedProposal(): Proposal | undefined;
 	/** 人类同意了。只在他明确同意时叫，别交给模型 */
 	confirm(id: number): Proposal;
 	/** 登记项目命令，没有的一步写 none。你去试跑，结果用 commandsVerified 写回；跑通之前，只发布标了 setup 的编程任务 */

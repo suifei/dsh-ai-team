@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../lib/config.js';
 import { create, inspect, preview } from '../lib/place.js';
-import { approve, BASE, coder, COMMANDS, Down, git, leaf, M, project, put, read, refused, repo } from './kit.js';
+import { integrated, approve, BASE, coder, COMMANDS, Down, git, leaf, M, project, put, read, refused, repo } from './kit.js';
 
 const MIN = 60_000;
 const ticker = () => { let at = Date.now(); return { now: () => at, add: (minutes) => { at += minutes * MIN; } }; };
@@ -42,7 +42,7 @@ test('01 从空项目走到交付：提案、确认、登记命令、修通命�
 			return '开工了';
 		}
 		if (s.kind === 'talk') { await s.call('propose', { text: '做一个小工具库', goals: [{ id: 'G1', text: '字符串工具，含大写函数' }] }); return '方案已发出'; }
-		return '没有缺口';
+		return integrated(s);
 	} });
 	t.after(p.close);
 	p.engine.say('帮我做个字符串工具');
@@ -123,7 +123,7 @@ test('06 工程师返工几轮后说做不下去，转给 PMO；改写后从主�
 		else if (p.hub.issue(1).round === 4) await s.call('give_up', { kind: 'missing', reason: '要求前后矛盾' });
 		await coder(() => p.hub)(s);
 	}, pmo: async (s) => {
-		if (s.kind !== 'blocked') return '没有缺口';
+		if (s.kind !== 'blocked') return integrated(s);
 		assert.match(s.brief, /sent back by QA 4 times/); assert.equal(p.hub.issue(1).round, 4);
 		assert.match(await s.call('resolve', { issue: 1, action: 'reopen', note: '' }), /note is missing/);
 		rewritten = true;
@@ -155,14 +155,15 @@ test('09 人类中途调整目标：确认后才暂停，每条没关闭的任�
 		await gate; await coder(() => p.hub)(s);
 	}, pmo: async (s) => {
 		if (/The human has confirmed proposal #2/.test(s.brief)) {
-			assert.match(await s.call('pause', { confirm: 1 }), /^Paused\./);
+			assert.match(await s.call('pause', { confirm: 1 }), /^Refused/); assert.equal(p.hub.paused, null);
+			assert.match(await s.call('pause', { confirm: 2 }), /^Paused\./);
 			assert.match(await s.call('save_wbs', { goals: ['G1'], change: [{ id: '后续', set: { deps: ['改'] } }], confirm: 2 }), /^Saved\./);
 			assert.match(await s.call('resume', { changes: [{ issue: p.id('留'), action: 'keep' }] }), /These tasks have no decision yet: #2, #3$/);
 			assert.match(await s.call('resume', { changes: [{ issue: 1, action: 'keep' }, { issue: 2, action: 'rewrite', note: '按新目标', set: { detail: '新要求' } }, { issue: 3, action: 'void', note: '新目标不需要' }] }), /^Work continues/);
 			return '调整完成';
 		}
 		if (s.kind === 'talk') { await s.call('propose', { text: '改成新目标', goals: [{ id: 'G1', text: '新目标' }] }); return '请确认'; }
-		return '没有缺口';
+		return integrated(s);
 	} });
 	t.after(p.close);
 	await p.until(() => ['改', '停'].every((name) => p.id(name) && existsSync(join(p.engine.repo.path(p.id(name)), `src/${name}.mjs`))) && sessions(p, 'agent').length === 3);
@@ -183,7 +184,7 @@ test('09 人类中途调整目标：确认后才暂停，每条没关闭的任�
 test('10 人类一直讨论、没有确认：系统不停，照常交付', async (t) => {
 	const p = await project({ leaves: [leaf('a'), leaf('b', null, { deps: ['a'] })], pmo: async (s) => {
 		if (s.kind === 'talk') { assert.match(await s.call('pause', { confirm: 99 }), /The human has not confirmed a change of goals/); return '可以讨论'; }
-		return '没有缺口';
+		return integrated(s);
 	} });
 	t.after(p.close);
 	for (let k = 0; k < 5; k += 1) { p.engine.say('要不要换个方向？我再想想'); await new Promise((resolve) => setTimeout(resolve, 60)); }
@@ -206,7 +207,7 @@ test('11c 审查时主分支已经合进别的任务：写明那些内容不在�
 
 test('11b 集成审查时还有任务没合并：开场消息写明它们不算缺口，PMO 不用再补一条重复的', async (t) => {
 	let release; const hold = new Promise((resolve) => { release = resolve; }), briefs = [];
-	const p = await project({ agents: ['A', 'B'], leaves: [leaf('先', null, { title: '优先级' }), leaf('后', null, { title: '截止日期' }), leaf('再后', null, { title: '状态筛选', deps: ['后'] })], pmo: async (s) => { s.step(); if (s.kind === 'integrate') briefs.push(s.brief); return '没有缺口'; }, agent: async (s) => {
+	const p = await project({ agents: ['A', 'B'], leaves: [leaf('先', null, { title: '优先级' }), leaf('后', null, { title: '截止日期' }), leaf('再后', null, { title: '状态筛选', deps: ['后'] })], pmo: async (s) => { s.step(); if (s.kind === 'integrate') briefs.push(s.brief); return integrated(s); }, agent: async (s) => {
 		if (s.issue === p.id('后')) await hold;
 		s.put({ [`src/i${s.issue}.mjs`]: 'export {};\n' }); await s.call('finish', { approach: '写', note: '好了' });
 	} });
@@ -223,7 +224,7 @@ test('11 集成审查被人类打断：先回应人类，审查稍后重做，�
 		if (s.kind === 'talk') return '在的';
 		reviews += 1;
 		if (reviews === 1) await s.wait(60_000);
-		return '没有缺口';
+		return integrated(s);
 	} });
 	t.after(p.close);
 	await p.until(() => reviews === 1);
@@ -236,7 +237,7 @@ test('11 集成审查被人类打断：先回应人类，审查稍后重做，�
 test('12 模型服务中断：不算任务失败，不计返工和审查次数，恢复后接着做', async (t) => {
 	const clock = ticker(), down = { agent: true, qa: true, pmo: true };
 	const gated = (role, next) => async (s) => { if (down[role]) throw new Down(); return next(s); };
-	const p = await project({ clock, leaves: [leaf('a'), leaf('b')], agent: gated('agent', (s) => coder(() => p.hub)(s)), qa: gated('qa', approve), pmo: gated('pmo', async () => '没有缺口') });
+	const p = await project({ clock, leaves: [leaf('a'), leaf('b')], agent: gated('agent', (s) => coder(() => p.hub)(s)), qa: gated('qa', approve), pmo: gated('pmo', integrated) });
 	t.after(p.close);
 	const revive = async (role) => { down[role] = false; clock.add(11); p.engine.kick(); };
 	await p.until(() => sessions(p, 'agent').length === 2 && p.engine.idle);
@@ -269,8 +270,12 @@ test('14 人类在主目录放的文件：不阻塞、不改动，PMO 看内容�
 	const p = await project({ autostart: false, leaves: [leaf('a', { 'src/core.mjs': 'export const LIMIT = 20;\n', 'src/new.mjs': 'export {};\n' }), leaf('b', null, { deps: ['a'] })], pmo: async (s) => {
 		const listed = /# Files the human put into the main folder[^#]*/.exec(s.brief)?.[0] ?? '';
 		if (/竞品/.test(listed)) await s.call('mark_file', { path: '调研.md', use: 'use', note: '竞品资料' });
-		if (/tmp\.bin/.test(listed)) await s.call('ask_human', { question: 'tmp.bin 是做什么的？' });
-		return '没有缺口';
+		if (/tmp\.bin/.test(listed)) {
+			assert.match(await s.call('ask_about_file', { path: 'missing.bin' }), /^Refused/);
+			await s.call('ask_about_file', { path: 'tmp.bin' });
+			await s.call('ask_about_file', { path: 'tmp.bin' });
+		}
+		return integrated(s);
 	} });
 	t.after(p.close);
 	put(p.root, { 'src/core.mjs': mine, '调研.md': '竞品分析\n', 'tmp.bin': '\u0000\u0001' });
@@ -279,7 +284,7 @@ test('14 人类在主目录放的文件：不阻塞、不改动，PMO 看内容�
 	assert.equal(read(p.root, 'src/core.mjs'), mine, '人类改过的文件一个字都没动');
 	assert.match(p.main('src/core.mjs'), /20/); assert.ok(read(p.root, 'src/new.mjs') !== null, '没动过的文件跟着更新');
 	assert.equal(read(p.root, '调研.md'), '竞品分析\n'); assert.equal(p.hub.get('human_files')['调研.md'].use, 'use');
-	assert.equal(p.notices('question').length, 1); assert.equal(p.notices('kept').length, 1);
+	assert.equal(p.notices('question').length, 1); assert.match(p.notices('question')[0].text, /tmp\.bin/); assert.equal(p.notices('kept').length, 1);
 	assert.deepEqual(git(p.root, 'status', '--porcelain').split('\n').map((row) => row.slice(-6)).length, 3);
 });
 
@@ -384,7 +389,7 @@ test('22b 答复类任务到了模型自己的上限：笔记留给下一次会�
 test('24 补充任务要挂目标；补多少轮都行，只计数；其他目标不受影响', async (t) => {
 	let k = 0;
 	const p = await project({ goals: [{ id: 'G1', text: '做一个好用的系统' }, { id: 'G2', text: '另一个' }], leaves: [leaf('a'), leaf('z', null, { goal: 'G2' })], pmo: async (s) => {
-		if (k >= 11 || p.hub.list('goals', { id: 'G1' })[0].state !== 'open') return '没有缺口';
+		if (k >= 11 || p.hub.list('goals', { id: 'G1' })[0].state !== 'open') return integrated(s);
 		assert.match(await s.call('save_wbs', { leaves: [leaf('无主', null, { goal: 'G9' })] }), /does not belong to any goal/);
 		k += 1; assert.match(await s.call('save_wbs', { leaves: [leaf(`补${k}`)] }), /^Saved\./);
 		return '还差一点';
@@ -499,7 +504,7 @@ test('37 人类的话不会丢：PMO 处理到一半断电，重启后重新处�
 test('38 暂停期间不审查、不合并；目标调整后 PMO 忘了恢复，会被催，最后告诉人类', async (t) => {
 	const p = await project({ leaves: [leaf('a')], pmo: async (s) => {
 		if (/The human has confirmed proposal/.test(s.brief)) { await s.call('pause', { confirm: 2 }); return '改好了'; }
-		return '嗯';
+		return integrated(s, '嗯');
 	} });
 	t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1);
@@ -555,7 +560,7 @@ test('45 PMO 问了人类，人类也回答了，项目还停着：算新情况�
 	let stalled = 0;
 	const p = await project({ ...needsB, pmo: async (s) => {
 		if (s.kind === 'talk') return '好的，已经安排';                       // 嘴上答应，计划没有动
-		if (s.kind !== 'stalled') { s.step(); return '没有缺口'; }
+		if (s.kind !== 'stalled') { s.step(); return integrated(s); }
 		stalled += 1;
 		if (stalled === 1) await s.call('ask_human', { question: '补一条任务，还是改验收？' });
 		else await s.call('save_wbs', { leaves: [leaf('b', { 'src/b.mjs': 'export {};\n' })] });
@@ -574,7 +579,7 @@ test('46 告诉过人类项目停住了，人类发话后 PMO 改了计划但没
 	const p = await project({ ...needsB, pmo: async (s) => {
 		if (s.kind === 'talk' && fix) { await s.call('set_commands', { ...needsB.commands, build: 'node -e 0' }); return '计划改好了'; }
 		if (s.kind === 'stalled') { seen += 1; if (fix) { await s.call('save_wbs', { leaves: [leaf('b', { 'src/b.mjs': 'export {};\n' }, { setup: true })] }); return '补上了'; } }
-		s.step(); return '没有缺口';
+		s.step(); return integrated(s);
 	} });
 	t.after(p.close);
 	await p.until(() => p.notices('stalled').length === 1 && p.engine.idle); assert.equal(seen, 2);
@@ -589,7 +594,7 @@ test('47 卡住的任务问过人类，人类回答后 PMO 没有处理：接着
 		kinds.push(s.kind);
 		if (s.kind === 'blocked') await s.call('ask_human', { question: '密钥放在哪？' });
 		if (s.kind === 'stalled') await s.call('resolve', { issue: 1, action: 'reopen', note: '密钥有了', set: { detail: '{}' } });
-		s.step(); return '收到';
+		s.step(); return integrated(s, '收到');
 	} });
 	t.after(p.close);
 	await p.until(() => p.notices('question').length === 1 && p.engine.idle);
@@ -639,7 +644,7 @@ test('49 人和成员写的话给全：看的人没有别的办法看到原文�
 		if (s.kind === 'blocked') { await s.call('resolve', { issue: s.issues?.[0] ?? 1, action: 'reopen', note: '接着做' }); return '好'; }
 		if (/The human has confirmed proposal/.test(s.brief)) { await s.call('save_wbs', { goals: ['G1'], leaves: [leaf('a')], confirm: 1 }); return '开工'; }
 		if (s.kind === 'talk' && !p.hub.pendingProposal() && !p.hub.get('confirmed')) { await s.call('propose', { text: buried('提案里要紧的', 6000), goals: [{ id: 'G1', text: '示例目标' }] }); return '方案已发出'; }
-		return '没有缺口';
+		return integrated(s);
 	}, agent: async (s) => {
 		const turn = p.trace.filter((row) => row.role === 'agent').length;
 		if (turn === 1) s.full();                                          // 到了模型自己的上限，留下交接笔记
@@ -663,7 +668,7 @@ test('49 人和成员写的话给全：看的人没有别的办法看到原文�
 test('50 特别长的内容不塞进开场消息，全文存成文件并写明路径，用 read 能看全', async (t) => {
 	const seen = {}, full = (brief, word) => { const file = /The full text, \d+ characters, is in (\S+) — use read/.exec(brief)?.[1]; assert.ok(file, `没有写明 ${word} 的全文在哪`); return readFileSync(file, 'utf8'); };
 	const huge = buried('日志里要紧的', 90_000), code = `// ${buried('改动里要紧的', 60_000)}\nexport const big = 1;\n`;
-	const p = await project({ leaves: [leaf('a')], agent: async (s) => { s.put({ 'src/big.mjs': code }); await s.call('finish', { approach: '写好了', note: '好了' }); }, pmo: async (s) => { if (s.kind === 'talk') seen.talk ??= [s.brief, full(s.brief, '对话')]; return '收到'; },
+	const p = await project({ leaves: [leaf('a')], agent: async (s) => { s.put({ 'src/big.mjs': code }); await s.call('finish', { approach: '写好了', note: '好了' }); }, pmo: async (s) => { if (s.kind === 'talk') seen.talk ??= [s.brief, full(s.brief, '对话')]; return integrated(s, '收到'); },
 		qa: async (s) => { seen.qa ??= [s.brief, full(s.brief, '改动')]; return approve(s); } });
 	t.after(p.close);
 	p.engine.say(huge);
@@ -675,7 +680,7 @@ test('50 特别长的内容不塞进开场消息，全文存成文件并写明�
 test('51 确认过的目标只写编号就能写入，原文由程序取：不让 PMO 一字不差地抄几百字', async (t) => {
 	const text = `${'每条规则都要落实，'.repeat(60)}以上都做到才算完成`;
 	const p = await project({ goals: [], pmo: async (s) => {
-		if (!/The human has confirmed proposal/.test(s.brief)) { if (s.kind === 'talk') await s.call('propose', { text: '方案', goals: [{ id: 'G1', text }] }); return '好'; }
+		if (!/The human has confirmed proposal/.test(s.brief)) { if (s.kind === 'talk') await s.call('propose', { text: '方案', goals: [{ id: 'G1', text }] }); return integrated(s, '好'); }
 		assert.match(s.brief, /When you write the goals, set confirm to 1 and give only their ids/);
 		assert.equal(s.tools.find((tool) => tool.name === 'save_wbs').parameters.properties.goals.items.type, 'string', '工具里没有写原文的地方');
 		assert.match(await s.call('save_wbs', { goals: ['G2'], leaves: [leaf('a')], confirm: 1 }), /Goal G2 is not what the human confirmed/, '没确认过的目标写不进去');
@@ -707,7 +712,7 @@ test('52 QA 的打回意见缺了一项，当场退回补全：工程师看到�
 
 test('53 每个工具的必填项都在同一处检查，缺了就退回，不会带着残缺的内容执行', async (t) => {
 	const seen = new Map(), empty = async (s) => { for (const tool of s.tools) { const need = tool.parameters.required ?? []; if (need.length > 0) seen.set(`${s.role} ${tool.name}`, [need, await tool.run({})]); } };
-	const p = await project({ goals: [{ id: 'G1', text: '示例目标' }], leaves: [leaf('a')], agent: async (s) => { await empty(s); await coder(() => p.hub)(s); }, qa: async (s) => { await empty(s); await approve(s); }, pmo: async (s) => { await empty(s); return '没有缺口'; } });
+	const p = await project({ goals: [{ id: 'G1', text: '示例目标' }], leaves: [leaf('a')], agent: async (s) => { await empty(s); await coder(() => p.hub)(s); }, qa: async (s) => { await empty(s); await approve(s); }, pmo: async (s) => { await empty(s); return integrated(s); } });
 	t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1);
 	for (const [name, [need, reply]] of seen) for (const key of need) assert.match(String(reply), new RegExp(`^Not carried out: [^.]*\\b${key}\\b[^.]* (?:is|are) missing\\.`), name);
@@ -725,7 +730,7 @@ test('54 对话太长被宿主换成摘要以后，任务原文还找得回来�
 		await again(s);
 		if (/The human has confirmed proposal/.test(s.brief)) { await s.call('save_wbs', { goals: ['G1'], leaves: [leaf('a'), leaf('b', null, { kind: 'reply', detail: JSON.stringify({ answer: '用 ISO 8601' }) })], confirm: 1 }); return '开工'; }
 		if (s.kind === 'talk') await s.call('propose', { text: '方案', goals: [{ id: 'G1', text: '示例目标' }] });
-		return '好';
+		return integrated(s, '好');
 	}, agent: async (s) => { await again(s); await coder(() => p.hub)(s); }, qa: async (s) => { await again(s); await approve(s); } });
 	t.after(p.close);
 	p.engine.say('做个工具'); await p.until(() => p.hub.pendingProposal() && p.engine.idle);

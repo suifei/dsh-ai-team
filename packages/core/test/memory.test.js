@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { approve, BASE, coder, leaf, masked, project, put, TIME } from './kit.js';
+import { integrated, approve, BASE, coder, leaf, masked, project, put, TIME } from './kit.js';
 import { openMemory, readMemory } from '../lib/memory.js';
 
 const GOAL = '交付时长工具。第一节 单位：支持 ms、s、m。第二节 错误信息：空串报“时长不能为空”。';
@@ -15,7 +15,7 @@ test('三个角色用的是同一个工具：不填列目录，按编号取到�
 		got.set(s.role, ask); assert.match(s.system, /read_memory/, `${s.role} 不知道有共享记忆`);
 	};
 	const p = await project({ goals: [{ id: 'G1', text: GOAL }], leaves: [leaf('a', null, { accept: '错误信息符合 G1 第二节' }), leaf('b', null, { deps: ['a'] })],
-		agent: async (s) => { await look(s); await coder(() => p.hub)(s); }, qa: async (s) => { await look(s); await approve(s); }, pmo: async (s) => { await look(s); return '没有缺口'; } });
+		agent: async (s) => { await look(s); await coder(() => p.hub)(s); }, qa: async (s) => { await look(s); await approve(s); }, pmo: async (s) => { await look(s); return integrated(s); } });
 	t.after(p.close);
 	p.engine.say('空串一定要报错'); await p.until(() => p.notices('delivered').length === 1);
 	assert.deepEqual([...got.keys()].sort(), ['agent', 'pmo', 'qa']);

@@ -76,7 +76,8 @@ test('从界面走一遍：提案和提问进收件箱，按按钮就回答了�
 	const d = await desk(t, {
 		pmo: async (s) => {
 			if (/The human has confirmed proposal/.test(s.brief)) { await s.call('set_commands', { build: 'none', test: 'node tests/run.mjs', integration: 'node tests/run.mjs' }); await s.call('save_wbs', { goals: ['G1'], confirm: Number(/set confirm to (\d+)/.exec(s.brief)[1]), leaves: [{ id: 'a', goal: 'G1', title: '常量 a', detail: '写 src/a.mjs', accept: '文件存在', deps: [] }] }); return '开工了。'; }
-			if (!/Answer the line marked/.test(s.brief)) return '没有缺口';
+			if (/# What to do now\nIntegration review\./.test(s.brief)) return s.call('approve_integration', { summary: '没有缺口' });
+			if (!/Answer the line marked/.test(s.brief)) return '收到';
 			if (/常量放哪/.test(s.brief) && !/关于“常量放哪？”：放 src 里/.test(s.brief)) return '再想想。';
 			if (/关于“常量放哪？”：放 src 里/.test(s.brief) && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '加一个常量，放 src 里', goals }); return ''; }
 			if (/Goal G1/.test(s.brief)) return '好。';

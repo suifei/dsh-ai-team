@@ -3,9 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { solve } from '../lib/loop.js';
 import { render } from '../lib/messages.js';
-import { describe } from '../lib/score.js';
-import { approve, BASE, COMMANDS, git, leaf, M, project, put, read, repo, untimed } from './kit.js';
+import { clip, describe } from '../lib/score.js';
+import { approve, BASE, COMMANDS, Down, git, leaf, M, project, put, read, repo, untimed } from './kit.js';
 
 /** 8 个函数各有一个错误，8 个用例各测一个。写 bad(n) 就能精确得到 n 个失败。 */
 const N = 8;
@@ -413,6 +414,103 @@ test('会话里不能用 git，不能碰任务目录以外的项目文件', asyn
 	t.after(p.close);
 	await p.until(() => p.st('a') === 'closed');
 	assert.deepEqual(got, [true, true, true, true, true, false, false, false, true, true, false, true]);
+});
+
+test('同一人两次正常写完都没交，第三次截断留笔记：只给核对第二份，明确提交后才送审', async (t) => {
+	const drafts = ['第一份原稿', '第二份原稿'], reviews = [];
+	let turn = 0;
+	const p = await project({ autostart: false, clock: { now: () => 1000 }, leaves: [leaf('说明', null, { kind: 'reply' })], handoff: () => '交接笔记', agent: async (s) => {
+		turn += 1;
+		if (turn <= 2) { s.step(); return drafts[turn - 1]; }
+		if (turn === 3) s.full();
+		const [first, second, cut] = p.hub.list('runs', { issue: s.issue, role: 'agent' });
+		assert.deepEqual([first.outcome, second.outcome, cut.outcome], ['done', 'done', 'steps']);
+		assert.deepEqual(p.hub.list('attempts').map(row => row.note[0].say), ['no_answer', 'no_answer', 'no_answer']);
+		assert.equal(p.st('说明'), 'claimed'); assert.deepEqual(reviews, []);
+		assert.match(s.brief, /交接笔记/); assert.match(s.brief, new RegExp(`Unsubmitted draft from session ${second.id}\\b[\\s\\S]*第二份原稿`));
+		for (const session of [first.id, cut.id]) assert.match(await s.call('submit_draft', { session }), /not the offered draft/);
+		await s.call('submit_draft', { session: second.id });
+	}, qa: async (s) => { reviews.push(p.hub.history(s.issue).find(row => row.step === 'submitted').body); await approve(s); } });
+	t.after(p.close);
+	p.engine.start();
+	for (const n of [1, 2]) { await p.until(() => p.logs.filter(row => row.ev === 'core.job.fail').length === n); await p.reopen(); }
+	await p.until(() => p.st('说明') === 'closed');
+	assert.deepEqual(reviews, [drafts[1]]);
+});
+
+/** 不等调度重试，逐轮开答复会话。钟不走，故意使会话、尝试、退回记录落在同一毫秒。 */
+async function replies(t) {
+	let now = 1000;
+	const p = await project({ autostart: false, clock: { now: () => now }, leaves: [leaf('说明', null, { kind: 'reply' })] });
+	t.after(p.close);
+	const { hub } = p;
+	hub.myWork('A'); hub.claim('A');
+	const run = (agent) => { p.scripts.agent = agent; return solve(p.engine.kit, p.roster.agents[0], 1, new AbortController().signal); };
+	const offered = async () => {
+		let opened;
+		assert.equal(await run(s => { opened = s; throw new Down(); }), 'down');
+		const id = /Unsubmitted draft from session (\d+)/.exec(opened.brief)?.[1];
+		assert.equal(opened.tools.some(tool => tool.name === 'submit_draft'), Boolean(id));
+		return Number(id ?? 0);
+	};
+	const write = async text => { await assert.rejects(run(() => text), /answer/); return hub.list('runs').at(-1).id; };
+	return { hub, offered, write, run, later: () => { now += 1; }, expire: () => { now += 3_600_000; hub.sweep(); } };
+}
+
+test('旧记录也能跨连续截断、断电、断线找回原稿；换人、错误、摘要不符则不能穿过去找旧稿', async (t) => {
+	const { hub, offered, later } = await replies(t);
+	const old = (outcome, text, member = 'A', approach = clip(text, 300)) => {
+		const id = hub.runs.start({ issue: 1, role: 'agent', member, kind: 'reply' });
+		hub.runs.end(id, { outcome, text });
+		if (!['aborted', 'down'].includes(outcome)) hub.recordAttempt({ issue: 1, epoch: 0, verdict: 'same', approach, note: [{ say: 'no_answer' }] });
+		return id;
+	};
+	const draft = old('done', '可核对的原稿');
+	old('steps', '半句话'); old('steps', ''); old('aborted', '未完成'); old('down', '断线');
+	assert.equal(await offered(), draft);
+	old('steps', '他人的半句话', 'B'); assert.equal(await offered(), 0);
+	old('done', '新的原稿'); old('error', '会话报错'); old('steps', ''); assert.equal(await offered(), 0);
+	old('done', '未记账的文字', 'A', '另一次的摘要'); old('steps', ''); assert.equal(await offered(), 0);
+	old('done', '核对前'); old('done', ''); assert.equal(await offered(), 0, '不能越过没有正文的正常会话');
+	const running = hub.runs.start({ issue: 1, role: 'agent', member: 'A', kind: 'reply' });
+	later();
+	hub.runs.end(running, { outcome: 'done', text: '同一段文字' });
+	hub.recordAttempt({ issue: 1, epoch: 0, verdict: 'same', approach: '同一段文字', note: [{ say: 'no_answer' }] });
+	const orphan = hub.runs.start({ issue: 1, role: 'agent', member: 'A', kind: 'reply' });
+	hub.runs.end(orphan, { outcome: 'done', text: '同一段文字' });
+	assert.equal(await offered(), 0, '上一轮刚记账就打开新会话，不得挪用同刻的旧凭据');
+});
+
+test('同刻同摘要不能错配，退回后只认返工新稿；不计轮次的退回也会使已给出的编号失效', async (t) => {
+	const { hub, offered, write, run } = await replies(t);
+	const long = middle => '起'.repeat(300) + middle + '末'.repeat(300);
+	await write(long('甲'));
+	const orphan = hub.runs.start({ issue: 1, role: 'agent', member: 'A', kind: 'reply' });
+	hub.runs.end(orphan, { outcome: 'done', text: long('乙') }); // 会话结束后、写尝试之前断电
+	assert.equal(await offered(), 0);
+	await write('退回前的原稿'); hub.submit('A', 1, { mode: 'reply', head: '交付' }); hub.sendBack(1, '重做', true);
+	assert.equal(await offered(), 0);
+	const updated = await write('返工后的新稿'); assert.equal(await offered(), updated);
+	const note = hub.list('attempts').at(-1).note[0];
+	const wrong = hub.runs.start({ issue: 1, role: 'agent', member: 'A', kind: 'reply' });
+	hub.runs.end(wrong, { outcome: 'done', text: '记错轮次' });
+	hub.recordAttempt({ issue: 1, epoch: 0, verdict: 'same', approach: '记错轮次', note: [{ ...note, runId: wrong, round: 0 }] });
+	assert.equal(await offered(), 0);
+	const fresh = await write('核过轮次的稿件');
+	let refusal;
+	await run(async s => { hub.sendBack(1, '共识变了', false); refusal = await s.call('submit_draft', { session: fresh }); throw new Down(); });
+	assert.match(refusal, /not the offered draft/); assert.equal(await offered(), 0);
+});
+
+test('执行人换走又换回、要求重写、任务重开都不能复用之前的原稿', async (t) => {
+	const { hub, offered, write, expire } = await replies(t);
+	await write('换人前'); expire(); hub.myWork('B'); hub.claim('B'); expire(); hub.myWork('A'); hub.claim('A');
+	assert.equal(await offered(), 0);
+	await write('改要求前'); const confirm = hub.propose('修改要求'); hub.confirm(confirm); hub.pause({ confirm });
+	hub.resume({ changes: [{ issue: 1, action: 'rewrite', note: '说明理由', set: { detail: '附理由' } }] });
+	assert.equal(await offered(), 0);
+	await write('重开前'); hub.block('A', 1, '缺材料'); hub.resolve(1, { action: 'reopen', note: '已补齐' }); hub.claim('A');
+	assert.equal(await offered(), 0);
 });
 
 test('答复写完但未交单：重启后可核对并明确交原稿，不能借别的会话或把退回的原文再交一次', async t => {

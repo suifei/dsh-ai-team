@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Project } from '../index.js';
-import { actor, after, approve, BASE, COMMANDS, Down, git, leaf, M, most, put, repo, transcriptOf, untimed, WAIT } from './kit.js';
+import { integrated, actor, after, approve, BASE, COMMANDS, Down, git, leaf, M, most, put, repo, transcriptOf, untimed, WAIT } from './kit.js';
 
 /** 新目录，身份写在单独的 git 设置里，不碰用这台电脑的人的设置。 */
 function folder(t, files = BASE, identity = '[user]\nname = 张三\nemail = zhang@example.com\n') {
@@ -19,7 +19,7 @@ const engineer = async (s) => { const { files } = JSON.parse(/^\{.*\}$/m.exec(s.
 const planner = (leaves) => async (s) => {
 	if (/The human has confirmed proposal/.test(s.brief)) { await s.call('set_commands', COMMANDS); await s.call('save_wbs', { goals: ['G1'], confirm: Number(/set confirm to (\d+)/.exec(s.brief)[1]), leaves }); return '开工了。'; }
 	if (s.kind === 'talk' && !/Goal G1/.test(s.brief)) { await s.call('propose', { text: '方案：加两个常量', goals: [{ id: 'G1', text: '加两个常量' }] }); return ''; }
-	s.step(); return s.kind === 'talk' ? '收到。' : '没有缺口。';
+	s.step(); return s.kind === 'talk' ? '收到。' : integrated(s, '没有缺口。');
 };
 function desk(t, { root, home, pmo = async (s) => { s.step(); return '收到。'; }, agent = engineer, decide, tell = () => {}, ...more }) {
 	const trace = [], logs = [], said = [], d = { trace, logs, said };

@@ -1,7 +1,7 @@
 /** 成员各有各的岗位、习惯和经验：自己的会话里看得到自己的，PMO 看得到每个人的岗位，任务可以留给合适的人。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { after, coder, Down, leaf, project } from './kit.js';
+import { integrated, after, coder, Down, leaf, project } from './kit.js';
 
 const GOAL = [{ id: 'G1', text: '示例目标' }], file = (n) => ({ [`src/${n}.mjs`]: `export const ${n} = 1;\n` });
 
@@ -21,7 +21,7 @@ test('都没有写岗位：提示词里不提；他的设定取不出来，照�
 
 test('PMO 把任务留给合适的人：别人闲着也不领；名字写错的退回去，说有哪些人；计划和看板上写着留给谁', async (t) => {
 	const seen = [], p = await project({ agents: ['甲', '乙'], autostart: false, pmo: async (s) => {
-		if (s.kind !== 'talk') return '没有缺口';
+		if (s.kind !== 'talk') return integrated(s);
 		const leaves = (who) => [leaf('T1', file('a'), { who }), leaf('T2', file('b'), { who: '@乙', deps: ['T1'] })];
 		seen.push(await s.call('save_wbs', { goals: ['G1'], leaves: leaves('丙'), confirm: 1 }), await s.call('save_wbs', { goals: ['G1'], leaves: leaves('乙'), confirm: 1 }));
 		seen.push(await s.call('save_wbs', { change: [{ id: 'T2', set: { who: '丁' } }] })); return '好了';

@@ -52,7 +52,7 @@ test('git 卡住的时候，看主分支不会一次一次叠上去；通了以�
 });
 
 test('写答复写到一半，任务取消或者改写了：这次会话马上放下，不算出错；改写过的从头写', async (t) => {
-	const change = (p, action, set) => { const id = p.hub.propose('改', [{ id: 'G1', text: '示例目标，第二版' }]); p.hub.confirm(id); p.hub.pause({ confirm: id }); p.hub.resume({ changes: p.hub.list('issues').filter((row) => row.status !== 'closed').map((row) => ({ issue: row.id, ...row.id === 1 ? { action, note: '目标变了', set } : { action: 'keep' } })) }); };
+	const change = (p, action, set) => { const id = p.hub.propose('改', [{ id: 'G1', text: '示例目标，第二版' }]); p.hub.confirm(id); p.hub.pause({ confirm: id }); p.hub.saveWbs({ goals: ['G1'], confirm: id }); p.hub.resume({ changes: p.hub.list('issues').filter((row) => row.status !== 'closed').map((row) => ({ issue: row.id, ...row.id === 1 ? { action, note: '目标变了', set } : { action: 'keep' } })) }); };
 	for (const action of ['void', 'rewrite']) {
 		const briefs = [], p = await project({ leaves: [leaf('查资料', null, { kind: 'reply', detail: '查清楚甲' })], agent: async (s) => {
 			briefs.push(s.brief); if (briefs.length === 1) { change(p, action, action === 'rewrite' ? { detail: '改查乙' } : undefined); await s.wait(20_000); }
@@ -67,7 +67,7 @@ test('写答复写到一半，任务取消或者改写了：这次会话马上�
 
 test('答案刚交，任务已经取消：不再送审', async (t) => {
 	const p = await project({ leaves: [leaf('查资料', null, { kind: 'reply' })], agent: async (s) => {
-		const id = p.hub.propose('改', [{ id: 'G1', text: '新的' }]); p.hub.confirm(id); p.hub.pause({ confirm: id }); p.hub.resume({ changes: [{ issue: 1, action: 'void', note: '不要了' }] });
+		const id = p.hub.propose('改', [{ id: 'G1', text: '新的' }]); p.hub.confirm(id); p.hub.pause({ confirm: id }); p.hub.saveWbs({ goals: ['G1'], confirm: id }); p.hub.resume({ changes: [{ issue: 1, action: 'void', note: '不要了' }] });
 		await s.call('answer', { text: '来晚了' });
 	}, qa: async () => { assert.fail('不该送审'); } });
 	t.after(p.close); await p.until(() => p.hub.issue(1)?.status === 'closed' && p.engine.idle);

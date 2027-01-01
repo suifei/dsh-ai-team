@@ -6,7 +6,7 @@
  *   全部通过，交给 QA；工程师说解决不了，也没有更强的模型；会话本身连续出错。后两种转 blocked，附完整记录交 PMO。
  * 每次尝试都是新会话，开场内容长度固定，不会越滚越长。最佳成果在任务库里，重启后接着来。
  */
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, sep } from 'node:path';
 import { choice, integer, params, text } from './args.js';
 import { count, msg, Problem, render } from './messages.js';
 import { agentBrief, attemptsOf, HANDOFF, replyBrief } from './prompts.js';
@@ -194,15 +194,39 @@ async function code(kit, agent, id, signal) {
 	}
 }
 
-/** 上次把答复写在最后一句里，没用工具交单。只给同一执行人查看本版的最近一份，不替它交，也不复用已退回的内容。 */
-function unsubmitted(hub, issue, member) {
-	const where = { issue: issue.id, epoch: issue.epoch };
-	const last = hub.list('attempts', where).at(-1);
-	if (!last?.note?.some(note => note?.say === 'no_answer')) return null;
-	const run = hub.list('runs', where).findLast(row => !['aborted', 'down'].includes(row.outcome));
-	if (!run || run.kind !== 'reply' || run.member !== member || run.outcome !== 'done' || !run.text || last.at < run.at || last.approach !== clip(run.text, 300)) return null;
-	if (hub.list('comments', { issue: issue.id, step: ['returned', 'submitted', 'rewritten', 'reopened'] }).some(row => row.at >= run.at)) return null;
-	return run;
+/** 同一毫秒也可能交付又退回，而且共识变更引起的退回不计轮次。用最后一次作废的记录编号划界。 */
+function draftBoundary(hub, id, member) {
+	return hub.list('comments', { issue: id, step: ['returned', 'submitted', 'rewritten', 'reopened', 'claimed'] })
+		.findLast(row => row.step !== 'claimed' || row.member !== member);
+}
+
+/** 只给同一执行人核对本版最近一次正常结束却没交单的文字。截断也记一次尝试，倒着逐对核实，不能拿它的记录替别的会话作证。 */
+function unsubmitted(hub, issue, member, boundary) {
+	const where = { issue: issue.id, epoch: issue.epoch }, attempts = hub.list('attempts', where);
+	if (!attempts.length) return null;
+	const runs = hub.list('runs', where);
+	while (runs.length) {
+		const run = runs.pop();
+		if (run.role !== 'agent' || run.kind !== 'reply' || run.member !== member) return null;
+		const attempt = attempts.at(-1), note = attempt?.note?.find(row => row?.say === 'no_answer');
+		const interrupted = run.outcome === 'aborted' || run.outcome === 'down';
+		if (interrupted && note?.runId !== run.id) continue; // 断电、断线通常只登记会话，不记尝试
+		if (!note || attempt.at < run.at || attempt.approach !== clip(run.text, 300)) return null;
+		attempts.pop();
+		if (note.runId !== undefined) {
+			if (note.runId !== run.id || note.round !== issue.round || note.boundary !== (boundary?.id ?? 0)) return null;
+		} else if (boundary?.at >= run.at) return null; // 旧记录没有编号，作废时间重叠时宁可不用
+		if (interrupted || run.outcome === 'steps') continue;
+		if (run.outcome !== 'done' || !run.text) return null;
+		// 同刻结束又开新会话，摘要可能相同。旧账在上个作废点之后缺过一次，就不能凭摘要认领这一份。
+		if (note.runId === undefined && attempt.at === run.at) {
+			const since = boundary?.at ?? -Infinity;
+			const earlier = runs.filter(row => row.at > since && !['aborted', 'down'].includes(row.outcome));
+			if (earlier.length !== attempts.filter(row => row.at > since).length) return null;
+		}
+		return run;
+	}
+	return null;
 }
 
 /** 非编程任务：产物是写进任务的答复，没有分支和合并。 */
@@ -212,14 +236,16 @@ async function answer(kit, agent, id, signal) {
 		const issue = mine(hub, agent, id, epoch);
 		if (signal.aborted || !issue) return 'stale';
 		if (hub.paused) return 'paused';
-		const said = {}, draft = unsubmitted(hub, issue, agent.name), model = agent.models[Math.min(issue.tier, agent.models.length - 1)];
+		const boundary = draftBoundary(hub, id, agent.name), draft = unsubmitted(hub, issue, agent.name, boundary);
+		const current = () => mine(hub, agent, id, epoch)?.round === issue.round && draftBoundary(hub, id, agent.name)?.id === boundary?.id;
+		const said = {}, model = agent.models[Math.min(issue.tier, agent.models.length - 1)];
 		const session = await repo.temp(null, ({ dir }) => kit.session({
 			role: 'agent', member: agent.name, kind: 'reply', issue: id, title: `#${id} ${issue.title}`, cwd: dir, model, baseTools: [...READ_TOOLS, 'web_search', 'web_fetch'], guard: kit.guard(dir, { readOnly: true }),
 			since: hub.agreements.live, brief: replyBrief({ hub, issue, draft, save: kit.save }), signal, handoff: HANDOFF,
 			tools: [
 				...(draft ? [{ name: 'submit_draft', final: true, description: 'Hand in the entire saved draft after checking it against the current requirements. It still needs QA review.',
 					parameters: params({ session: integer('The session number of the draft offered in the brief') }), run: ({ session }) => {
-						if (session !== draft.id || mine(hub, agent, id, epoch)?.round !== issue.round) return 'This is not the offered draft. Use answer to hand in a new answer.';
+						if (session !== draft.id || !current()) return 'This is not the offered draft. Use answer to hand in a new answer.';
 						said.text = draft.text; return { text: 'Received', end: 'done' };
 					} }] : []),
 				{ name: 'answer', final: true, description: 'Hand in the answer to this task.', parameters: params({ text: text('The complete answer') }), run: (args) => { said.text = args.text; return { text: 'Received', end: 'done' }; } },
@@ -228,10 +254,11 @@ async function answer(kit, agent, id, signal) {
 		}));
 		if (session.handoff) hub.say(id, 'handoff', session.handoff, agent.name);
 		if (session.ended === 'down') return 'down';
-		if (signal.aborted || !mine(hub, agent, id, epoch)) return 'stale';
+		if (signal.aborted || !current()) return 'stale';
 		if (said.gaveUp) { hub.block(agent.name, id, said.gaveUp); return 'blocked'; }
 		if (said.text) { hub.submit(agent.name, id, { mode: 'reply', head: said.text, epoch }); return 'submitted'; }
-		hub.recordAttempt({ issue: id, epoch, tier: issue.tier, model: model?.model, approach: clip(session.text, 300), verdict: 'same', note: [msg('no_answer')] });
+		const note = msg('no_answer', { runId: session.runId, round: issue.round, boundary: boundary?.id ?? 0 });
+		hub.recordAttempt({ issue: id, epoch, tier: issue.tier, model: model?.model, approach: clip(session.text, 300), verdict: 'same', note: [note] });
 		if (session.ended !== 'steps') throw session.error ? new Error(session.error) : new Problem(msg('nothing_answered'));
 		kit.steady(`issue:${id}`);
 	}

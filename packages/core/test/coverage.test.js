@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { approve, coder, leaf, project } from './kit.js';
+import { integrated, approve, coder, leaf, project } from './kit.js';
 
 const m = (name) => `〔${name}〕`;
 /** 每张表一行样例。带记号的列就是内容；状态都取“已经处理完”，调度不会去动它们。 */
@@ -35,7 +35,7 @@ const INTERNAL = {
 	调度队列: ['events.type', 'events.state', 'kv.k', 'kv.v'],
 	宿主自己的编号: ['chat.ref', 'notices.answers'],
 };
-const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'asked', 'outage', 'main_tests', 'halted', 'revising', 'language', 'integrate_tries', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'setup_answers', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
+const INTERNAL_KEYS = { 计数和开关: ['known', 'commands_ok', 'told', 'nag', 'asked', 'outage', 'main_tests', 'halted', 'revising', 'language', 'integrate_tries', 'integration_wait', 'review_failures', 'last_sessions', 'integration_ok', 'ignored', 'blocked_tries', 'advancing', 'adopted', 'setup_answers', 'stale', 'team', 'rules_changed', 'rules_head', 'rule_files'], 每次会话的系统提示词里都有: ['commands'] };
 const STEPS = [{ at: 1, kind: `called ${m('会话里调的工具')}`, text: m('工具参数') }, { at: 2, kind: 'result', text: m('工具结果') }, { at: 3, kind: 'said', text: m('会话里说的话') }];
 
 const rowsOf = (table) => [ROWS[table] ?? []].flat();
@@ -65,7 +65,7 @@ test('每个角色都能按关键词找到每一种内容，再按给的编号�
 			if (!id) missing.push(`${mark}找不到`); else if (!(await s.call('read_memory', { id, find: mark })).includes(mark) || /^Nothing found/.test(await s.call('read_memory', { id, find: mark }))) missing.push(`${mark}按「${id}」取不到`);
 		}
 	};
-	const p = await project({ autostart: false, leaves: [leaf('a')], steps: { seed: STEPS }, agent: async (s) => { await look(s); await coder(() => p.hub)(s); }, qa: async (s) => { await look(s); await approve(s); }, pmo: async (s) => { await look(s); return '没有缺口'; } });
+	const p = await project({ autostart: false, leaves: [leaf('a')], steps: { seed: STEPS }, agent: async (s) => { await look(s); await coder(() => p.hub)(s); }, qa: async (s) => { await look(s); await approve(s); }, pmo: async (s) => { await look(s); return integrated(s); } });
 	t.after(p.close);
 	const db = new DatabaseSync(join(p.root, '.ai-team', 'hub.db'), { timeout: 5000 });
 	for (const table of Object.keys(ROWS)) for (const row of rowsOf(table)) {

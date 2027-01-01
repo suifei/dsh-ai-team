@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coder, Down, leaf, project, untimed } from './kit.js';
+import { integrated, coder, Down, leaf, project, untimed } from './kit.js';
 
 const talks = (p) => p.trace.filter((row) => row.role === 'pmo' && row.kind === 'talk').map((row) => ({ ...row, brief: untimed(row.brief), notes: row.notes.map(untimed) })), replies = (p) => p.notices('reply').map((row) => row.text), waiting = (p) => p.hub.chat.queue().map((row) => row.text);
 /** 只有 PMO，没有工程师：只看对话。steps 是 PMO 第几次开会话时怎么做。 */
@@ -122,10 +122,10 @@ test('送进去的图片和文件一起给；另一条路（工具的结果里�
 });
 
 test('PMO 在忙自己的事：马上放下，先回应人类；工程师正在做的不受打扰，也看不到原话', async (t) => {
-	let busy = true; const p = await project({ leaves: [leaf('a'), leaf('b', null, { deps: ['a'] })], pmo: async (s) => { if (s.kind === 'integrate' && busy) { busy = false; p.engine.say('进展如何？'); await s.wait(60_000); } s.step(); return s.kind === 'talk' ? '快好了' : '没有缺口'; } });
+	let busy = true; const p = await project({ leaves: [leaf('a'), leaf('b', null, { deps: ['a'] })], pmo: async (s) => { if (s.kind === 'integrate' && busy) { busy = false; p.engine.say('进展如何？'); await s.wait(60_000); } s.step(); return s.kind === 'talk' ? '快好了' : integrated(s); } });
 	t.after(p.close); await p.until(() => p.notices('delivered').length === 1); const rows = p.trace.filter((row) => row.role === 'pmo').map((row) => `${row.kind} ${row.ended}`); assert.deepEqual(rows.slice(0, 3), ['integrate aborted', 'talk done', 'integrate done']);
 	assert.ok(replies(p).includes('快好了')); for (const row of p.trace.filter((one) => one.role !== 'pmo')) { assert.equal(row.ended, 'done'); assert.doesNotMatch([row.brief, ...row.notes].join('\n'), /进展如何/); }
-	const heard = await project({ leaves: [leaf('a')], pmo: async (s) => { if (s.kind === 'talk') { heard.engine.say('错误信息用中文', [], '', { now: true }); await look(s); await s.call('record_agreement', { kind: 'requirement', text: '错误信息一律用中文', why: '人类说的', said: Number(/chat (\d+), human: 错误信息/.exec(untimed(s.notes[0]))[1]) }); } s.step(); return '好'; },
+	const heard = await project({ leaves: [leaf('a')], pmo: async (s) => { if (s.kind === 'talk') { heard.engine.say('错误信息用中文', [], '', { now: true }); await look(s); await s.call('record_agreement', { kind: 'requirement', text: '错误信息一律用中文', why: '人类说的', said: Number(/chat (\d+), human: 错误信息/.exec(untimed(s.notes[0]))[1]) }); } s.step(); return integrated(s, '好'); },
 		agent: async (s) => { while (s.notes.length === 0) { s.shell('node --version'); await new Promise((resolve) => setTimeout(resolve, 5)); } await coder(() => heard.hub)(s); } });
 	t.after(heard.close); await heard.until(() => heard.trace.some((row) => row.role === 'agent')); heard.engine.say('你好'); await heard.until(() => heard.notices('delivered').length === 1); const maker = heard.trace.find((row) => row.role === 'agent'); assert.equal(maker.ended, 'done'); assert.match(untimed(maker.notes[0]), /agreement 1 \(requirement, set by the human\): 错误信息一律用中文/, 'PMO 写成共识，正在做的人马上收到');
 });

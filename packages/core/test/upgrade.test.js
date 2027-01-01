@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { AGREED, LATER, V069, write } from '../../hub/test/old.js';
 import { reasonOf } from '../lib/messages.js';
 import { DatabaseSync } from 'node:sqlite';
-import { BASE, COMMANDS, git, project, repo, untimed } from './kit.js';
+import { integrated, BASE, COMMANDS, git, project, repo, untimed } from './kit.js';
 
 /** 一个真的仓库，加上老版本留下的任务库。 */
 function old(schema, more = '') {
@@ -23,7 +23,7 @@ test('任务库是更新的版本写的，或者正由另一个程序带着：�
 
 test('做到一半的老项目：打开以后接着做完，审到一半的接着审，人类说过的话照样回应', async (t) => {
 	const { root } = old(LATER, AGREED), heard = [];
-	const p = await project({ root, goals: [], commands: null, pmo: async (s) => { if (s.kind === 'talk') heard.push(s.brief); s.step(); return '没有缺口'; } }); t.after(p.close);
+	const p = await project({ root, goals: [], commands: null, pmo: async (s) => { if (s.kind === 'talk') heard.push(s.brief); s.step(); return integrated(s); } }); t.after(p.close);
 	await p.until(() => p.notices('delivered').length === 1);
 	assert.deepEqual(p.hub.list('issues').map((row) => `${row.id} ${row.result}`), ['1 done', '2 done', '3 done', '4 done']); assert.match(untimed(heard[0]), /chat 5, human, not answered yet: 日期用横线/);
 	const second = untimed(p.trace.find((row) => row.role === 'agent' && row.issue === 2).brief); assert.match(second, /## Handoff note from the last session\n[\s\S]*规则都查清了/); assert.match(second, /QA: 1\. src：现在不对；应该改好/); assert.match(second, /先改了一半 → 1 failing → 1 failing, no change\. 没有留下任何改动/);

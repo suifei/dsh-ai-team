@@ -93,10 +93,10 @@ export class Ci {
 		});
 	}
 
-	integration(signal) {
+	integration(signal, ref = null) {
 		const command = this.hub.commands.integration;
 		if (!real(command)) return Promise.resolve({ ok: true, output: '' });
-		return this.repo.temp(null, async ({ dir }) => {
+		return this.repo.temp(ref, async ({ dir }) => {
 			const { build } = this.hub.commands;
 			for (const exclusive of [false, true]) {
 				const ready = real(build) ? await this.run(dir, build, { signal, exclusive }) : { ok: true };

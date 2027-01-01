@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { approve, BASE, coder, git, leaf, project, put, read, refused, repo } from './kit.js';
+import { integrated, approve, BASE, coder, git, leaf, project, put, read, refused, repo } from './kit.js';
 import { STANDARD, Team } from '../lib/team.js';
 
 const RULES = '# 项目规则\n\n- 所有给用户看的错误信息用中文，格式是“错误：原因”，写到标准错误，退出码一律是 2。\n- 金额一律用整数分计算和保存，只在显示时换算成元。\n- 每完成一步就提交并推送到 origin。\n';
@@ -25,7 +25,7 @@ test('开工就有 TEAM.md：第一句话写明和 AGENTS.md 冲突时以它为�
 test('人类中途改了 TEAM.md：正在做的每个角色下一步就收到新的全文，交付前必须看过；之后的会话直接用新的', async (t) => {
 	const got = {}, edit = (p, text) => writeFileSync(at(p), text);
 	const p = await project({ files: FILES, leaves: [leaf('a'), leaf('b', null, { deps: ['a'] })],
-		pmo: async (s) => { if (s.kind === 'talk') { edit(p, '守则第一版'); await idle(s, () => s.notes.length > 0); got.pmo = s.notes[0]; } return '好的'; },
+		pmo: async (s) => { if (s.kind === 'talk') { edit(p, '守则第一版'); await idle(s, () => s.notes.length > 0); got.pmo = s.notes[0]; } return integrated(s, '好的'); },
 		agent: async (s) => { if (s.issue === 1) { edit(p, '守则第二版'); await idle(s, () => s.notes.length > 0); got.agent = s.notes[0]; s.put({ 'src/x.mjs': 'export const x = 1;\n' }); await s.call('check'); edit(p, '守则第三版'); got.finish = await s.call('finish', { approach: 'x', note: 'x' }); got.task = await s.call('read_task'); await s.call('finish', { approach: 'x', note: 'x' }); } await coder(() => p.hub)(s); },
 		qa: async (s) => { if (s.issue === 1 && !got.verdict) { edit(p, '守则第四版'); got.verdict = await s.call('verdict', { pass: true }); } await approve(s); }, autostart: false });
 	t.after(() => p.close()); p.engine.say('在吗'); p.engine.start(); await p.until(() => p.notices('delivered').length === 1);
@@ -91,7 +91,7 @@ test('AGENTS.md 有没提交的改动：PMO 知道只有自己看得到，会请
 test('别处已经写明的不再记成共识：先退回来，写明在哪份文件第几行；确实是新的，原样再交一次就记下；人类亲口说的直接记', async (t) => {
 	const got = {}, copy = '所有给用户看的错误信息均使用中文，格式为“错误：原因”，输出到标准错误，退出码统一为 2。', fresh = '四个命令统一实现为 src/commands 下的 run(args, io)，入口只负责分派。';
 	const p = await still(t, { leaves: [leaf('a')], goals: [{ id: 'G1', text: '做一个命令行记账工具，支持 add、list、sum、export 四个命令，每个命令都要有自动化测试。' }] }); p.engine.say('退出码改成 3，其余不变');
-	p.scripts.pmo = async (s) => { if (s.kind !== 'talk') return '没有缺口'; const add = (text, more = {}) => s.call('record_agreement', { kind: 'convention', text, why: '统一', ...more });
+	p.scripts.pmo = async (s) => { if (s.kind !== 'talk') return integrated(s); const add = (text, more = {}) => s.call('record_agreement', { kind: 'convention', text, why: '统一', ...more });
 		got.copy = await add(copy); got.doc = await add('数据存在 ledger.json，内容是 version 和 items 两个字段，以后加字段时 version 加 1。'); got.goal = await add('支持 add、list、sum、export 四个命令，每个命令都要有自动化测试'); got.count = p.hub.agreements.active().length;
 		got.fresh = await add(fresh); got.near = await add('四个命令统一实现为 src/commands 下的 run(args, io, now)，入口只负责分派。'); got.replace = await add('四个命令统一实现为 src/commands 下的 run(args, io, now)，入口只负责分派。', { replaces: 1 }); got.again = await add(copy); got.said = await add('金额一律用整数分计算和保存，只在显示时换算成元，保留两位小数。', { said: 1 }); got.team = await add('Several copies of the tests run on this machine at the same time, so never hard-code ports, temporary directories or databases; use AI_TEAM_SLOT.'); return '好的'; };
 	p.engine.start(); await p.until(() => got.team !== undefined);
@@ -103,7 +103,7 @@ test('规则互相矛盾，QA 没法判断：交给 PMO 定，不打回工程师
 	let answer = '';
 	const p = await project({ files: { ...FILES, 'AGENTS.md': '- 字符串用单引号\n- 字符串一律用双引号\n' }, leaves: [leaf('a')],
 		qa: async (s) => { if (!/字符串用单引号，因为/.test(s.brief)) await s.call('verdict', { pass: false, conflict: 'AGENTS.md 第 1 行要单引号，第 2 行要双引号' }); await approve(s); },
-		pmo: async (s) => { if (s.kind !== 'blocked') return '没有缺口'; assert.match(s.brief, /The rules contradict each other, so this cannot be judged: AGENTS\.md 第 1 行要单引号，第 2 行要双引号/); const row = { kind: 'convention', text: '字符串用单引号，因为现有代码都是单引号', why: 'AGENTS.md 前后矛盾，选和现有代码一致的' }; await s.call('record_agreement', row); await s.call('record_agreement', row); answer = await s.call('resolve', { issue: 1, action: 'recheck', note: '按单引号审' }); return '好的'; } });
+		pmo: async (s) => { if (s.kind !== 'blocked') return integrated(s); assert.match(s.brief, /The rules contradict each other, so this cannot be judged: AGENTS\.md 第 1 行要单引号，第 2 行要双引号/); const row = { kind: 'convention', text: '字符串用单引号，因为现有代码都是单引号', why: 'AGENTS.md 前后矛盾，选和现有代码一致的' }; await s.call('record_agreement', row); await s.call('record_agreement', row); answer = await s.call('resolve', { issue: 1, action: 'recheck', note: '按单引号审' }); return '好的'; } });
 	t.after(() => p.close()); await p.until(() => p.notices('delivered').length === 1);
 	assert.match(answer, /^Done\./); const roles = p.trace.filter((row) => row.issue === 1).map((row) => row.role); assert.deepEqual(roles, ['agent', 'qa', 'qa']); assert.equal(p.hub.issue(1).round, 0, '不算打回');
 	assert.match(p.trace.findLast((row) => row.role === 'qa').brief, /按单引号审/, 'QA 看得到 PMO 的说明');
@@ -121,7 +121,7 @@ test('不是卡在审查上的不能直接再审：没有等审查的产物，�
 for (const { project: name, files, goal, rows } of JSON.parse(readFileSync(new URL('agreement-samples.json', import.meta.url), 'utf8'))) test(`真实项目“${name}”里记过的共识：照抄规则的全部退回，新定的一次就记下，工程师提的同样要过这一关`, async (t) => {
 	const got = [];
 	const p = await still(t, { files: { ...BASE, ...files }, goals: [{ id: 'G1', text: goal }], leaves: [leaf('a')],
-		pmo: async (s) => { if (s.kind === 'talk') for (const row of rows) got.push([row, await s.call('record_agreement', { kind: 'convention', text: row.text, why: '统一口径' })]); return '好的'; },
+		pmo: async (s) => { if (s.kind === 'talk') for (const row of rows) got.push([row, await s.call('record_agreement', { kind: 'convention', text: row.text, why: '统一口径' })]); return integrated(s, '好的'); },
 		agent: async (s) => { await idle(s, () => got.length === rows.length); if (got[0][0].copied) assert.match(await s.call('record_agreement', { kind: 'convention', text: rows[0].text, why: '统一口径' }), /^Not recorded yet[\s\S]*AGENTS\.md, 项目规则, line 3 \([\d:. -]+\): [\s\S]*that is not for you to decide: use give_up/); await coder(() => p.hub)(s); } });
 	p.engine.say('开始吧'); p.engine.start(); await p.until(() => p.notices('delivered').length === 1);
 	for (const [row, answer] of got) assert.match(answer, row.copied ? /^Not recorded yet/ : /^Recorded as agreement/, row.text); assert.equal(p.hub.agreements.active().length, rows.filter((row) => !row.copied).length);

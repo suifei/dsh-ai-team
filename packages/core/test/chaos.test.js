@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { approve, BASE, Down, git, leaf, M, most, project } from './kit.js';
+import { integrated, approve, BASE, Down, git, leaf, M, most, project } from './kit.js';
 
 const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const seeds = (process.env.CHAOS_SEEDS ?? '1,2').split(',').map(Number);
@@ -38,12 +38,12 @@ for (const seed of seeds) test(`混乱测试 ${seed}`, { timeout: most(540_000) 
 			if (/The human has confirmed proposal #(\d+)/.test(s.brief) && Number(/The human has confirmed proposal #(\d+)/.exec(s.brief)[1]) > 1) {
 				const id = Number(/The human has confirmed proposal #(\d+)/.exec(s.brief)[1]);
 				if (!p.hub.paused) await s.call('pause', { confirm: id });
-				await s.call('save_wbs', { goals: p.hub.list('proposals', { id })[0].goals, confirm: id });
+				await s.call('save_wbs', { goals: p.hub.list('proposals', { id })[0].goals.map(goal => goal.id), confirm: id });
 				await s.call('resume', { changes: p.hub.list('issues').filter((row) => row.status !== 'closed').map((row) => ({ issue: row.id, action: row.id % 3 === 0 ? 'rewrite' : 'keep', note: '调整' })) });
 				return '已调整';
 			}
 			if (s.kind === 'blocked' || s.kind === 'stalled') for (const row of p.hub.list('issues', { status: 'blocked' })) await s.call('resolve', { issue: row.id, action: 'reopen', note: '换个做法再来', restart: chance(0.5) });
-			return s.kind === 'talk' ? '好的' : '没有缺口';
+			return s.kind === 'talk' ? '好的' : integrated(s);
 		} });
 	t.after(p.close);
 

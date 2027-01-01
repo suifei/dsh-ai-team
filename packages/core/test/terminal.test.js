@@ -13,6 +13,7 @@ const MAIN = fileURLToPath(new URL('../examples/terminal/main.js', import.meta.u
 /** 按剧本回答的模型。看工具认出自己是谁，看会话里已经有几个工具结果认出做到第几步。 */
 function play({ messages, tools }) {
 	const has = (name) => tools.some((tool) => tool.function.name === name), done = messages.filter((row) => row.role === 'tool').length, brief = messages.filter((row) => row.role === 'user').map(textOf).join('\n'), call = (name, args = {}) => ({ calls: [{ name, args }] });
+	if (has('approve_integration')) return call('approve_integration', { summary: '没有缺口。' });
 	if (has('verdict')) return call('verdict', { pass: true, note: '照任务说明看过，没有问题' });
 	if (has('finish')) { const files = Object.entries(JSON.parse(/^\{.*\}$/m.exec(brief)[0]).files); return done < files.length ? call('write', { file_path: files[done][0], content: files[done][1] }) : done === files.length ? call('bash', { command: 'echo "key=[$AI_TEAM_KEY] model=[$AI_TEAM_MODEL]"; node tests/run.mjs' }) : done === files.length + 1 ? call('check') : call('finish', { approach: '照说明写', note: '写好了' }); }
 	if (/The human has confirmed proposal/.test(brief)) return [call('set_commands', COMMANDS), call('save_wbs', { goals: ['G1'], confirm: 1, leaves: [leaf('a', { 'src/a.mjs': 'export const a = 1;\n' }), leaf('b', { 'src/b.mjs': 'export const b = 2;\n' }, { deps: ['a'] })] }), { text: '计划写好了，开工。' }][done];
